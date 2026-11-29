@@ -26,6 +26,11 @@ const integrationSuites = {
     database: "fleet_master_assignment_test",
     environment: { RUN_MAINTENANCE_INTEGRATION: "1" },
   },
+  "email-identity": {
+    file: "tests/user-email-identity.integration.test.cjs",
+    database: "fleet_master_assignment_test",
+    environment: { RUN_EMAIL_IDENTITY_INTEGRATION: "1" },
+  },
   "maintenance-api": {
     file: "tests/vehicle-maintenance.api.integration.test.cjs",
     database: "fleet_master_assignment_test",

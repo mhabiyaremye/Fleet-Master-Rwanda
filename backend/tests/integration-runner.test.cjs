@@ -66,6 +66,8 @@ const databaseSuites = [
     "tests/vehicle-assignment.integration.test.cjs"],
   ["maintenance", "fleet_master_assignment_test", "RUN_MAINTENANCE_INTEGRATION",
     "tests/vehicle-maintenance.integration.test.cjs"],
+  ["email-identity", "fleet_master_assignment_test", "RUN_EMAIL_IDENTITY_INTEGRATION",
+    "tests/user-email-identity.integration.test.cjs"],
   ["maintenance-api", "fleet_master_assignment_test", "RUN_MAINTENANCE_API_INTEGRATION",
     "tests/vehicle-maintenance.api.integration.test.cjs"],
 ];
