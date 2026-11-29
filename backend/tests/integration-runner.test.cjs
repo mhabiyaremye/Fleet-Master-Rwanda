@@ -1,0 +1,118 @@
+"use strict";
+
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+
+const {
+  createIntegrationPlan,
+  runIntegrationSuite,
+} = require("../scripts/run-integration-tests.cjs");
+
+function createEnvironment(overrides = {}) {
+  return {
+    db_host: "127.0.0.1",
+    db_port: "5432",
+    db_name: "fleet_master_dev",
+    DB_NAME: "fleet_master_dev",
+    ...overrides,
+  };
+}
+
+function assertRunnerRejected(suite, environment, expectedError) {
+  let processLaunched = false;
+
+  assert.throws(() => runIntegrationSuite(suite, environment, () => {
+    processLaunched = true;
+    return { status: 0 };
+  }), expectedError);
+
+  assert.equal(processLaunched, false);
+}
+
+test("rejects alternative database connection URLs", () => {
+  assertRunnerRejected("assignment", createEnvironment({
+    DATABASE_URL: "postgresql://invalid.example/test",
+  }), /DATABASE_URL is not permitted/);
+});
+
+test("rejects remote uppercase database hosts", () => {
+  assertRunnerRejected("assignment", createEnvironment({
+    DB_HOST: "invalid.example",
+  }), /require a local PostgreSQL host/);
+});
+
+test("rejects remote lowercase database hosts", () => {
+  assertRunnerRejected("assignment", createEnvironment({
+    db_host: "invalid.example",
+  }), /require a local PostgreSQL host/);
+});
+
+test("rejects conflicting local database hosts", () => {
+  assertRunnerRejected("assignment", createEnvironment({
+    DB_HOST: "localhost",
+  }), /Conflicting database host configuration/);
+});
+
+test("rejects unknown integration suites", () => {
+  assertRunnerRejected("unknown-suite", createEnvironment(),
+    /Specify an integration suite/);
+});
+
+const databaseSuites = [
+  ["administration", "fleet_master_admin_test", "RUN_ADMIN_INTEGRATION",
+    "tests/admin-bootstrap.integration.test.cjs"],
+  ["assignment", "fleet_master_assignment_test", "RUN_ASSIGNMENT_INTEGRATION",
+    "tests/vehicle-assignment.integration.test.cjs"],
+  ["maintenance", "fleet_master_assignment_test", "RUN_MAINTENANCE_INTEGRATION",
+    "tests/vehicle-maintenance.integration.test.cjs"],
+  ["maintenance-api", "fleet_master_assignment_test", "RUN_MAINTENANCE_API_INTEGRATION",
+    "tests/vehicle-maintenance.api.integration.test.cjs"],
+];
+
+for (const [suite, database, flag, file] of databaseSuites) {
+  test(`${suite} enforces its designated test database`, () => {
+    const environment = createEnvironment();
+    let launchCount = 0;
+
+    const status = runIntegrationSuite(suite, environment,
+      (executable, args, options) => {
+        launchCount += 1;
+        assert.equal(executable, process.execPath);
+        assert.deepEqual(args, ["--test", file]);
+        assert.equal(options.cwd, path.resolve(__dirname, ".."));
+        assert.equal(options.stdio, "inherit");
+        assert.equal(options.env.DB_NAME, database);
+        assert.equal(options.env.db_name, database);
+        assert.equal(options.env[flag], "1");
+        assert.equal(options.env.db_host, "127.0.0.1");
+        return { status: 0 };
+      }
+    );
+
+    assert.equal(status, 0);
+    assert.equal(launchCount, 1);
+    assert.equal(environment.DB_NAME, "fleet_master_dev");
+    assert.equal(environment.db_name, "fleet_master_dev");
+  });
+}
+
+test("preserves migration suite database selection", () => {
+  const plan = createIntegrationPlan("migrations", createEnvironment());
+  assert.equal(plan.database, undefined);
+  assert.equal(plan.file, "tests/migration-integration.test.cjs");
+  assert.equal(plan.environment.db_name, "fleet_master_dev");
+  assert.equal(plan.environment.DB_NAME, "fleet_master_dev");
+});
+
+test("propagates unsuccessful test execution status", () => {
+  const status = runIntegrationSuite("assignment", createEnvironment(),
+    () => ({ status: 2 }));
+  assert.equal(status, 2);
+});
+
+test("propagates process execution errors", () => {
+  const executionError = new Error("Simulated process execution failure");
+  assert.throws(() => runIntegrationSuite("assignment", createEnvironment(),
+    () => ({ error: executionError })), (error) => error === executionError);
+});

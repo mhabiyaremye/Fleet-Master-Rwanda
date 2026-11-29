@@ -7,105 +7,115 @@ const { spawnSync } = require("node:child_process");
 const backendDirectory = path.resolve(__dirname, "..");
 
 const integrationSuites = {
-
   administration: {
     file: "tests/admin-bootstrap.integration.test.cjs",
-    environment: {
-      RUN_ADMIN_INTEGRATION: "1",
-    },
+    database: "fleet_master_admin_test",
+    environment: { RUN_ADMIN_INTEGRATION: "1" },
   },
-
   migrations: {
     file: "tests/migration-integration.test.cjs",
     environment: {},
   },
-
   assignment: {
     file: "tests/vehicle-assignment.integration.test.cjs",
-    environment: {
-      RUN_ASSIGNMENT_INTEGRATION: "1",
-    },
+    database: "fleet_master_assignment_test",
+    environment: { RUN_ASSIGNMENT_INTEGRATION: "1" },
   },
-
   maintenance: {
     file: "tests/vehicle-maintenance.integration.test.cjs",
-    environment: {
-      RUN_MAINTENANCE_INTEGRATION: "1",
-    },
+    database: "fleet_master_assignment_test",
+    environment: { RUN_MAINTENANCE_INTEGRATION: "1" },
   },
-
   "maintenance-api": {
     file: "tests/vehicle-maintenance.api.integration.test.cjs",
-    environment: {
-      RUN_MAINTENANCE_API_INTEGRATION: "1",
-    },
+    database: "fleet_master_assignment_test",
+    environment: { RUN_MAINTENANCE_API_INTEGRATION: "1" },
   },
 };
 
-function runIntegrationSuite() {
-  const suiteName = process.argv[2];
+const localDatabaseHosts = new Set(["localhost", "127.0.0.1", "::1"]);
 
-  if (!Object.hasOwn(integrationSuites, suiteName)) {
-    console.error(
-      "Specify an integration suite:",
-      Object.keys(integrationSuites).join(", ")
-    );
-
-    process.exitCode = 1;
-    return;
-  }
-
-  loadEnvFile(
-    path.resolve(backendDirectory, "../.env")
-  );
-
-  const localDatabaseHosts = new Set([
-    "localhost",
-    "127.0.0.1",
-    "::1",
-  ]);
-
-  if (!localDatabaseHosts.has(process.env.db_host)) {
+function validateDatabaseConfiguration(environment) {
+  if (environment.DATABASE_URL) {
     throw new Error(
-      "Integration tests require a local PostgreSQL host."
+      "DATABASE_URL is not permitted during integration testing."
     );
   }
+
+  const databaseHost = environment.db_host;
+  const effectiveDatabaseHost = environment.DB_HOST ?? databaseHost;
+
+  if (
+    !localDatabaseHosts.has(databaseHost) ||
+    !localDatabaseHosts.has(effectiveDatabaseHost)
+  ) {
+    throw new Error("Integration tests require a local PostgreSQL host.");
+  }
+
+  if (databaseHost !== effectiveDatabaseHost) {
+    throw new Error("Conflicting database host configuration.");
+  }
+}
+
+function createIntegrationPlan(suiteName, environment) {
+  if (!Object.hasOwn(integrationSuites, suiteName)) {
+    throw new Error(
+      `Specify an integration suite: ${Object.keys(integrationSuites).join(", ")}`
+    );
+  }
+
+  validateDatabaseConfiguration(environment);
 
   const suite = integrationSuites[suiteName];
+  const testEnvironment = { ...environment, ...suite.environment };
 
-  console.log(
-    `Running integration suite: ${suiteName}`
-  );
+  if (suite.database) {
+    testEnvironment.DB_NAME = suite.database;
+    testEnvironment.db_name = suite.database;
+  }
 
-  const result = spawnSync(
-    process.execPath,
-    ["--test", suite.file],
-    {
-      cwd: backendDirectory,
-      stdio: "inherit",
-      env: {
-        ...process.env,
-        ...suite.environment,
-      },
-    }
-  );
+  return {
+    suiteName,
+    file: suite.file,
+    database: suite.database,
+    environment: testEnvironment,
+  };
+}
+
+function runIntegrationSuite(suiteName, environment, launchProcess = spawnSync) {
+  const plan = createIntegrationPlan(suiteName, environment);
+
+  console.log(`Running integration suite: ${plan.suiteName}`);
+  if (plan.database) {
+    console.log(`Target test database: ${plan.database}`);
+  }
+
+  const result = launchProcess(process.execPath, ["--test", plan.file], {
+    cwd: backendDirectory,
+    stdio: "inherit",
+    env: plan.environment,
+  });
 
   if (result.error) {
     throw result.error;
   }
 
   if (result.status !== 0) {
-    console.error(
-      `Integration suite failed: ${suiteName}`
-    );
+    console.error(`Integration suite failed: ${suiteName}`);
+    return result.status ?? 1;
+  }
 
-    process.exitCode = result.status ?? 1;
+  return 0;
+}
+
+if (require.main === module) {
+  try {
+    loadEnvFile(path.resolve(backendDirectory, "../.env"));
+    process.exitCode = runIntegrationSuite(process.argv[2], process.env);
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
   }
 }
 
-try {
-  runIntegrationSuite();
-} catch (error) {
-  console.error(error.message);
-  process.exitCode = 1;
-}
+module.exports = { createIntegrationPlan, runIntegrationSuite };
