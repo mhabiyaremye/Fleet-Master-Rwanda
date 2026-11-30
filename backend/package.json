@@ -12,10 +12,11 @@
     "test:integration:assignment": "node scripts/run-integration-tests.cjs assignment",
     "test:integration:maintenance": "node scripts/run-integration-tests.cjs maintenance",
     "test:api": "node scripts/run-integration-tests.cjs maintenance-api",
-    "test:all": "npm run test:unit && npm run test:integration && npm run test:api",
+    "test:all": "npm run test:unit && npm run test:integration && npm run test:api && npm run test:api:authentication",
     "admin:bootstrap": "node bootstrap.js",
     "test:integration:administration": "node scripts/run-integration-tests.cjs administration",
-    "test:integration:email-identity": "node scripts/run-integration-tests.cjs email-identity"
+    "test:integration:email-identity": "node scripts/run-integration-tests.cjs email-identity",
+    "test:api:authentication": "node scripts/run-integration-tests.cjs authentication-api"
   },
   "keywords": [],
   "author": "",

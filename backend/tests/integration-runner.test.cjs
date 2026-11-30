@@ -70,6 +70,8 @@ const databaseSuites = [
     "tests/user-email-identity.integration.test.cjs"],
   ["maintenance-api", "fleet_master_assignment_test", "RUN_MAINTENANCE_API_INTEGRATION",
     "tests/vehicle-maintenance.api.integration.test.cjs"],
+  ["authentication-api", "fleet_master_assignment_test", "RUN_AUTHENTICATION_API_INTEGRATION",
+    "tests/authentication.api.integration.test.cjs"],
 ];
 
 for (const [suite, database, flag, file] of databaseSuites) {

@@ -1,0 +1,424 @@
+
+"use strict";
+
+const { test, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const { randomBytes } = require("node:crypto");
+
+if (process.env.RUN_AUTHENTICATION_API_INTEGRATION !== "1") {
+  test("Authentication integration (opt-in)", { skip: true }, () => {});
+} else {
+  const TEST_DB = "fleet_master_assignment_test";
+
+  const localDatabaseHosts = new Set([
+    "localhost",
+    "127.0.0.1",
+    "::1",
+  ]);
+
+  assert.ok(!process.env.DATABASE_URL);
+  assert.ok(localDatabaseHosts.has(process.env.db_host));
+  assert.ok(localDatabaseHosts.has(process.env.DB_HOST ?? process.env.db_host));
+  assert.equal(process.env.DB_HOST ?? process.env.db_host, process.env.db_host);
+  assert.equal(process.env.DB_NAME, TEST_DB);
+  assert.equal(process.env.db_name, TEST_DB);
+
+  const testJwtSecret = randomBytes(48).toString("hex");
+  process.env.JWT_SECRET = testJwtSecret;
+
+  const pool = require("../src/config/database.js");
+  const bcrypt = require("bcryptjs");
+  const jwt = require("jsonwebtoken");
+
+  const fixturePrefix = `AUTH-${randomBytes(6).toString("hex")}`;
+  const fixturePassword = randomBytes(24).toString("hex");
+
+  const employeeIds = [];
+  const users = {};
+
+  const unknownEmail = `${fixturePrefix}-unknown@example.invalid`;
+
+  let server;
+  let baseUrl;
+  let databaseVerified = false;
+
+  before(async () => {
+    assert.equal(pool.options.database, TEST_DB);
+
+    const { rows } = await pool.query(
+      "SELECT current_database() AS name"
+    );
+
+    assert.equal(rows[0].name, TEST_DB);
+    databaseVerified = true;
+
+    const app = require("../src/app.js");
+
+    assert.equal(process.env.JWT_SECRET, testJwtSecret);
+
+    server = app.listen(0, "127.0.0.1");
+
+    await new Promise((resolve, reject) => {
+      server.once("listening", resolve);
+      server.once("error", reject);
+    });
+
+    baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+    const legacyHash = await bcrypt.hash(fixturePassword, 10);
+    const currentHash = await bcrypt.hash(fixturePassword, 12);
+
+    users.approved = await createUser(
+      "approved", "Fleet Manager", "approved", legacyHash
+    );
+
+    users.legacy = await createUser(
+      "legacy", "Driver", "approved", legacyHash
+    );
+
+    users.current = await createUser(
+      "current", "Driver", "approved", currentHash
+    );
+
+    users.pending = await createUser(
+      "pending", "Driver", "pending", legacyHash
+    );
+
+    users.rejected = await createUser(
+      "rejected", "Driver", "rejected", legacyHash
+    );
+
+    users.deactivated = await createUser(
+      "deactivated", "Driver", "deactivated", legacyHash
+    );
+  });
+
+  after(async () => {
+    try {
+      if (server?.listening) {
+        await new Promise((resolve, reject) => {
+          server.close(error => error ? reject(error) : resolve());
+        });
+      }
+    } finally {
+      try {
+        if (databaseVerified) {
+          const client = await pool.connect();
+
+          try {
+            await client.query("BEGIN");
+
+            await client.query(
+              `DELETE FROM public.user_sessions
+               WHERE user_id IN (
+                 SELECT id FROM public.users
+                 WHERE employee_id = ANY($1::text[])
+               )`,
+              [employeeIds]
+            );
+
+            await client.query(
+              `DELETE FROM public.users
+               WHERE employee_id = ANY($1::text[])`,
+              [employeeIds]
+            );
+
+            await client.query("COMMIT");
+          } catch (error) {
+            await client.query("ROLLBACK");
+            throw error;
+          } finally {
+            client.release();
+          }
+        }
+      } finally {
+        await pool.end();
+      }
+    }
+  });
+
+  async function createUser(name, role, status, passwordHash) {
+    assert.ok(databaseVerified);
+
+    const employeeId = `${fixturePrefix}-${name}`;
+    const email = `${employeeId}@example.invalid`;
+
+    const { rows } = await pool.query(
+      `INSERT INTO public.users (
+         email, password, employee_id,
+         firstname, lastname, role, status
+       )
+       VALUES ($1, $2, $3, 'Authentication', 'Fixture', $4, $5)
+       RETURNING id`,
+      [email, passwordHash, employeeId, role, status]
+    );
+
+    employeeIds.push(employeeId);
+
+    return { id: rows[0].id, email, employeeId, role };
+  }
+
+  async function login(body) {
+    const response = await fetch(`${baseUrl}/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10000),
+    });
+
+    return {
+      status: response.status,
+      headers: response.headers,
+      data: await response.json(),
+    };
+  }
+
+  async function expectSuccessfulLogin(user, email = user.email) {
+    const response = await login({
+      email,
+      password: fixturePassword,
+    });
+
+    assert.equal(response.status, 200);
+    assert.equal(response.data.success, true);
+    assert.equal(response.data.role, user.role);
+    assert.equal(typeof response.data.token, "string");
+
+    const claims = jwt.verify(
+      response.data.token,
+      testJwtSecret,
+      { algorithms: ["HS256"] }
+    );
+
+    assert.equal(String(claims.userId), String(user.id));
+
+    return { response, claims };
+  }
+
+  function expectInvalidCredentials(response) {
+    assert.equal(response.status, 401);
+
+    assert.deepEqual(response.data, {
+      success: false,
+      code: "INVALID_CREDENTIALS",
+      message: "Invalid email or password",
+    });
+  }
+
+  function expectInvalidInput(response) {
+    assert.equal(response.status, 400);
+
+    assert.deepEqual(response.data, {
+      success: false,
+      code: "INVALID_LOGIN_INPUT",
+      message: "Invalid login credentials",
+    });
+  }
+
+  async function countFixtureSessions() {
+    const { rows } = await pool.query(
+      `SELECT COUNT(*)::int AS count
+       FROM public.user_sessions
+       WHERE user_id IN (
+         SELECT id FROM public.users
+         WHERE employee_id = ANY($1::text[])
+       )`,
+      [employeeIds]
+    );
+
+    return rows[0].count;
+  }
+
+  test("approved account can authenticate", async () => {
+    await expectSuccessfulLogin(users.approved);
+  });
+
+  test("legacy bcrypt cost-10 account can authenticate", async () => {
+    await expectSuccessfulLogin(users.legacy);
+  });
+
+  test("bcrypt cost-12 account can authenticate", async () => {
+    await expectSuccessfulLogin(users.current);
+  });
+
+  test("email identity is case insensitive", async () => {
+    await expectSuccessfulLogin(
+      users.approved,
+      users.approved.email.toUpperCase()
+    );
+  });
+
+  test("surrounding email spaces are normalized", async () => {
+    await expectSuccessfulLogin(
+      users.approved,
+      `  ${users.approved.email}  `
+    );
+  });
+
+  test("incorrect password is rejected", async () => {
+    expectInvalidCredentials(await login({
+      email: users.approved.email,
+      password: "incorrect-password",
+    }));
+  });
+
+  test("unknown email is rejected", async () => {
+    expectInvalidCredentials(await login({
+      email: unknownEmail,
+      password: fixturePassword,
+    }));
+  });
+
+  for (const status of ["pending", "rejected", "deactivated"]) {
+    test(`${status} account cannot authenticate`, async () => {
+      expectInvalidCredentials(await login({
+        email: users[status].email,
+        password: fixturePassword,
+      }));
+    });
+  }
+
+  test("missing email is rejected", async () => {
+    expectInvalidInput(await login({
+      password: fixturePassword,
+    }));
+  });
+
+  test("missing password is rejected", async () => {
+    expectInvalidInput(await login({
+      email: users.approved.email,
+    }));
+  });
+
+  test("non-string email is rejected", async () => {
+    expectInvalidInput(await login({
+      email: 12345,
+      password: fixturePassword,
+    }));
+  });
+
+  test("non-string password is rejected", async () => {
+    expectInvalidInput(await login({
+      email: users.approved.email,
+      password: { invalid: true },
+    }));
+  });
+
+  test("invalid email format is rejected", async () => {
+    expectInvalidInput(await login({
+      email: "invalid-email",
+      password: fixturePassword,
+    }));
+  });
+
+  test("oversized credentials are rejected", async () => {
+    expectInvalidInput(await login({
+      email: `${"a".repeat(255)}@example.invalid`,
+      password: fixturePassword,
+    }));
+
+    expectInvalidInput(await login({
+      email: users.approved.email,
+      password: "a".repeat(1025),
+    }));
+  });
+
+  test("authentication failures expose consistent responses", async () => {
+    const responses = await Promise.all([
+      login({
+        email: unknownEmail,
+        password: fixturePassword,
+      }),
+      login({
+        email: users.approved.email,
+        password: "incorrect-password",
+      }),
+      login({
+        email: users.current.email,
+        password: "incorrect-password",
+      }),
+      login({
+        email: users.pending.email,
+        password: fixturePassword,
+      }),
+      login({
+        email: users.rejected.email,
+        password: fixturePassword,
+      }),
+      login({
+        email: users.deactivated.email,
+        password: fixturePassword,
+      }),
+    ]);
+
+    for (const response of responses) {
+      expectInvalidCredentials(response);
+      assert.deepEqual(response.data, responses[0].data);
+    }
+  });
+
+  test("failed authentication creates no session", async () => {
+    const beforeCount = await countFixtureSessions();
+
+    expectInvalidCredentials(await login({
+      email: users.approved.email,
+      password: "incorrect-password",
+    }));
+
+    expectInvalidCredentials(await login({
+      email: users.pending.email,
+      password: fixturePassword,
+    }));
+
+    expectInvalidCredentials(await login({
+      email: unknownEmail,
+      password: fixturePassword,
+    }));
+
+    expectInvalidInput(await login({
+      email: users.approved.email,
+    }));
+
+    assert.equal(await countFixtureSessions(), beforeCount);
+  });
+
+  test("JWT and database session expiration are aligned", async () => {
+    const { claims } = await expectSuccessfulLogin(users.approved);
+
+    const { rows } = await pool.query(
+      `SELECT user_id, expires_at, revoked_at
+       FROM public.user_sessions
+       WHERE id = $1`,
+      [claims.sid]
+    );
+
+    assert.equal(rows.length, 1);
+    assert.equal(String(rows[0].user_id), String(users.approved.id));
+    assert.equal(rows[0].revoked_at, null);
+
+    assert.equal(claims.exp - claims.iat, 8 * 60 * 60);
+    assert.equal(
+      new Date(rows[0].expires_at).getTime(),
+      claims.exp * 1000
+    );
+  });
+
+  test("login responses prevent caching", async () => {
+    const { response } = await expectSuccessfulLogin(users.approved);
+
+    assert.equal(response.headers.get("cache-control"), "no-store");
+
+    const rejected = await login({
+      email: unknownEmail,
+      password: fixturePassword,
+    });
+
+    expectInvalidCredentials(rejected);
+    assert.equal(rejected.headers.get("cache-control"), "no-store");
+
+    const invalid = await login({});
+
+    expectInvalidInput(invalid);
+    assert.equal(invalid.headers.get("cache-control"), "no-store");
+  });
+}

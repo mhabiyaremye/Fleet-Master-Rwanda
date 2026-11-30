@@ -1,5 +1,11 @@
+
+"use strict";
+
 const jwt = require("jsonwebtoken");
 const pool = require("../config/database.js");
+
+// PostgreSQL users.id uses a signed 32-bit integer.
+const MAX_USER_ID = 2_147_483_647;
 
 async function authenticateUser(req, res, next) {
   const authHeaders = req.headers.authorization;
@@ -24,16 +30,45 @@ async function authenticateUser(req, res, next) {
   let decoded;
 
   try {
-    decoded = jwt.verify(token, process.env.JWT_SECRET);
+    decoded = jwt.verify(token, process.env.JWT_SECRET, {
+      algorithms: ["HS256"],
+    });
 
-    // Ensure the token contains the required session information.
-    if (!decoded.userId || !decoded.sid) {
+    // Validate the user identity against the PostgreSQL integer range.
+    const userId = decoded?.userId;
+
+    const validUserId =
+      (
+        typeof userId === "number" ||
+        (
+          typeof userId === "string" &&
+          /^[1-9]\d*$/.test(userId) &&
+          String(Number(userId)) === userId
+        )
+      ) &&
+      Number.isSafeInteger(Number(userId)) &&
+      Number(userId) > 0 &&
+      Number(userId) <= MAX_USER_ID;
+
+    // Validate the session identifier before querying PostgreSQL.
+    const validSessionId =
+      typeof decoded?.sid === "string" &&
+      decoded.sid.length === 36 &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        decoded.sid
+      );
+
+    if (
+      !validUserId ||
+      !validSessionId ||
+      !Number.isSafeInteger(decoded.exp)
+    ) {
       return res.status(401).json({
         success: false,
         message: "Invalid session token",
       });
     }
-  } catch (error) {
+  } catch {
     return res.status(401).json({
       success: false,
       message: "Invalid or expired token",
@@ -41,15 +76,15 @@ async function authenticateUser(req, res, next) {
   }
 
   try {
-    // Check whether this particular login session is still active.
+    // Verify that this particular login session remains active.
     const sessionResult = await pool.query(
       `SELECT id, user_id
-             FROM public.user_sessions
-             WHERE id = $1
-             AND user_id = $2
-             AND revoked_at IS NULL
-             AND expires_at > NOW()
-             AND last_activity_at > NOW() - INTERVAL '10 minutes'`,
+       FROM public.user_sessions
+       WHERE id = $1
+       AND user_id = $2
+       AND revoked_at IS NULL
+       AND expires_at > NOW()
+       AND last_activity_at > NOW() - INTERVAL '10 minutes'`,
       [decoded.sid, decoded.userId],
     );
 
@@ -60,19 +95,18 @@ async function authenticateUser(req, res, next) {
       });
     }
 
-    // Update activity, but avoid writing to the database
-    // on every single API request.
+    // Update activity without writing to the database on every request.
     await pool.query(
       `UPDATE public.user_sessions
-             SET last_activity_at = NOW()
-             WHERE id = $1
-             AND last_activity_at < NOW() - INTERVAL '1 minute'`,
+       SET last_activity_at = NOW()
+       WHERE id = $1
+       AND last_activity_at < NOW() - INTERVAL '1 minute'`,
       [decoded.sid],
     );
 
-    // Verify the user's current account status and role.
+    // Retrieve the user's current account status and role.
     const result = await pool.query(
-      "SELECT role, status FROM users WHERE id = $1",
+      "SELECT role, status FROM public.users WHERE id = $1",
       [decoded.userId],
     );
 
@@ -91,8 +125,9 @@ async function authenticateUser(req, res, next) {
     };
 
     return next();
-  } catch (error) {
-    console.error("Authentication verification failed:", error);
+  } catch {
+    // Do not expose raw database errors or authentication credentials.
+    console.error("Authentication verification failed: unexpected error");
 
     return res.status(500).json({
       success: false,
@@ -112,7 +147,7 @@ function authorizeRoles(...allowedRoles) {
       });
     }
 
-    next();
+    return next();
   };
 }
 

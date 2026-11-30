@@ -221,7 +221,128 @@ if (process.env.RUN_MAINTENANCE_API_INTEGRATION !== "1") {
     assert.equal(response.data.success, true);
     assert.deepEqual(response.data.maintenance_records, []);
   });
+   test("authentication rejects unsupported JWT signing algorithms", async () => {
+    const vehicleId = await createVehicle();
+    const endpoint = maintenancePath(vehicleId);
 
+    const claims = {
+      userId: manager.id,
+      sid: manager.sessionId,
+    };
+
+    const validToken = jwt.sign(
+      claims,
+      testJwtSecret,
+      {
+        algorithm: "HS256",
+        expiresIn: "8h",
+      }
+    );
+
+    const validResponse = await request("GET", endpoint, {
+      token: validToken,
+    });
+
+    assert.equal(validResponse.status, 200);
+    assert.equal(validResponse.data.success, true);
+    assert.deepEqual(validResponse.data.maintenance_records, []);
+
+    for (const algorithm of ["HS384", "HS512"]) {
+      const token = jwt.sign(
+        claims,
+        testJwtSecret,
+        {
+          algorithm,
+          expiresIn: "8h",
+        }
+      );
+
+      expectResponse(
+        await request("GET", endpoint, { token }),
+        401,
+        false
+      );
+    }
+  });
+    test("authentication rejects malformed or missing JWT claims", async () => {
+    const vehicleId = await createVehicle();
+    const endpoint = maintenancePath(vehicleId);
+
+    const invalidClaims = [
+      { sid: manager.sessionId },
+      { userId: manager.id },
+      {
+        userId: "invalid-user",
+        sid: manager.sessionId,
+      },
+      {
+        userId: -1,
+        sid: manager.sessionId,
+      },
+      {
+        userId: manager.id,
+        sid: "invalid-session",
+      },
+            {
+        userId: 2_147_483_648,
+        sid: manager.sessionId,
+      },
+      {
+        userId: "2147483648",
+        sid: manager.sessionId,
+      },
+      {
+        userId: 1.5,
+        sid: manager.sessionId,
+      },
+      {
+        userId: true,
+        sid: manager.sessionId,
+      },
+      {
+        userId: "001",
+        sid: manager.sessionId,
+      },
+      {
+        userId: manager.id,
+        sid: `${manager.sessionId}\n`,
+      },
+    ];
+
+    for (const claims of invalidClaims) {
+      const token = jwt.sign(
+        claims,
+        testJwtSecret,
+        {
+          algorithm: "HS256",
+          expiresIn: "8h",
+        }
+      );
+
+      expectResponse(
+        await request("GET", endpoint, { token }),
+        401,
+        false
+      );
+    }
+
+    const tokenWithoutExpiration = jwt.sign(
+      {
+        userId: manager.id,
+        sid: manager.sessionId,
+      },
+      testJwtSecret,
+      { algorithm: "HS256" }
+    );
+
+    expectResponse(
+      await request("GET", endpoint, {
+        token: tokenWithoutExpiration,
+      }),
+      401,
+      false
+    );
+  });
   test("all maintenance endpoints reject unauthenticated and malformed authentication", async () => {
     const vehicleId = await createVehicle();
     const record = await startMaintenanceThroughApi(vehicleId);

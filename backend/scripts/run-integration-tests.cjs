@@ -36,6 +36,13 @@ const integrationSuites = {
     database: "fleet_master_assignment_test",
     environment: { RUN_MAINTENANCE_API_INTEGRATION: "1" },
   },
+    "authentication-api": {
+    file: "tests/authentication.api.integration.test.cjs",
+    database: "fleet_master_assignment_test",
+    environment: {
+      RUN_AUTHENTICATION_API_INTEGRATION: "1",
+    },
+  },
 };
 
 const localDatabaseHosts = new Set(["localhost", "127.0.0.1", "::1"]);
