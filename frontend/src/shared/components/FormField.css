@@ -88,3 +88,6 @@ textarea.fmr-field__control {
   .fmr-field__control:focus-visible { outline-color: Highlight; }
   .fmr-field__control:disabled { color: GrayText; border-color: GrayText; }
 }
+
+.fmr-field__label-icon { display:inline-flex; vertical-align:middle; margin-inline-end:7px; color:var(--fmr-color-primary-hover); }
+.fmr-field__label-icon .fmr-icon { width:16px; height:16px; }

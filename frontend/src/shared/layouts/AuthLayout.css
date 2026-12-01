@@ -77,3 +77,12 @@
   .fmr-auth-features__controls button[aria-pressed="true"] { background:Highlight; color:HighlightText; border-color:Highlight; }
   .fmr-auth-features__controls button:focus-visible { outline-color:Highlight; }
 }
+
+.fmr-auth-brand__gps { display:flex; align-items:center; gap:8px; margin:12px 0 0; color:#dce7f1; font-size:.875rem; font-weight:600; }
+.fmr-auth-brand__gps small { display:block; color:#b9c9db; font-size:.75rem; font-weight:400; }
+.fmr-auth-features__planned { display:block; margin-top:2px; color:#d1e1ee; font-size:.7rem; font-weight:400; }
+.fmr-auth-features__controls button:last-child:nth-child(odd) { grid-column:1/-1; }
+.fmr-auth-panel .fmr-registration-section-title,.fmr-auth-panel .fmr-registration-gender legend { align-items:center; }
+.fmr-auth-panel .fmr-registration-section-title { display:flex; gap:8px; }
+.fmr-auth-panel .fmr-registration-section-title .fmr-icon,.fmr-auth-panel .fmr-registration-gender legend .fmr-icon { width:16px; height:16px; color:var(--fmr-color-primary-hover); vertical-align:middle; }
+@media (forced-colors:active) { .fmr-auth-brand__gps,.fmr-auth-brand__gps small,.fmr-auth-features__planned { color:inherit; } }

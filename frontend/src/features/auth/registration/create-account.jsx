@@ -5,6 +5,7 @@ import AuthLayout from "../../../shared/layouts/AuthLayout.jsx";
 import Input from "../../../shared/components/Input.jsx";
 import Button from "../../../shared/components/Button.jsx";
 import Alert from "../../../shared/components/Alert.jsx";
+import Icon from "../../../shared/components/Icon.jsx";
 import { validateRegistration } from "./registration-validation.js";
 import "./create-account.css";
 
@@ -61,22 +62,22 @@ export default function CreateAccount() {
       <Alert variant="success">{success ? "Your registration has been submitted. An administrator must approve your account before you can sign in." : ""}</Alert>
       {!success && (
         <form className="fmr-registration-form" onSubmit={handleRegister}>
-          <h2 className="fmr-registration-section-title">Employee information</h2>
+          <h2 className="fmr-registration-section-title"><Icon name="identity" /> Employee information</h2>
           <div className="fmr-registration-names">
-            <Input {...fieldProps("firstname")} label="First name" autoComplete="given-name" />
-            <Input {...fieldProps("lastname")} label="Last name" autoComplete="family-name" />
+            <Input {...fieldProps("firstname")} labelIcon="user" label="First name" autoComplete="given-name" />
+            <Input {...fieldProps("lastname")} labelIcon="user" label="Last name" autoComplete="family-name" />
           </div>
-          <Input {...fieldProps("employeeId")} label="Employee ID" />
+          <Input {...fieldProps("employeeId")} labelIcon="identity" label="Employee ID" />
           <fieldset className="fmr-registration-gender" disabled={pending}>
-            <legend>Gender (required)</legend>
+            <legend><Icon name="user" /> Gender (required)</legend>
             {["Male", "Female"].map((gender) => (
               <label key={gender}><input type="radio" name="gender" value={gender} checked={fields.gender === gender} onChange={change} required /> {gender}</label>
             ))}
           </fieldset>
-          <h2 className="fmr-registration-section-title fmr-registration-section-title--credentials">Sign-in details</h2>
-          <Input {...fieldProps("email")} label="Employee email" type="email" autoComplete="email" />
-          <Input {...fieldProps("password")} label="Password" type="password" autoComplete="new-password" minLength={12} hint="Use at least 12 characters and no more than 72 UTF-8 bytes." />
-          <Input {...fieldProps("confirmation")} label="Confirm password" type="password" autoComplete="new-password" minLength={12} />
+          <h2 className="fmr-registration-section-title fmr-registration-section-title--credentials"><Icon name="lock" /> Sign-in details</h2>
+          <Input {...fieldProps("email")} labelIcon="mail" label="Employee email" type="email" autoComplete="email" />
+          <Input {...fieldProps("password")} labelIcon="lock" label="Password" type="password" autoComplete="new-password" minLength={12} hint="Use at least 12 characters and no more than 72 UTF-8 bytes." />
+          <Input {...fieldProps("confirmation")} labelIcon="lock" label="Confirm password" type="password" autoComplete="new-password" minLength={12} />
           <Alert variant="error">{error}</Alert>
           <Button icon="user" size="lg" type="submit" loading={pending} loadingLabel="Submitting…">Request account</Button>
         </form>

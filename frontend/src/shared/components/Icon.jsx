@@ -3,6 +3,11 @@ import "./Icon.css";
 // Small original inline outline glyphs. Names are restricted to this local registry.
 // Icons accompany visible labels and are deliberately decorative for assistive technology.
 const glyphs = {
+  mail: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></>,
+  lock: <><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></>,
+  identity: <><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8" cy="10" r="2"/><path d="M5 16a3 3 0 0 1 6 0m3-6h4m-4 4h4"/></>,
+  location: <><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></>,
+  signal: <><circle cx="12" cy="18" r="1.5"/><path d="M8 14a6 6 0 0 1 8 0M5 10a10 10 0 0 1 14 0M2 6a14 14 0 0 1 20 0"/></>,
   overview: <><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="11" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="18" width="7" height="3" rx="1"/></>,
   vehicle: <><path d="m5 11 2-5h10l2 5M4 11h16a1 1 0 0 1 1 1v6H3v-6a1 1 0 0 1 1-1ZM5 18v3m14-3v3M6 15h2m8 0h2"/></>,
   add: <><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></>,

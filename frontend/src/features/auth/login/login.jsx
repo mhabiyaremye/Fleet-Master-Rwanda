@@ -85,9 +85,9 @@ export default function Login() {
         <Alert variant="warning" title="Signed out of this browser">Server session revocation could not be confirmed. If you suspect another person has your session token, contact your administrator.</Alert>
       )}
       <form className="fmr-login-form" onSubmit={handleLogin}>
-        <Input label="Employee email" name="email" type="email" autoComplete="username" placeholder="name@company.com"
+        <Input labelIcon="mail" label="Employee email" name="email" type="email" autoComplete="username" placeholder="name@company.com"
           required value={email} disabled={pending} onChange={(event) => setEmail(event.target.value)} />
-        <Input label="Password" name="password" type={visible ? "text" : "password"}
+        <Input labelIcon="lock" label="Password" name="password" type={visible ? "text" : "password"}
           autoComplete="current-password" required value={password} disabled={pending}
           onChange={(event) => setPassword(event.target.value)} />
         <div className="fmr-login-options">

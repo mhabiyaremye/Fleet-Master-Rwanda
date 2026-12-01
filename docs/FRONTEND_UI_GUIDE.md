@@ -103,3 +103,7 @@ AuthLayout is shared by sign-in and registration, with a dark product panel, lig
 ## Responsive workspace layout refinement (2026-12-01)
 
 Both dashboards use the same sidebar and main-content shell. Navigation stays visible as a sticky section on wide screens and uses a compact two-column grid on small phones; long labels wrap rather than disappear. The active item has a muted color pair and an inset indicator. The employee profile and logout remain visible in the header. Main content is bounded on wide screens, while the sidebar is not constrained by the main-content maximum. Cards and status labels allow wrapping. Verify narrow screens, zoom, keyboard navigation, long employee names, selected navigation states, and scroll behavior in a real browser before acceptance. No permissions, routes, schema or business calculation changes accompany this layout update.
+
+## Authentication icon and GPS roadmap preview
+
+FormField accepts an optional decorative labelIcon from the shared Icon registry; preserve visible labels and native validation semantics. Login and registration use employee, ID, email and password icons. The public feature explorer includes planned live GPS tracking, with a planned marker and explicit unavailable disclosure. It does not acquire device location, expose coordinates, connect to a tracking service or claim that the GPS backend exists. Actual telemetry requires a separately authorized and tested integration.

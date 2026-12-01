@@ -5,6 +5,7 @@ const features = [
   { id:"vehicles", icon:"vehicle", label:"Vehicles", title:"Vehicle directory", detail:"Register vehicles and monitor availability, assignments and service status.", steps:[["add","Register vehicle"],["details","Review records"],["vehicle","Manage availability"]] },
   { id:"drivers", icon:"users", label:"Drivers", title:"Driver assignments", detail:"Assign eligible employees to vehicles and maintain assignment records.", steps:[["approved","Approved driver"],["vehicle","Assign vehicle"],["details","Assignment history"]] },
   { id:"maintenance", icon:"maintenance", label:"Maintenance", title:"Maintenance lifecycle", detail:"Record service work, track completion and confirm vehicle readiness.", steps:[["maintenance","Start service"],["check","Complete maintenance"],["shield","Confirm readiness"]] },
+  { id:"gps", icon:"location", label:"Live GPS tracking", planned:true, title:"Live GPS tracking — planned", detail:"Planned integration with vehicle GPS devices to view position, movement and journey history. Not yet available.", steps:[["signal","Connect GPS device"],["location","Receive vehicle position"],["route","View journey history"]] },
   { id:"fuel", icon:"fuel", label:"Fuel budgets", title:"Monthly budget preparation", detail:"Estimate fuel and electricity costs and prepare budget drafts for review.", steps:[["vehicle","Include vehicles"],["fuel","Estimate energy costs"],["wallet","Save budget draft"]] },
 ];
 
@@ -17,7 +18,7 @@ export default function AuthFeaturePreview() {
     <div className="fmr-auth-features__controls">
       {features.map(feature => <button key={feature.id} type="button" aria-pressed={active === feature.id}
         aria-controls={detailId} onClick={() => setActive(feature.id)}>
-        <Icon name={feature.icon} /><span>{feature.label}</span>
+        <Icon name={feature.icon} /><span>{feature.label}{feature.planned && <small className="fmr-auth-features__planned">Planned</small>}</span>
       </button>)}
     </div>
     <div className="fmr-auth-features__detail" id={detailId} aria-live="polite">
@@ -28,6 +29,6 @@ export default function AuthFeaturePreview() {
         </ol>
       </div>
     </div>
-    <p className="fmr-auth-features__caption">Explore example workflows — no live fleet data is displayed.</p>
+    <p className="fmr-auth-features__caption">Explore example workflows — no live fleet data is displayed. Live GPS tracking is planned, not yet available.</p>
   </section>;
 }

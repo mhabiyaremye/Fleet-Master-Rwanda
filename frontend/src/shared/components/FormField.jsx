@@ -1,4 +1,5 @@
 import { useId } from "react";
+import Icon from "./Icon.jsx";
 import "./FormField.css";
 
 /**
@@ -10,6 +11,7 @@ export default function FormField({
   as: Control,
   id,
   label,
+  labelIcon,
   hint,
   error,
   required = false,
@@ -36,6 +38,7 @@ export default function FormField({
     <div className={["fmr-field", fieldClassName].filter(Boolean).join(" ")}>
       {label != null && (
         <label className="fmr-field__label" htmlFor={controlId}>
+          {labelIcon && <span className="fmr-field__label-icon"><Icon name={labelIcon} /></span>}
           {label}
           {required && <span className="fmr-field__required" aria-hidden="true"> *</span>}
         </label>
