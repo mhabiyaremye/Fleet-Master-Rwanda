@@ -26,14 +26,14 @@ export async function readVehicleCreationResponse(response) {
   if (response.status === 401 || response.status === 403) {
     return { ok: false, message: "Unable to register a vehicle with your current access. Please sign in again or contact your administrator." };
   }
-  if (response.status === 409) return { ok: false, message: "A vehicle with this plate number may already exist. Check your vehicle list." };
+  if (response.status === 409) return { ok: false, requiresRefresh: true, message: "A vehicle with this plate number may already exist. Reload fleet records and inspect the vehicle list." };
   if (response.status === 400) return { ok: false, message: "The vehicle details were rejected. Check the form and try again." };
-  if (!response.ok) return { ok: false, message: uncertain };
+  if (!response.ok) return { ok: false, requiresRefresh: true, message: uncertain };
   const data = await response.json();
   const vehicle = data?.vehicle;
   if (data?.success !== true || !vehicle || !Number.isSafeInteger(vehicle.vehicle_id) || vehicle.vehicle_id <= 0 ||
       typeof vehicle.plate_number !== "string" || typeof vehicle.status !== "string") {
-    return { ok: false, message: uncertain };
+    return { ok: false, requiresRefresh: true, message: uncertain };
   }
   return { ok: true, vehicle };
 }

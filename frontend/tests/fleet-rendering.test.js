@@ -130,7 +130,7 @@ test("fleet loading and error states present different feedback", () => {
   const failure = renderToStaticMarkup(createElement(FleetLoadState, { state: "error", message: "Unable to load", onRetry: () => {} }));
   assert.match(failure, /role="alert"/);
   assert.ok(failure.includes("Retry loading"));
-  assert.equal(renderToStaticMarkup(createElement(FleetLoadState, { state: "ready" })), "");
+  assert.ok(renderToStaticMarkup(createElement(FleetLoadState, { state: "ready" })).includes("Refresh fleet records"));
 });
 
 test("vehicle registration exposes labeled required fields and numeric constraints", () => {
@@ -218,4 +218,11 @@ test("fuel form exposes uncertainty review before another save", () => {
 test("fleet navigation disables every view while a write is pending", () => {
   const html = renderToStaticMarkup(createElement(FleetNavigation, { fleetView: "vehicles", disabled: true }));
   assert.equal((html.match(/disabled=""/g) || []).length, 5);
+});
+
+test("fleet refresh and retry controls cannot interrupt pending operations", () => {
+  for (const state of ["ready", "error"]) {
+    const html = renderToStaticMarkup(createElement(FleetLoadState, { state, busy: true }));
+    assert.match(html, /<button[^>]*disabled=""/);
+  }
 });

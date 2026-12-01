@@ -23,3 +23,12 @@ test("creation requires a successful response and usable vehicle record", async 
     assert.equal((await readVehicleCreationResponse(result)).ok, false);
   }
 });
+
+test("conflicts and uncertain registration outcomes require reconciliation", async () => {
+  for (const result of [response({}, 409), response({}, 500), response({ success: true })]) {
+    assert.equal((await readVehicleCreationResponse(result)).requiresRefresh, true);
+  }
+  for (const status of [400, 401, 403]) {
+    assert.notEqual((await readVehicleCreationResponse(response({}, status))).requiresRefresh, true);
+  }
+});

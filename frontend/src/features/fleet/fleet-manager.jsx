@@ -35,6 +35,9 @@ function FleetManager() {
   const [vehicleLoadAttempt, setVehicleLoadAttempt] = useState(0);
 
   function retryVehicleLoad() {
+    if (vehicleSaveInFlight.current || assignmentInFlight.current || unassignmentInFlight.current ||
+        maintenanceInFlight.current || fuelSaveInFlight.current) return;
+    invalidateFleetDetails();
     setVehicleLoadState("loading");
     setVehicleLoadMessage("");
     setVehicleLoadAttempt((attempt) => attempt + 1);
@@ -353,7 +356,8 @@ function FleetManager() {
       });
       const result = await readVehicleCreationResponse(response);
       if (!result.ok) {
-        setVehicleSaveError(result.message);
+        if (result.requiresRefresh) requireFleetReconciliation(result.message);
+        else setVehicleSaveError(result.message);
         return;
       }
 
@@ -367,7 +371,7 @@ function FleetManager() {
       setYear("");
       setCurrentOdometer("");
     } catch {
-      setVehicleSaveError("Unable to confirm registration. Check the vehicle list after refreshing before trying again.");
+      requireFleetReconciliation("Unable to confirm registration. Reload fleet records and inspect the vehicle list before trying again.");
     } finally {
       clearTimeout(timeout);
       vehicleSaveInFlight.current = false;
@@ -378,6 +382,35 @@ function FleetManager() {
   // =========================================================
   // VEHICLE DETAILS AND ASSIGNMENT
   // =========================================================
+
+  // Invalidate dependent views before replacing the authoritative fleet snapshot.
+  function invalidateFleetDetails() {
+    driverLoadVersion.current += 1;
+    maintenanceHistoryVersion.current += 1;
+    setVehicleDetails(null);
+    setSelectedVehicle("");
+    setSelectedEmployee("");
+    setEmployees([]);
+    setDriversLoaded(false);
+    setDriversLoading(false);
+    setAssignmentMessage("");
+    setAssignmentSuccess(false);
+    setUnassignMessage("");
+    setMaintenanceVehicleId("");
+    setMaintenanceRecords([]);
+    setMaintenanceHistoryReady(false);
+    setMaintenanceHistoryError("");
+    setMaintenanceLoading(false);
+    setMaintenanceMessage("");
+    setMaintenanceSuccess("");
+  }
+
+  function requireFleetReconciliation(message) {
+    invalidateFleetDetails();
+    setVehicles([]);
+    setVehicleLoadMessage(message);
+    setVehicleLoadState("error");
+  }
 
   function handleViewVehicle(vehicle) {
     setUnassignMessage("");
@@ -456,12 +489,14 @@ function FleetManager() {
         signal: AbortSignal.timeout(20000),
       });
       const updatedVehicle = await readAssignmentResponse(response, selectedVehicle.vehicle_id, selectedEmployee);
+      const driver = employees.find((employee) => employee.employee_id === selectedEmployee);
       setVehicles((current) => current.map((vehicle) =>
-        vehicle.vehicle_id === updatedVehicle.vehicle_id ? updatedVehicle : vehicle));
+        vehicle.vehicle_id === updatedVehicle.vehicle_id
+          ? { ...vehicle, ...updatedVehicle, firstname: driver?.firstname ?? null, lastname: driver?.lastname ?? null }
+          : vehicle));
       setAssignmentSuccess(true);
     } catch {
-      setAssignmentMessage("Unable to confirm assignment. Close this dialog and refresh the vehicle list before trying again.");
-      setDriversLoaded(false);
+      requireFleetReconciliation("Unable to confirm assignment. Reload fleet records and inspect the vehicle's driver before trying again.");
     } finally {
       assignmentInFlight.current = false;
       setAssignmentSaving(false);
@@ -491,7 +526,7 @@ function FleetManager() {
       setVehicleDetails(updatedVehicle);
       setUnassignMessage("Driver unassigned successfully.");
     } catch {
-      setUnassignMessage("Unable to confirm unassignment. Refresh the vehicle list before trying again.");
+      requireFleetReconciliation("Unable to confirm unassignment. Reload fleet records and inspect the vehicle's driver before trying again.");
     } finally {
       unassignmentInFlight.current = false;
       setUnassigningVehicleId(null);
@@ -585,14 +620,7 @@ function FleetManager() {
     } catch {
       // A timeout or invalid response does not prove that a write failed.
       // Invalidate the old vehicle and history views and require reconciliation.
-      maintenanceHistoryVersion.current += 1;
-      setMaintenanceHistoryReady(false);
-      setMaintenanceRecords([]);
-      setMaintenanceVehicleId("");
-      setMaintenanceLoading(false);
-      setMaintenanceMessage("");
-      setVehicleLoadMessage("Unable to confirm the maintenance operation. Reload fleet records and inspect maintenance history before retrying.");
-      setVehicleLoadState("error");
+      requireFleetReconciliation("Unable to confirm the maintenance operation. Reload fleet records and inspect maintenance history before retrying.");
     } finally {
       maintenanceInFlight.current = false;
       setMaintenanceSaving("");
@@ -638,9 +666,7 @@ function FleetManager() {
           if (!vehicleSaveInFlight.current && !assignmentInFlight.current && !unassignmentInFlight.current &&
               !maintenanceInFlight.current && !fuelSaveInFlight.current) setFleetView(view);
         }} />}>
-            {vehicleLoadState !== "ready" && (
-              <FleetLoadState state={vehicleLoadState} message={vehicleLoadMessage} onRetry={retryVehicleLoad} />
-            )}
+            <FleetLoadState state={vehicleLoadState} message={vehicleLoadMessage} onRetry={retryVehicleLoad} busy={operationPending} />
             {/* =================================================
                 OVERVIEW
             ================================================= */}

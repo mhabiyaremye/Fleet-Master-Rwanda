@@ -1,7 +1,7 @@
 import Alert from "../../../shared/components/Alert.jsx";
 import Button from "../../../shared/components/Button.jsx";
 
-export default function FleetLoadState({ state, message, onRetry }) {
+export default function FleetLoadState({ state, message, onRetry, busy = false }) {
   if (state === "loading") {
     return <Alert variant="info" title="Loading fleet">Retrieving vehicle information…</Alert>;
   }
@@ -9,9 +9,12 @@ export default function FleetLoadState({ state, message, onRetry }) {
     return (
       <div className="fmr-fleet-load-error">
         <Alert variant="error" title="Fleet unavailable">{message || "Unable to load vehicles."}</Alert>
-        <Button onClick={onRetry} variant="secondary">Retry loading</Button>
+        <Button onClick={onRetry} variant="secondary" disabled={busy}>Retry loading</Button>
       </div>
     );
+  }
+  if (state === "ready") {
+    return <div className="fmr-fleet-refresh"><Button variant="secondary" disabled={busy} onClick={onRetry}>Refresh fleet records</Button></div>;
   }
   return null;
 }
