@@ -69,6 +69,7 @@
 }
 
 .fmr-button__label {
+  color: inherit;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -80,6 +81,10 @@
   }
 }
 
+.fmr-button:not(:disabled):active {
+  background: var(--button-hover-bg);
+  color: var(--button-hover-fg);
+}
 .fmr-button:focus-visible {
   outline: 2px solid var(--fmr-color-focus);
   outline-offset: 3px;

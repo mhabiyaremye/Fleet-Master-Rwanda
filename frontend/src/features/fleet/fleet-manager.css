@@ -113,14 +113,14 @@
   overflow-wrap: anywhere;
 }
 
-.fleet-manager-dashboard button:where(:not(.fmr-button)),
+.fleet-manager-dashboard button:where(:not(.fmr-button, .fmr-dashboard__navigation button)),
 .fleet-manager-dashboard input:where(:not(.fmr-field__control)),
 .fleet-manager-dashboard select:where(:not(.fmr-field__control)),
 .fleet-manager-dashboard textarea:where(:not(.fmr-field__control)) {
   font: inherit;
 }
 
-.fleet-manager-dashboard button:where(:not(.fmr-button)) {
+.fleet-manager-dashboard button:where(:not(.fmr-button, .fmr-dashboard__navigation button)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -145,22 +145,22 @@
   transform 160ms ease;
 }
 
-.fleet-manager-dashboard button:where(:not(.fmr-button)):hover:not(:disabled) {
+.fleet-manager-dashboard button:where(:not(.fmr-button, .fmr-dashboard__navigation button)):hover:not(:disabled) {
   background: var(--fm-blue-700);
   box-shadow: var(--fm-shadow-sm);
 }
 
-.fleet-manager-dashboard button:where(:not(.fmr-button)):active:not(:disabled) {
+.fleet-manager-dashboard button:where(:not(.fmr-button, .fmr-dashboard__navigation button)):active:not(:disabled) {
   transform: translateY(1px);
 }
 
-.fleet-manager-dashboard button:where(:not(.fmr-button)):disabled {
+.fleet-manager-dashboard button:where(:not(.fmr-button, .fmr-dashboard__navigation button)):disabled {
   opacity: 0.55;
   cursor: not-allowed;
   box-shadow: none;
 }
 
-.fleet-manager-dashboard button:where(:not(.fmr-button)):focus-visible,
+.fleet-manager-dashboard button:where(:not(.fmr-button, .fmr-dashboard__navigation button)):focus-visible,
 .fleet-manager-dashboard input:where(:not(.fmr-field__control)):focus-visible,
 .fleet-manager-dashboard select:where(:not(.fmr-field__control)):focus-visible,
 .fleet-manager-dashboard textarea:where(:not(.fmr-field__control)):focus-visible {
@@ -168,7 +168,7 @@
   outline-offset: 2px;
 }
 
-.fleet-manager-dashboard button:where(:not(.fmr-button)):focus:not(:focus-visible) {
+.fleet-manager-dashboard button:where(:not(.fmr-button, .fmr-dashboard__navigation button)):focus:not(:focus-visible) {
   outline: none;
 }
 
@@ -216,7 +216,7 @@
 .fleet-manager-dashboard select:where(:not(.fmr-field__control)):focus,
 .fleet-manager-dashboard textarea:where(:not(.fmr-field__control)):focus {
   border-color: var(--fm-blue-600);
-  box-shadow: 0 0 0 3px rgb(37 99 235 / 12%);
+  box-shadow: 0 0 0 2px rgb(49 93 146 / 12%);
 }
 
 .fleet-manager-dashboard input:where(:not(.fmr-field__control)):disabled,
@@ -294,7 +294,7 @@
 .fleet-manager-dashboard .vehicle-search-input:focus {
   border-color: var(--fm-blue-600);
   background: #fff;
-  box-shadow: 0 0 0 3px rgb(37 99 235 / 12%);
+  box-shadow: 0 0 0 2px rgb(49 93 146 / 12%);
 }
 
 .fleet-manager-dashboard .vehicle-search-clear {
@@ -340,21 +340,26 @@
   box-shadow: none;
 }
 
-.fleet-manager-dashboard .vehicle-filter-button:hover:not(:disabled) {
-  border-color: var(--fm-blue-600);
-  background: var(--fm-blue-50);
-  color: var(--fm-blue-700);
+.fleet-manager-dashboard .vehicle-filter-button:hover:not(:disabled),
+.fleet-manager-dashboard .vehicle-filter-button:active:not(:disabled) {
+  border-color: var(--fmr-workspace-nav-border);
+  background: var(--fmr-workspace-hover-bg);
+  color: var(--fmr-workspace-selection-text);
   box-shadow: none;
 }
 
-.fleet-manager-dashboard .vehicle-filter-button.active {
-  border-color: var(--fm-blue-600);
-  background: var(--fm-blue-600);
-  color: #fff;
+.fleet-manager-dashboard .vehicle-filter-button[aria-pressed="true"] {
+  border-color: var(--fmr-workspace-nav-border);
+  background: var(--fmr-workspace-selection-bg);
+  color: var(--fmr-workspace-selection-text);
+  font-weight: 700;
 }
 
-.fleet-manager-dashboard .vehicle-filter-button.active:hover:not(:disabled) {
-  background: var(--fm-blue-700);
+.fleet-manager-dashboard .vehicle-filter-button[aria-pressed="true"]:hover:not(:disabled),
+.fleet-manager-dashboard .vehicle-filter-button[aria-pressed="true"]:active:not(:disabled) {
+  background: var(--fmr-workspace-selection-bg);
+  color: var(--fmr-workspace-selection-text);
+  border-color: var(--fmr-workspace-primary-hover);
 }
 
 .fleet-manager-dashboard .vehicle-search-results,
@@ -496,38 +501,7 @@
 .fleet-manager-dashboard .vehicle-search-input:focus {
   border-color: var(--fm-blue-600);
   background: #fff;
-  box-shadow: 0 0 0 3px rgb(37 99 235 / 12%);
-}
-
-.fleet-manager-dashboard .vehicle-filter-button {
-  flex: 0 1 auto;
-  min-height: 36px;
-  padding: 7px 12px;
-  border: 1px solid var(--fm-border);
-  border-radius: 999px;
-  background: #fff;
-  color: var(--fm-muted);
-  font-size: 0.78rem;
-  font-weight: 650;
-  white-space: normal;
-  box-shadow: none;
-}
-
-.fleet-manager-dashboard .vehicle-filter-button:hover:not(:disabled) {
-  border-color: var(--fm-blue-600);
-  background: var(--fm-blue-50);
-  color: var(--fm-blue-700);
-  box-shadow: none;
-}
-
-.fleet-manager-dashboard .vehicle-filter-button.active {
-  border-color: var(--fm-blue-600);
-  background: var(--fm-blue-600);
-  color: #fff;
-}
-
-.fleet-manager-dashboard .vehicle-filter-button.active:hover:not(:disabled) {
-  background: var(--fm-blue-700);
+  box-shadow: 0 0 0 2px rgb(49 93 146 / 12%);
 }
 
 .fleet-manager-dashboard .maintenance-section {
@@ -721,3 +695,9 @@
   .fleet-manager-dashboard .vehicle-search-input:focus-visible { outline-color:Highlight; }
 }
 .fleet-manager-dashboard .fmr-vehicle-list-heading { margin:0; padding:var(--fmr-space-4); border-bottom:1px solid var(--fmr-color-border); }
+
+@media (forced-colors: active) {
+  .fleet-manager-dashboard .vehicle-filter-button[aria-pressed="true"] {
+    background:Highlight; color:HighlightText; border-color:Highlight;
+  }
+}

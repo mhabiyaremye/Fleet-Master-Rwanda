@@ -1,4 +1,10 @@
 .fmr-dashboard {
+  /* A restrained workspace palette, separate from the public authentication screens. */
+  --fmr-color-primary: var(--fmr-workspace-primary);
+  --fmr-color-primary-hover: var(--fmr-workspace-primary-hover);
+  --fmr-color-primary-soft: var(--fmr-workspace-selection-bg);
+  --fmr-color-primary-subtle: var(--fmr-workspace-hover-bg);
+  --fmr-color-focus: var(--fmr-workspace-focus);
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -55,17 +61,30 @@
   border: 1px solid transparent;
   border-radius: var(--fmr-radius-sm);
   background: transparent;
-  color: #fff;
+  color: var(--fmr-workspace-nav-text);
   text-align: center;
   font: 600 .875rem / 1.4 var(--fmr-font-family);
   overflow-wrap: anywhere;
   cursor: pointer;
   box-shadow: none;
 }
-.fmr-dashboard .fmr-dashboard__navigation button:hover:not(:disabled) { background: var(--fmr-color-navigation-hover); }
-.fmr-dashboard .fmr-dashboard__navigation button[aria-current="page"] { background: var(--fmr-color-primary); border-color: #a5c5ff; }
-.fmr-dashboard .fmr-dashboard__navigation button[aria-current="page"]:hover:not(:disabled) { background: var(--fmr-color-primary-hover); }
-.fmr-dashboard .fmr-dashboard__navigation button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.fmr-dashboard .fmr-dashboard__navigation button:hover:not(:disabled),
+.fmr-dashboard .fmr-dashboard__navigation button:active:not(:disabled) {
+  background: var(--fmr-workspace-nav-hover);
+  color: #fff;
+}
+.fmr-dashboard .fmr-dashboard__navigation button[aria-current="page"] {
+  background: var(--fmr-workspace-nav-selected);
+  color: #fff;
+  border-color: var(--fmr-workspace-nav-border);
+}
+.fmr-dashboard .fmr-dashboard__navigation button[aria-current="page"]:hover:not(:disabled),
+.fmr-dashboard .fmr-dashboard__navigation button[aria-current="page"]:active:not(:disabled) {
+  background: var(--fmr-workspace-nav-selected-hover);
+  color: #fff;
+}
+.fmr-dashboard .fmr-dashboard__navigation button > span { min-width:0; color:inherit; overflow-wrap:anywhere; }
+.fmr-dashboard .fmr-dashboard__navigation button:focus-visible { outline: 2px solid #b5c5d8; outline-offset: 2px; }
 .fmr-dashboard .fmr-dashboard__navigation button:disabled { cursor: not-allowed; opacity: .7; }
 .fmr-dashboard .fmr-dashboard__main { min-width: 0; width: 100%; max-width: var(--fmr-content-max); margin-inline: auto; padding: var(--fmr-page-gutter); }
 .fmr-dashboard__main:focus-visible { outline: 2px solid var(--fmr-color-focus); outline-offset: -2px; }
@@ -75,7 +94,9 @@
   .fmr-dashboard .fmr-dashboard__navigation button { justify-content: flex-start; text-align: left; }
 }
 @media (forced-colors: active) {
-  .fmr-dashboard .fmr-dashboard__navigation button[aria-current="page"] { border: 2px solid Highlight; }
+  .fmr-dashboard .fmr-dashboard__navigation button { color:ButtonText; background:ButtonFace; }
+  .fmr-dashboard .fmr-dashboard__navigation button[aria-current="page"] { border: 2px solid Highlight; color:HighlightText; background:Highlight; }
+  .fmr-dashboard .fmr-dashboard__navigation button:focus-visible { outline-color:Highlight; }
 }
 
 /* Signed-in employee identity: wrap naturally on small screens; never truncate a registered name. */

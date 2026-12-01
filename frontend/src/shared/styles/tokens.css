@@ -19,6 +19,19 @@
   --fmr-color-primary-subtle: #eff6ff;
   --fmr-color-on-primary: #ffffff;
 
+  /* Workspace interaction states: pair foreground and background explicitly. */
+  --fmr-workspace-primary: #315d92;
+  --fmr-workspace-primary-hover: #274b75;
+  --fmr-workspace-focus: #52759b;
+  --fmr-workspace-nav-text: #e2e8f0;
+  --fmr-workspace-nav-hover: #283b50;
+  --fmr-workspace-nav-selected: #334b66;
+  --fmr-workspace-nav-selected-hover: #3d5672;
+  --fmr-workspace-nav-border: #708ba8;
+  --fmr-workspace-selection-bg: #e1eaf5;
+  --fmr-workspace-hover-bg: #f0f4f9;
+  --fmr-workspace-selection-text: #274b75;
+
   /* Text */
   --fmr-color-text: #243247;
   --fmr-color-heading: #142238;
