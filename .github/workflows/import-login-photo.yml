@@ -1,0 +1,28 @@
+name: One-time login photo import
+on:
+  push:
+    branches: [master]
+    paths: [.github/workflows/import-login-photo.yml]
+permissions: {}
+jobs:
+  asset:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Download and validate public photograph
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --proto '=https' --max-time 45 --max-filesize 2000000 'https://images.pexels.com/photos/3717291/pexels-photo-3717291.jpeg?auto=compress&cs=tinysrgb&w=1440' -o /tmp/fmr-login.jpg
+          python3 - <<'PY'
+          import base64, hashlib, pathlib
+          p = pathlib.Path('/tmp/fmr-login.jpg')
+          data = p.read_bytes()
+          assert 10000 <= len(data) <= 700000, "Unexpected image size"
+          assert data.startswith(bytes.fromhex('ffd8ff')) and data.endswith(bytes.fromhex('ffd9')), "Invalid JPEG"
+          print("FMR_ASSET_BYTES=" + str(len(data)))
+          print("FMR_ASSET_SHA256=" + hashlib.sha256(data).hexdigest())
+          encoded = base64.b64encode(data).decode('ascii')
+          for i in range(0, len(encoded), 1000):
+              print("FMR_ASSET_CHUNK=" + str(i // 1000) + ":" + encoded[i:i+1000])
+          PY
