@@ -44,3 +44,11 @@ test("authentication layout omits optional footer and description", () => {
   assert.doesNotMatch(html, /fmr-auth-panel__footer/);
   assert.match(html, /<header class="fmr-auth-panel__header"><h1[^>]*>Sign in<\/h1><\/header>/);
 });
+
+test("authentication brand explains current fleet operations and includes decorative original artwork", () => {
+  const html = render({ title: "Sign in to FMR" });
+  assert.ok(html.includes("Fleet management for businesses and organizations."));
+  for (const label of ["Vehicle records", "Driver assignments", "Maintenance", "Fuel budgets"]) assert.ok(html.includes(label));
+  assert.match(html, /<svg class="fmr-auth-illustration"[^>]*aria-hidden="true"[^>]*focusable="false"/);
+  assert.doesNotMatch(html, /Manage your fleet with confidence|Operational visibility/);
+});

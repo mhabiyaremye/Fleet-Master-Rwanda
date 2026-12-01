@@ -56,7 +56,7 @@ export default function CreateAccount() {
   }
   const fieldProps = (name) => ({ name, value: fields[name], onChange: change, required: true, disabled: pending });
   return (
-    <AuthLayout title="Create your account" description="Register your employee details to request workspace access."
+    <AuthLayout title="Create your account" description="Enter your employee details. An administrator must approve your account before you can sign in."
       footer={<>Already have an account? <Link to="/login">Sign in</Link></>}>
       <Alert variant="success">{success ? "Your registration has been submitted. An administrator must approve your account before you can sign in." : ""}</Alert>
       {!success && (

@@ -1,4 +1,6 @@
 import { useId } from "react";
+import Icon from "../components/Icon.jsx";
+import FleetIllustration from "./FleetIllustration.jsx";
 import "./AuthLayout.css";
 
 /** Shared presentation for public authentication pages. No API or session logic. */
@@ -13,18 +15,18 @@ export default function AuthLayout({ title, description, children, footer }) {
           <span>Fleet Master Rwanda</span>
         </div>
         <div className="fmr-auth-brand__content">
-          <p className="fmr-auth-brand__eyebrow">Fleet operations workspace</p>
-          <p className="fmr-auth-brand__headline">Manage your fleet with confidence.</p>
+          <p className="fmr-auth-brand__headline">Fleet management for businesses and organizations.</p>
           <p className="fmr-auth-brand__description">
-            Organize vehicle assignments, maintenance and fuel planning in one workspace.
+            Keep track of your vehicles, manage driver assignments, record maintenance and prepare fuel budgets in one system.
           </p>
-          <ul className="fmr-auth-brand__features">
-            <li>Vehicle management</li>
-            <li>Maintenance oversight</li>
-            <li>Operational visibility</li>
-          </ul>
         </div>
-        <p className="fmr-auth-brand__footer">Fleet Master Rwanda</p>
+        <FleetIllustration />
+        <ul className="fmr-auth-brand__features">
+          <li><Icon name="vehicle" />Vehicle records</li>
+          <li><Icon name="users" />Driver assignments</li>
+          <li><Icon name="maintenance" />Maintenance</li>
+          <li><Icon name="fuel" />Fuel budgets</li>
+        </ul>
       </aside>
       <div className="fmr-auth-main">
         <section className="fmr-auth-panel">

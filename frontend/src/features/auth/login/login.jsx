@@ -76,7 +76,7 @@ export default function Login() {
   }
 
   return (
-    <AuthLayout title="Welcome back" description="Sign in to your workspace."
+    <AuthLayout title="Sign in to FMR" description="Use your registered employee email and password."
       footer={<>Don't have an account? <Link to="/create-account">Create an account</Link></>}>
       {new URLSearchParams(location.search).get("session") === "expired" && (
         <Alert variant="warning" title="Session no longer available">Please sign in again. If you were saving changes, check the relevant records before repeating the operation.</Alert>

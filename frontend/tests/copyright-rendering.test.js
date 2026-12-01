@@ -66,7 +66,7 @@ test("footer renders a single semantic ownership landmark without caller overrid
 });
 
 for (const [path, role, heading] of [
-  ["/login", null, "Welcome back"],
+  ["/login", null, "Sign in to FMR"],
   ["/create-account", null, "Create your account"],
   ["/admin", "admin", "Pending Account Requests"],
   ["/fleet-manager", "Fleet Manager", "Fleet Manager Dashboard"],

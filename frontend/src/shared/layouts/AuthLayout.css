@@ -13,10 +13,10 @@
 .fmr-auth-brand {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: var(--fmr-space-8);
+  justify-content: center;
+  gap: var(--fmr-space-6);
   min-width: 0;
-  padding: clamp(2rem, 5vw, 5rem);
+  padding: clamp(1.5rem, 4vw, 3.5rem);
   background: linear-gradient(145deg, var(--fmr-color-brand), var(--fmr-color-navigation-hover));
   color: var(--fmr-color-on-primary);
 }
@@ -41,40 +41,34 @@
   letter-spacing: 0.06em;
 }
 
-.fmr-auth-brand__content { max-width: 32rem; }
-.fmr-auth-brand__eyebrow {
-  margin: 0 0 var(--fmr-space-3);
-  color: var(--fmr-color-primary-soft);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
+.fmr-auth-brand__content { max-width: 36rem; }
 .fmr-auth-brand__headline {
   margin: 0;
-  font-size: clamp(2rem, 4vw, 3.75rem);
+  font-size: clamp(1.65rem, 2.7vw, 2.7rem);
   line-height: 1.12;
   font-weight: 750;
   letter-spacing: -0.045em;
   overflow-wrap: anywhere;
 }
 .fmr-auth-brand__description {
-  margin: var(--fmr-space-5) 0;
-  color: var(--fmr-color-primary-soft);
-  max-width: 38ch;
+  margin: var(--fmr-space-3) 0 0;
+  color: #dce6f0;
+  max-width: 56ch;
 }
 .fmr-auth-brand__features {
   display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr));
   gap: var(--fmr-space-3);
-  margin: var(--fmr-space-6) 0 0;
-  padding-inline-start: var(--fmr-space-5);
-  color: var(--fmr-color-primary-soft);
-}
-.fmr-auth-brand__footer {
   margin: 0;
-  color: var(--fmr-color-primary-soft);
-  font-size: 0.875rem;
+  padding: 0;
+  list-style: none;
+  color: #e2e8f0;
+  font-size: .875rem;
 }
+.fmr-auth-brand__features li {
+  display:flex; align-items:center; gap:var(--fmr-space-2); min-width:0;
+}
+.fmr-auth-brand__features .fmr-icon { color:#aac4de; }
 
 .fmr-auth-main {
   display: grid;
@@ -123,9 +117,11 @@
 }
 @media (max-width: 760px) {
   .fmr-auth-layout { grid-template-columns: minmax(0, 1fr); }
-  .fmr-auth-brand { padding: var(--fmr-space-5); }
-  .fmr-auth-brand__content,
-  .fmr-auth-brand__footer { display: none; }
+  .fmr-auth-brand { padding: var(--fmr-space-4); gap:var(--fmr-space-3); }
+  .fmr-auth-brand__mark { width:2.25rem; height:2.25rem; }
+  .fmr-auth-brand__headline { font-size:1.15rem; letter-spacing:-.015em; }
+  .fmr-auth-brand__description { font-size:.875rem; margin-top:var(--fmr-space-2); }
+  .fmr-auth-brand__features { display:none; }
   .fmr-auth-main { align-items: start; }
 }
 @media (forced-colors: active) {
