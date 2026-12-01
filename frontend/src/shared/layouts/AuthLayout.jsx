@@ -14,7 +14,7 @@ export default function AuthLayout({ title, description, children, footer, mode 
           <div><strong>Fleet Master Rwanda</strong><span>Fleet operations platform</span></div>
         </div>
         <div className="fmr-auth-brand__content">
-          <p className="fmr-auth-brand__headline">Every vehicle.<br />Every operation.</p>
+          <p className="fmr-auth-brand__headline">Every vehicle.<br /> Every operation.</p>
           <p className="fmr-auth-brand__description">Manage vehicle records, driver assignments, maintenance and fuel budgets from your fleet workspace.</p>
           <p className="fmr-auth-brand__gps"><Icon name="location" /><span>Live GPS tracking <small>Planned integration</small></span></p>
         </div>

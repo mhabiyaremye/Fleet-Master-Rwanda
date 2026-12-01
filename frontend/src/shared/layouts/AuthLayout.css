@@ -86,3 +86,22 @@
 .fmr-auth-panel .fmr-registration-section-title { display:flex; gap:8px; }
 .fmr-auth-panel .fmr-registration-section-title .fmr-icon,.fmr-auth-panel .fmr-registration-gender legend .fmr-icon { width:16px; height:16px; color:var(--fmr-color-primary-hover); vertical-align:middle; }
 @media (forced-colors:active) { .fmr-auth-brand__gps,.fmr-auth-brand__gps small,.fmr-auth-features__planned { color:inherit; } }
+
+/* Compact the mobile introduction without hiding any product capabilities. */
+@media (max-width:480px) {
+  .fmr-auth-brand { padding-block:16px; }
+  .fmr-auth-brand__mark { width:40px; height:40px; }
+  .fmr-auth-brand__content { margin-top:12px; }
+  .fmr-auth-brand__description { margin-top:6px; }
+  .fmr-auth-brand__gps { margin-top:8px; }
+  .fmr-auth-main { padding:12px; }
+  .fmr-auth-panel__context { margin-bottom:12px; }
+  .fmr-auth-panel__header { margin-bottom:20px; }
+  .fmr-auth-features__controls button { padding:8px; }
+}
+@media (max-width:359px) {
+  .fmr-auth-features__controls { grid-template-columns:minmax(0,1fr); }
+  .fmr-auth-features__scene { padding:12px; }
+}
+.fmr-auth-features__steps li > span:last-child { min-width:0; overflow-wrap:anywhere; }
+.fmr-auth-brand__identity > div { min-width:0; overflow-wrap:anywhere; }

@@ -46,3 +46,6 @@ jobs:
 
       - name: Build production frontend
         run: npm run build
+
+      - name: Check responsive layouts in real Chromium
+        run: python3 tests/browser/responsive.py

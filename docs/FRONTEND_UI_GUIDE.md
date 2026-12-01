@@ -107,3 +107,7 @@ Both dashboards use the same sidebar and main-content shell. Navigation stays vi
 ## Authentication icon and GPS roadmap preview
 
 FormField accepts an optional decorative labelIcon from the shared Icon registry; preserve visible labels and native validation semantics. Login and registration use employee, ID, email and password icons. The public feature explorer includes planned live GPS tracking, with a planned marker and explicit unavailable disclosure. It does not acquire device location, expose coordinates, connect to a tracking service or claim that the GPS backend exists. Actual telemetry requires a separately authorized and tested integration.
+
+## Browser responsive regression gate
+
+Frontend CI now runs tests/browser/responsive.py after the production build using the hosted runner's Chrome and matching ChromeDriver, with no new npm dependencies. The script serves dist on loopback and uses synthetic read-only API responses. It checks public authentication views and existing admin/fleet navigation at phone, tablet and desktop CSS widths, form ordering, control dimensions, label icons, reduced motion, GPS disclosure, footer position and horizontal overflow. These are Chromium layout and interaction tests, not a substitute for visual review on physical iOS/Android devices, production backend authorization, or assistive-technology testing.

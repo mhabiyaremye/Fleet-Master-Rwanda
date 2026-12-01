@@ -21,8 +21,3 @@
   display: flex;
   flex-direction: column;
 }
-@media (max-width: 760px) {
-  .fmr-app-content > .fmr-auth-layout {
-    grid-template-rows: auto 1fr;
-  }
-}

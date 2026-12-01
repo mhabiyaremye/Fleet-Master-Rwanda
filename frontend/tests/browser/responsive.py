@@ -1,0 +1,198 @@
+"""Real Chromium layout checks against the production build. No external APIs or credentials."""
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+ROOT = pathlib.Path(__file__).resolve().parents[2] / "dist"
+VEHICLES = [
+    {"vehicle_id": 1, "plate_number": "TEST-001", "make": "Toyota", "model": "RAV4", "year": 2022, "current_odometer": 48250, "status": "available", "assigned_driver_id": None},
+    {"vehicle_id": 2, "plate_number": "TEST-002", "make": "Toyota", "model": "Land Cruiser", "year": 2023, "current_odometer": 123456, "status": "in use", "assigned_driver_id": "D-2", "firstname": "Sample", "lastname": "Driver"},
+]
+def accounts(status):
+    return [{"employee_id": "TEST-" + status, "firstname": "Sample Employee", "lastname": "Long Name For Wrapping", "email": "sample.long.employee.address@example.test", "gender": "Female", "role": None if status == "pending" else "Driver", "status": status}]
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(ROOT), **kwargs)
+    def log_message(self, *_):
+        pass
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        mock = {
+            "/vehicles": {"success": True, "vehicles": VEHICLES},
+            "/auth/me": {"success": True, "profile": {"firstname": "Sample Employee", "lastname": "Long Name For Wrapping", "role": "Fleet Manager" if self.headers.get("Authorization") == "Bearer layout-fleet" else "admin"}},
+            "/get-pending-users": {"success": True, "users": accounts("pending")},
+            "/get-all-users": {"success": True, "users": accounts("approved")},
+            "/get-deactivated-users": {"success": True, "users": accounts("deactivated")},
+            "/fuel-planning": {"success": True, "proposals": []},
+            "/vehicles/1/maintenance": {"success": True, "maintenance_records": []},
+        }
+        if path in mock:
+            data = json.dumps(mock[path]).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if path in ("/", "/login", "/create-account", "/admin", "/fleet-manager"):
+            self.path = "/index.html"
+        super().do_GET()
+
+def until(fn, label, timeout=12):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        try:
+            if fn():
+                return
+        except (urllib.error.URLError, ConnectionError):
+            pass
+        time.sleep(.1)
+    raise AssertionError("Timed out: " + label)
+
+def run():
+    assert (ROOT / "index.html").is_file(), "Build frontend first"
+    driver = shutil.which("chromedriver")
+    if not driver and os.environ.get("CHROMEWEBDRIVER"):
+        candidate = pathlib.Path(os.environ["CHROMEWEBDRIVER"])
+        driver = str(candidate / "chromedriver" if candidate.is_dir() else candidate)
+    chrome = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
+    assert driver and chrome, "Chrome and matching ChromeDriver are required"
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    origin = f"http://127.0.0.1:{server.server_port}"
+    # Bind a loopback-only WebDriver port selected by the OS.
+    import socket
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    process = subprocess.Popen([driver, f"--port={port}", "--allowed-ips=127.0.0.1"], stdout=subprocess.DEVNULL)
+    base = f"http://127.0.0.1:{port}"
+    session = None
+    def request(method, path, data=None):
+        req = urllib.request.Request(base + path, data=None if data is None else json.dumps(data).encode(), headers={"Content-Type":"application/json"}, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=20) as response:
+                return json.load(response)["value"]
+        except urllib.error.HTTPError as error:
+            raise AssertionError(error.read().decode()) from error
+    try:
+        until(lambda: request("GET","/status").get("ready"), "ChromeDriver ready")
+        result = request("POST","/session",{"capabilities":{"alwaysMatch":{"browserName":"chrome","goog:chromeOptions":{"binary":chrome,"args":["--headless=new","--no-sandbox","--disable-dev-shm-usage","--disable-background-networking"]}}}})
+        session = result["sessionId"]
+        prefix = "/session/" + session
+        def command(path,data):
+            return request("POST",prefix+path,data)
+        def js(source,*args):
+            return command("/execute/sync",{"script":source,"args":list(args)})
+        def cdp(cmd,params):
+            return command("/goog/cdp/execute",{"cmd":cmd,"params":params})
+        def viewport(w,h,mobile):
+            cdp("Emulation.setDeviceMetricsOverride",{"width":w,"height":h,"deviceScaleFactor":1,"mobile":mobile,"screenWidth":w,"screenHeight":h})
+            cdp("Emulation.setEmulatedMedia",{"features":[{"name":"prefers-reduced-motion","value":"reduce"}]})
+        def page(path,selector):
+            command("/url",{"url":origin+path})
+            until(lambda:js("return !!document.querySelector(arguments[0])",selector),path+" loaded")
+        def click_label(selector,label):
+            ok=js("const el=[...document.querySelectorAll(arguments[0])].find(e=>e.textContent.trim().startsWith(arguments[1])); if(!el)return false; el.scrollIntoView({block:'center'}); el.click();return true;",selector,label)
+            assert ok,label+" not found"
+        def measure(label,width):
+            result=js("""
+            const w=document.documentElement.clientWidth;
+            const rect=e=>e.getBoundingClientRect();
+            const offenders=[...document.querySelectorAll('main button,main input:not([type=radio]):not([type=checkbox]),main select,main textarea, .fmr-vehicle-card,.fmr-admin__account,.fmr-auth-panel')]
+              .filter(e=>rect(e).width>0 && (rect(e).left < -1 || rect(e).right > w+1))
+              .map(e=>({tag:e.tagName,label:(e.textContent||e.getAttribute('name')||'').trim().slice(0,50),left:rect(e).left,right:rect(e).right}));
+            const footer=document.querySelector('footer[aria-label="Product ownership"]');
+            const main=document.querySelector('main');
+            return {viewport:window.innerWidth,width:w,scroll:document.documentElement.scrollWidth,offenders,footerAfter:!!footer&&!!main&&rect(footer).top>=rect(main).bottom-1};
+            """)
+            assert result["viewport"] == width, (label,"viewport",result)
+            assert result["scroll"] <= result["width"]+1 and not result["offenders"], (label,"overflow",result)
+            assert result["footerAfter"],(label,"footer overlap",result)
+            print("PASS",label,width,json.dumps(result),flush=True)
+        sizes=[(320,568,True),(360,800,True),(390,844,True),(430,932,True),(844,390,True),(768,1024,False),(1024,768,False),(1440,900,False)]
+        for w,h,mobile in sizes:
+            viewport(w,h,mobile)
+            for path in ("/login","/create-account"):
+                page(path,".fmr-auth-panel form")
+                measure(path,w)
+                checks=js("""
+                const form=document.querySelector('.fmr-auth-panel form'), panel=document.querySelector('.fmr-auth-panel'), explorer=document.querySelector('.fmr-auth-explore');
+                const controls=[...form.querySelectorAll('input:not([type=radio]),button')];
+                return {minHeight:Math.min(...controls.map(e=>e.getBoundingClientRect().height)),
+                  minFont:Math.min(...[...form.querySelectorAll('input:not([type=radio])')].map(e=>parseFloat(getComputedStyle(e).fontSize))),
+                  order:panel.getBoundingClientRect().bottom<=explorer.getBoundingClientRect().top+1,
+                  icons:form.querySelectorAll('.fmr-field__label-icon svg').length,
+                  motion:getComputedStyle(panel).animationName,
+                  names:document.querySelector('.fmr-registration-names')?getComputedStyle(document.querySelector('.fmr-registration-names')).gridTemplateColumns:null};
+                """)
+                assert checks["minHeight"]>=44 and checks["minFont"]>=16 and checks["motion"]=="none",(path,w,checks)
+                assert checks["icons"] >= (6 if path=="/create-account" else 2),(path,w,checks)
+                if w<=880:
+                    assert checks["order"],(path,w,"form not before explorer")
+                if path=="/create-account" and w<=430:
+                    assert len(checks["names"].split())==1,(path,w,"name columns",checks)
+                for label in ("Drivers","Maintenance","Live GPS tracking","Fuel budgets","Vehicles"):
+                    click_label(".fmr-auth-features__controls button",label)
+                    until(lambda:js("return document.querySelector('.fmr-auth-features__controls button[aria-pressed=true]').textContent.trim().startsWith(arguments[0])",label),label)
+                    measure(path+" / "+label,w)
+                    if label=="Live GPS tracking":
+                        assert js("return document.querySelector('.fmr-auth-features__detail').textContent.includes('Not yet available')"),"Missing GPS disclosure"
+                if path=="/login":
+                    click_label(".fmr-login-options button","Show password")
+                    until(lambda:js("return document.querySelector('input[name=password]').type==='text'"),"show password")
+                    click_label(".fmr-login-options button","Hide password")
+                    until(lambda:js("return document.querySelector('input[name=password]').type==='password'"),"hide password")
+        for w,h,mobile in [(320,568,True),(390,844,True),(768,1024,False),(1440,900,False)]:
+            viewport(w,h,mobile)
+            for path,role,token,views in [
+                ("/admin","admin","layout-admin",["Pending users","Approved accounts","Deactivated accounts","Overview"]),
+                ("/fleet-manager","Fleet Manager","layout-fleet",["Overview","Vehicles","Add Vehicle","Maintenance","Fuel Planning"]),
+            ]:
+                page("/login",".fmr-login-form")
+                js("sessionStorage.setItem('role',arguments[0]);sessionStorage.setItem('token',arguments[1]);",role,token)
+                page(path,".fmr-dashboard__navigation")
+                until(lambda:js("return document.querySelector('.fmr-dashboard__profile-name')?.textContent.includes('Sample Employee')"),"profile")
+                if path=="/fleet-manager":
+                    until(lambda:js("return !!document.querySelector('.fleet-status-overview')"),"fleet data")
+                else:
+                    until(lambda:js("return !!document.querySelector('.fmr-admin__account')"),"account data")
+                for view in views:
+                    click_label(".fmr-dashboard__navigation button",view)
+                    until(lambda:js("return document.querySelector('.fmr-dashboard__navigation button[aria-current=page]')?.textContent.trim()===arguments[0]",view),view)
+                    if view=="Vehicles":
+                        until(lambda:js("return !!document.querySelector('.fmr-vehicle-card')"),"vehicle cards")
+                    if view=="Fuel Planning":
+                        until(lambda:js("return !!document.querySelector('.fmr-fuel__vehicle')"),"fuel cards")
+                    if view=="Maintenance":
+                        until(lambda:js("return !!document.querySelector('#maintenance-vehicle')"),"maintenance selector")
+                        js("const s=document.querySelector('#maintenance-vehicle');s.value='1';s.dispatchEvent(new Event('change',{bubbles:true}));")
+                        until(lambda:js("return !!document.querySelector('.fmr-maintenance__start')"),"maintenance form")
+                    measure(path+" / "+view,w)
+                js("sessionStorage.clear()")
+        print("RESPONSIVE_BROWSER_CHECKS_PASSED",flush=True)
+    finally:
+        if session:
+            try:
+                request("DELETE","/session/"+session)
+            except Exception:
+                pass
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+        server.shutdown()
+        server.server_close()
+
+if __name__=="__main__":
+    run()

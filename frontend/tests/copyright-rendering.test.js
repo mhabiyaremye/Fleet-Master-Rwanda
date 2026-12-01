@@ -78,7 +78,9 @@ for (const [path, role, heading] of [
       value: { getItem: (key) => key === "role" ? role : key === "token" && role ? "test-only-token" : null },
     });
     try {
-      const html = await renderResolved(createElement(MemoryRouter, { initialEntries: [path] }, createElement(App)));
+      const element = createElement(MemoryRouter, { initialEntries: [path] }, createElement(App));
+      // Public routes are eager: deterministic static markup avoids streaming chunk ordering.
+      const html = role ? await renderResolved(element) : renderToStaticMarkup(element);
       assert.ok(html.includes(heading));
       if (role) {
         assert.match(html, />Log out<\/span>/);
@@ -107,6 +109,7 @@ for (const [path, role, heading] of [
       assert.equal((html.match(/class="fmr-copyright-footer"/g) || []).length, 1);
       assert.ok(html.includes(expected));
       assert.ok(html.indexOf(expected) > html.indexOf(heading));
+      assert.ok(html.indexOf("</main>") < html.indexOf('aria-label="Product ownership"'));
     } finally {
       if (original) Object.defineProperty(globalThis, "sessionStorage", original);
       else delete globalThis.sessionStorage;
