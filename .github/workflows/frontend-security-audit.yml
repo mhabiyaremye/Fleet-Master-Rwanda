@@ -1,0 +1,42 @@
+name: Frontend dependency security audit
+on:
+  push:
+    branches: [master]
+    paths: [.github/workflows/frontend-security-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Audit locked frontend dependency graph
+        shell: bash
+        run: |
+          set -euo pipefail
+          status=0
+          npm audit --json > /tmp/fmr-audit.json || status=$?
+          cat /tmp/fmr-audit.json
+          echo "FULL_AUDIT_EXIT=$status"
+          status=0
+          npm audit --omit=dev --json > /tmp/fmr-runtime-audit.json || status=$?
+          cat /tmp/fmr-runtime-audit.json
+          echo "RUNTIME_AUDIT_EXIT=$status"
+          python3 - <<'PY'
+          import json
+          for name in ('audit','runtime-audit'):
+              data=json.load(open('/tmp/fmr-'+name+'.json'))
+              assert 'vulnerabilities' in data and 'metadata' in data, "Audit did not return valid results"
+              print(name, data['metadata']['vulnerabilities'])
+          PY
