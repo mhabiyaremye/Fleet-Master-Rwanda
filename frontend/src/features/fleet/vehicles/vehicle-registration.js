@@ -8,7 +8,7 @@ export function validateVehicleRegistration(fields, currentYear = new Date().get
   const plate = fields.plateNumber.trim();
   const make = fields.make.trim();
   const model = fields.model.trim();
-  if ([plate, make, model].some(value => !value || Array.from(value).length > MAX_VEHICLE_TEXT || /[\x00-\x1f\x7f]/.test(value))) {
+  if ([plate, make, model].some(value => !value || Array.from(value).length > MAX_VEHICLE_TEXT || Array.from(value).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127))) {
     return { ok: false, message: "Enter a plate number, make and model of at most 20 characters each." };
   }
   const year = Number(fields.year);
