@@ -19,10 +19,10 @@ export function AccountOverview({ accounts }) {
   return <section className="fmr-admin__section" aria-label="Account overview">
     <h2>Account overview</h2>
     <div className="fmr-admin__stats">
-      <StatCard label="Pending requests" value={accounts?.pending.length} variant="warning" />
-      <StatCard label="Approved accounts" value={approved?.length} variant="success" />
-      <StatCard label="Deactivated accounts" value={accounts?.deactivated.length} variant="danger" />
-      {accountRoles.map(role => <StatCard key={role} label={role === "Driver" ? "Drivers" : role + "s"} value={countRole(role)} />)}
+      <StatCard icon="clock" label="Pending requests" value={accounts?.pending.length} variant="warning" />
+      <StatCard icon="approved" label="Approved accounts" value={approved?.length} variant="success" />
+      <StatCard icon="deactivated" label="Deactivated accounts" value={accounts?.deactivated.length} variant="danger" />
+      {accountRoles.map(role => <StatCard key={role} icon={role === "Driver" ? "vehicle" : role === "Finance Manager" ? "wallet" : "shield"} label={role === "Driver" ? "Drivers" : role + "s"} value={countRole(role)} />)}
     </div>
   </section>;
 }
@@ -53,9 +53,9 @@ export function AccountList({ status, users, query, setQuery, role, setRole, bus
           <div><dt>Gender</dt><dd>{user.gender || "Not recorded"}</dd></div>
         </dl>
         <div className="fmr-admin__actions">
-          {status === "pending" && <><Button variant="success" disabled={busy} onClick={() => onAction("approve", user)}>Approve</Button><Button variant="danger" disabled={busy} onClick={() => onAction("reject", user)}>Reject</Button></>}
-          {status === "approved" && <Button variant="outline" className="fmr-admin__deactivate" disabled={busy || user.role === "admin"} onClick={() => onAction("deactivate", user)}>Deactivate</Button>}
-          {status === "deactivated" && <Button variant="success" disabled={busy} onClick={() => onAction("reactivate", user)}>Reactivate</Button>}
+          {status === "pending" && <><Button icon="check" variant="success" disabled={busy} onClick={() => onAction("approve", user)}>Approve</Button><Button icon="close" variant="danger" disabled={busy} onClick={() => onAction("reject", user)}>Reject</Button></>}
+          {status === "approved" && <Button icon="deactivated" variant="outline" className="fmr-admin__deactivate" disabled={busy || user.role === "admin"} onClick={() => onAction("deactivate", user)}>Deactivate</Button>}
+          {status === "deactivated" && <Button icon="approved" variant="success" disabled={busy} onClick={() => onAction("reactivate", user)}>Reactivate</Button>}
         </div>
       </Card>)}
     </div>

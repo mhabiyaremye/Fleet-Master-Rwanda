@@ -1,11 +1,11 @@
 import DashboardNavigation from "../../../shared/components/DashboardNavigation.jsx";
 
 const navigationItems = [
-  { id: "overview", label: "Overview" },
-  { id: "vehicles", label: "Vehicles" },
-  { id: "add-vehicle", label: "Add Vehicle" },
-  { id: "maintenance", label: "Maintenance" },
-  { id: "fuel-planning", label: "Fuel Planning" },
+  { id: "overview", icon: "overview", label: "Overview" },
+  { id: "vehicles", icon: "vehicle", label: "Vehicles" },
+  { id: "add-vehicle", icon: "add", label: "Add Vehicle" },
+  { id: "maintenance", icon: "maintenance", label: "Maintenance" },
+  { id: "fuel-planning", icon: "fuel", label: "Fuel Planning" },
 ];
 
 export default function FleetNavigation({ fleetView, setFleetView, disabled = false }) {

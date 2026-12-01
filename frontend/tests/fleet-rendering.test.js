@@ -77,7 +77,7 @@ test("fleet navigation exposes five explicitly typed buttons", () => {
   assert.ok(html.includes('aria-label="Fleet manager navigation"'));
   assert.equal((html.match(/<button type="button"/g) || []).length, 5);
   for (const label of ["Overview", "Vehicles", "Add Vehicle", "Maintenance", "Fuel Planning"]) {
-    assert.ok(html.includes(`>${label}</button>`));
+    assert.ok(html.includes(`<span>${label}</span></button>`));
   }
 });
 
@@ -95,7 +95,8 @@ test("fleet navigation renders exactly one active item for each valid view", () 
     }));
 
     assert.equal((html.match(/class="active"/g) || []).length, 1);
-    assert.ok(html.includes(`class="active" aria-current="page">${label}</button>`));
+    assert.match(html, /class="active" aria-current="page"><svg[^>]*data-icon=/);
+    assert.ok(html.includes(`<span>${label}</span></button>`));
     assert.equal((html.match(/aria-current="page"/g) || []).length, 1);
   }
 });
@@ -231,4 +232,14 @@ test("vehicle list provides a section heading and announces filtered record coun
   const html = renderToStaticMarkup(createElement(VehicleManagementPanel, { vehicles: [], filteredVehicles: [], vehicleStatusFilter: "all" }));
   assert.match(html, /<h2[^>]*>Vehicles<\/h2>/);
   assert.match(html, /class="vehicle-search-results" role="status"/);
+});
+
+test("fleet navigation and metrics use decorative inline icons without replacing labels", () => {
+  const navigation = renderToStaticMarkup(createElement(FleetNavigation, { fleetView: "overview" }));
+  assert.equal((navigation.match(/<svg /g) || []).length, 5);
+  assert.equal((navigation.match(/aria-hidden="true" focusable="false"/g) || []).length, 5);
+  const overview = renderToStaticMarkup(createElement(FleetOverview, { availableVehicles: 1, vehiclesInuse: 2, vehiclesOutofService: 0, vehiclesInmaintenance: 3 }));
+  assert.equal((overview.match(/class="fmr-stat-card__icon"/g) || []).length, 4);
+  assert.ok(overview.includes('data-icon="maintenance"'));
+  assert.ok(overview.includes("Under Maintenance"));
 });

@@ -30,7 +30,7 @@ export default function LogoutButton({ disabled = false }) {
 
   return (
     <div className="fmr-logout">
-      <Button variant="secondary" disabled={disabled} loading={pending} loadingLabel="Signing out…" onClick={handleLogout}>Log out</Button>
+      <Button variant="secondary" icon="logout" disabled={disabled} loading={pending} loadingLabel="Signing out…" onClick={handleLogout}>Log out</Button>
       <Alert variant="error">{error}</Alert>
     </div>
   );

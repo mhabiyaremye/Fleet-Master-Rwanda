@@ -1,4 +1,5 @@
 import Card from "./Card.jsx";
+import Icon from "./Icon.jsx";
 import "./StatCard.css";
 
 const variants = new Set(["neutral", "info", "success", "warning", "danger"]);
@@ -8,6 +9,7 @@ export default function StatCard({
   label,
   value,
   detail,
+  icon,
   variant = "neutral",
   className = "",
   ...props
@@ -17,8 +19,9 @@ export default function StatCard({
   return (
     <Card
       {...props}
-      className={["fmr-stat-card", `fmr-stat-card--${tone}`, className].filter(Boolean).join(" ")}
+      className={["fmr-stat-card", `fmr-stat-card--${tone}`, icon && "fmr-stat-card--illustrated", className].filter(Boolean).join(" ")}
     >
+      {icon && <span className="fmr-stat-card__icon"><Icon name={icon} /></span>}
       <dl className="fmr-stat-card__metric">
         <dt className="fmr-stat-card__label">{label}</dt>
         <dd className="fmr-stat-card__value">{value ?? "Not available"}</dd>

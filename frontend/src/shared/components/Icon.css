@@ -1,0 +1,19 @@
+.fmr-icon { display:block; width:1.25rem; height:1.25rem; flex:0 0 auto; }
+.fmr-button > .fmr-icon { width:1.1rem; height:1.1rem; }
+.fmr-dashboard .fmr-dashboard__navigation button { gap:var(--fmr-space-2); }
+.fmr-dashboard__navigation button .fmr-icon { opacity:.92; }
+.fmr-dashboard__navigation button[aria-current="page"] .fmr-icon { opacity:1; }
+.fmr-stat-card.fmr-stat-card--illustrated {
+  display:flex; flex-direction:column; align-items:flex-start; gap:var(--fmr-space-3);
+  border-inline-start:1px solid var(--fmr-color-border);
+  border-radius:var(--fmr-radius-lg);
+}
+.fmr-stat-card__icon {
+  display:grid; place-items:center; width:42px; height:42px; border-radius:var(--fmr-radius-md);
+  color:var(--stat-accent); background:var(--fmr-color-background);
+}
+.fmr-stat-card--info .fmr-stat-card__icon { background:var(--fmr-color-primary-subtle); }
+.fmr-stat-card--success .fmr-stat-card__icon { background:var(--fmr-color-success-bg); }
+.fmr-stat-card--warning .fmr-stat-card__icon { background:var(--fmr-color-warning-bg); }
+.fmr-stat-card--danger .fmr-stat-card__icon { background:var(--fmr-color-danger-bg); }
+@media (forced-colors:active) { .fmr-stat-card__icon { border:1px solid CanvasText; color:CanvasText; } }

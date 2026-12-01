@@ -1,3 +1,4 @@
+import Icon from "./Icon.jsx";
 import "./Button.css";
 
 const variants = new Set(["primary", "secondary", "success", "danger", "outline", "ghost"]);
@@ -14,6 +15,7 @@ export default function Button({
   type = "button",
   loading = false,
   loadingLabel,
+  icon,
   disabled = false,
   className = "",
   ...props
@@ -30,7 +32,7 @@ export default function Button({
       disabled={disabled || loading}
       aria-busy={loading || undefined}
     >
-      {loading && <span className="fmr-button__spinner" aria-hidden="true" />}
+      {loading ? <span className="fmr-button__spinner" aria-hidden="true" /> : icon && <Icon name={icon} />}
       <span className="fmr-button__label">
         {loading && loadingLabel != null ? loadingLabel : children}
       </span>

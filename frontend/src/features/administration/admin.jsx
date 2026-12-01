@@ -8,7 +8,7 @@ import { AccountOverview, AccountList, AccountConfirmation } from "./AccountView
 import { accountLists, readAccountList, accountOperation, readAccountMutation } from "./account-management.js";
 import "./admin.css";
 
-const navigation = [{ id: "overview", label: "Overview" }, { id: "pending", label: "Pending users" }, { id: "approved", label: "Approved accounts" }, { id: "deactivated", label: "Deactivated accounts" }];
+const navigation = [{ id: "overview", icon: "overview", label: "Overview" }, { id: "pending", icon: "clock", label: "Pending users" }, { id: "approved", icon: "approved", label: "Approved accounts" }, { id: "deactivated", icon: "deactivated", label: "Deactivated accounts" }];
 
 export default function AdminDashboard() {
   const [section, setSection] = useState("pending");
@@ -103,7 +103,7 @@ export default function AdminDashboard() {
 
   return <DashboardLayout title="Administrator Dashboard" className="admin-dashboard fmr-admin" busy={saving}
     navigation={<DashboardNavigation items={navigation} active={section} onChange={changeSection} disabled={saving} label="Administrator navigation" />}>
-        <div className="fmr-admin__toolbar"><p>Manage employee access and account permissions.</p><Button variant="secondary" loading={loading} loadingLabel="Refreshing…" disabled={saving} onClick={refresh}>Refresh accounts</Button></div>
+        <div className="fmr-admin__toolbar"><p>Manage employee access and account permissions.</p><Button variant="secondary" icon="refresh" loading={loading} loadingLabel="Refreshing…" disabled={saving} onClick={refresh}>Refresh accounts</Button></div>
         <Alert variant="success">{success}</Alert>
         <Alert variant="error">{message}</Alert>
         <Alert variant="error">{loadError}</Alert>
