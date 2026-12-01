@@ -40,16 +40,17 @@ test("fleet overview renders all four statistics, including zero", () => {
     vehiclesInmaintenance: 5,
   }));
 
-  assert.equal((html.match(/class="status-card"/g) || []).length, 4);
-  for (const [label, value] of [
-    ["Available Vehicles", 0],
-    ["Vehicles In Use", 12],
-    ["Out of Service", 3],
-    ["Under Maintenance", 5],
+  assert.equal((html.match(/class="fmr-stat-card__metric"/g) || []).length, 4);
+  for (const [label, value, variant] of [
+    ["Available Vehicles", 0, "success"],
+    ["Vehicles In Use", 12, "info"],
+    ["Out of Service", 3, "danger"],
+    ["Under Maintenance", 5, "warning"],
   ]) {
     assert.ok(html.includes(
-      `<p class="status-label">${label}</p><p class="status-value">${value}</p>`,
+      `<dt class="fmr-stat-card__label">${label}</dt><dd class="fmr-stat-card__value">${value}</dd>`,
     ), `Expected ${label} to display ${value}`);
+    assert.ok(html.includes(`fmr-stat-card--${variant}`));
   }
 });
 

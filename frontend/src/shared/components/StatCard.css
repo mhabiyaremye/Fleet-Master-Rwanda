@@ -1,0 +1,39 @@
+/* Explicit semantic accents; never infer status from card position. */
+.fmr-stat-card {
+  --stat-accent: var(--fmr-color-text-muted);
+  border-inline-start: 4px solid var(--stat-accent);
+}
+
+.fmr-stat-card--info { --stat-accent: var(--fmr-color-primary); }
+.fmr-stat-card--success { --stat-accent: var(--fmr-color-success); }
+.fmr-stat-card--warning { --stat-accent: var(--fmr-color-warning); }
+.fmr-stat-card--danger { --stat-accent: var(--fmr-color-danger); }
+
+.fmr-stat-card__metric {
+  margin: 0;
+}
+
+.fmr-stat-card__label {
+  margin: 0 0 var(--fmr-space-3);
+  color: var(--fmr-color-text-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.fmr-stat-card__value {
+  margin: 0;
+  color: var(--fmr-color-heading);
+  font-size: clamp(1.5rem, 4vw, 2.4rem);
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.fmr-stat-card__detail {
+  margin-top: var(--fmr-space-2);
+  color: var(--fmr-color-text-muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}

@@ -1,0 +1,19 @@
+/* Shared surface. No global layout or interactive element overrides. */
+.fmr-card {
+  min-width: 0;
+  padding: var(--fmr-space-5);
+  border: 1px solid var(--fmr-color-border);
+  border-radius: var(--fmr-radius-md);
+  background: var(--fmr-color-surface);
+  color: var(--fmr-color-text);
+  box-shadow: var(--fmr-shadow-sm);
+  font-family: var(--fmr-font-family);
+  overflow-wrap: anywhere;
+}
+
+@media (forced-colors: active) {
+  .fmr-card {
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+}

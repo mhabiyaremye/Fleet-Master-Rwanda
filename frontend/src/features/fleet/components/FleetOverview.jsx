@@ -1,3 +1,4 @@
+import StatCard from "../../../shared/components/StatCard.jsx";
 
 export default function FleetOverview({
   availableVehicles,
@@ -6,31 +7,16 @@ export default function FleetOverview({
   vehiclesInmaintenance,
 }) {
   const statistics = [
-    {
-      label: "Available Vehicles",
-      value: availableVehicles,
-    },
-    {
-      label: "Vehicles In Use",
-      value: vehiclesInuse,
-    },
-    {
-      label: "Out of Service",
-      value: vehiclesOutofService,
-    },
-    {
-      label: "Under Maintenance",
-      value: vehiclesInmaintenance,
-    },
+    { label: "Available Vehicles", value: availableVehicles, variant: "success" },
+    { label: "Vehicles In Use", value: vehiclesInuse, variant: "info" },
+    { label: "Out of Service", value: vehiclesOutofService, variant: "danger" },
+    { label: "Under Maintenance", value: vehiclesInmaintenance, variant: "warning" },
   ];
 
   return (
-    <section className="fleet-status-overview">
-      {statistics.map(({ label, value }) => (
-        <div className="status-card" key={label}>
-          <p className="status-label">{label}</p>
-          <p className="status-value">{value}</p>
-        </div>
+    <section className="fleet-status-overview" aria-label="Fleet overview statistics">
+      {statistics.map(({ label, value, variant }) => (
+        <StatCard key={label} label={label} value={value} variant={variant} />
       ))}
     </section>
   );
