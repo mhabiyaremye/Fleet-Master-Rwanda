@@ -421,4 +421,81 @@ if (process.env.RUN_AUTHENTICATION_API_INTEGRATION !== "1") {
     expectInvalidInput(invalid);
     assert.equal(invalid.headers.get("cache-control"), "no-store");
   });
+
+  function registrationFixture(suffix) {
+    const employeeId = `${fixturePrefix}-registration-${suffix}`;
+    employeeIds.push(employeeId);
+    return {
+      firstname: "Test",
+      lastname: "Registration",
+      employeeId,
+      email: `${employeeId}@example.invalid`,
+      gender: "Female",
+      password: fixturePassword,
+    };
+  }
+
+  async function register(body) {
+    const response = await fetch(`${baseUrl}/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10000),
+    });
+    return { status: response.status, data: await response.json(), headers: response.headers };
+  }
+
+  test("registration stores only a pending account and a cost-12 password hash", async () => {
+    const body = registrationFixture("pending");
+    const result = await register({ ...body, role: "admin", status: "approved" });
+    assert.equal(result.status, 201);
+    assert.equal(result.data.success, true);
+    assert.equal(result.headers.get("cache-control"), "no-store");
+    assert.equal(result.data.token, undefined);
+    const { rows } = await pool.query("SELECT role, status, password FROM public.users WHERE employee_id = $1", [body.employeeId]);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].role, null);
+    assert.equal(rows[0].status, "pending");
+    assert.equal(bcrypt.getRounds(rows[0].password), 12);
+    assert.ok(await bcrypt.compare(body.password, rows[0].password));
+    expectInvalidCredentials(await login({ email: body.email, password: body.password }));
+  });
+
+  test("registration rejects invalid field types and oversized passwords", async () => {
+    const body = registrationFixture("invalid");
+    for (const patch of [
+      { firstname: {} }, { lastname: " " }, { employeeId: 42 },
+      { gender: "invalid" }, { email: "invalid" },
+      { password: "short" }, { password: "é".repeat(37) },
+      { password: { invalid: true } }, { employeeId: "x".repeat(129) },
+    ]) {
+      const result = await register({ ...body, ...patch });
+      assert.equal(result.status, 400);
+      assert.equal(result.data.code, "INVALID_REGISTRATION_INPUT");
+    }
+    const { rows } = await pool.query("SELECT id FROM public.users WHERE employee_id = $1", [body.employeeId]);
+    assert.equal(rows.length, 0);
+  });
+
+  test("normalized duplicate email and duplicate employee ID return the same conflict response", async () => {
+    const body = registrationFixture("duplicate");
+    assert.equal((await register(body)).status, 201);
+    const other = registrationFixture("other");
+    const duplicateEmail = await register({ ...other, email: body.email.toUpperCase() });
+    const duplicateId = await register({ ...body, email: other.email });
+    assert.equal(duplicateEmail.status, 409);
+    assert.equal(duplicateId.status, 409);
+    assert.deepEqual(duplicateEmail.data, duplicateId.data);
+  });
+
+  test("concurrent duplicate registrations persist exactly one pending account", async () => {
+    const body = registrationFixture("concurrent");
+    const results = await Promise.all([register(body), register(body)]);
+    assert.deepEqual(results.map(r => r.status).sort(), [201, 409]);
+    const { rows } = await pool.query("SELECT status, role FROM public.users WHERE employee_id = $1", [body.employeeId]);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].status, "pending");
+    assert.equal(rows[0].role, null);
+  });
+
 }

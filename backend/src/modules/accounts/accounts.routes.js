@@ -1,5 +1,5 @@
 const express = require("express");
-const bcrypt = require("bcryptjs");
+const { registerAccount } = require("./registration.service.js");
 
 const pool = require("../../config/database.js");
 
@@ -8,126 +8,19 @@ const { authorizeAdmin } = require("../../middleware/authorization.js");
 
 const router = express.Router();
 
-router.post("/register", function (req, res) {
-  let firstname = req.body.firstname;
-  let lastname = req.body.lastname;
-  let employeeId = req.body.employeeId;
-  let gender = req.body.gender;
-  let email = req.body.email;
-  let password = req.body.password;
-
-  if (!firstname) {
-    res.json({
+router.post("/register", async function (req, res) {
+  res.set("Cache-Control", "no-store");
+  try {
+    const result = await registerAccount(req.body);
+    return res.status(result.status).json(result.body);
+  } catch {
+    console.error("Registration failed: unexpected account error");
+    return res.status(500).json({
       success: false,
-      message: "Provide first name",
+      code: "REGISTRATION_FAILED",
+      message: "Unable to complete registration",
     });
-    return;
   }
-  if (!lastname) {
-    res.json({
-      success: false,
-      message: "Provide last name",
-    });
-    return;
-  }
-  if (!employeeId) {
-    res.json({
-      success: false,
-      message: "Provide employee Id",
-    });
-    return;
-  }
-  if (!email) {
-    res.json({
-      success: false,
-      message: "Provide email",
-    });
-    return;
-  }
-  if (!password) {
-    res.json({
-      success: false,
-      message: "Provide password",
-    });
-    return;
-  }
-  if (password.length < 12) {
-    res.json({
-      success: false,
-      message: "Password must be at least 12 characters",
-    });
-    return;
-  }
-  if (!gender) {
-    res.json({
-      success: false,
-      message: "Select Gender",
-    });
-    return;
-  }
-  pool
-    .query("select *from users where employee_id = $1", [employeeId])
-    .then(function (result) {
-      if (result.rows.length > 0) {
-        res.json({
-          success: false,
-          message: "Employee Id already registered",
-        });
-        return;
-      }
-      pool
-        .query("select *from users where email = $1", [email])
-        .then(function (result) {
-          if (result.rows.length > 0) {
-            res.json({
-              success: false,
-              message: "Email already registered",
-            });
-            return;
-          }
-          bcrypt
-            .hash(password, 10)
-            .then(function (hashedpassword) {
-              pool
-                .query(
-                  `insert into users (
-            firstname,
-            lastname,
-            employee_id,
-            gender,
-            email,
-            password)
-            values($1,$2,$3,$4,$5,$6)`,
-                  [
-                    firstname,
-                    lastname,
-                    employeeId,
-                    gender,
-                    email,
-                    hashedpassword,
-                  ],
-                )
-                .then(function () {
-                  res.json({
-                    success: true,
-                    message: "User added",
-                  });
-                })
-                .catch(function (error) {
-                  console.log(error);
-                });
-            })
-            .catch(function (error) {
-              console.log(error);
-            });
-        })
-        .catch(function (error) {
-          console.log(error);
-        });
-    })
-    .catch(function (error) {
-      console.log(error);
-    });
 });
 
 router.get(
