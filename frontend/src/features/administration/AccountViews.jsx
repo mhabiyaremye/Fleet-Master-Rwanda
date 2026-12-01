@@ -42,16 +42,19 @@ export function AccountList({ status, users, query, setQuery, role, setRole, bus
     {visible.length === 0 && <EmptyState title={users.length ? "No matching accounts" : "No accounts in this category"} description={users.length ? "Change your search or role filter." : "Accounts will appear here when their status changes."} />}
     <div className="fmr-admin__accounts">
       {visible.map(user => <Card key={user.employee_id} className="fmr-admin__account">
-        <div className="fmr-admin__account-title"><h3>{name(user)}</h3><StatusBadge variant={tones[status]}>{status}</StatusBadge></div>
+        <header className="fmr-admin__account-title">
+          <span className="fmr-admin__avatar" aria-hidden="true">{name(user).split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join("").toUpperCase()}</span>
+          <div className="fmr-admin__identity"><h3>{name(user)}</h3><p>{user.role || "Role not assigned"}</p></div>
+        </header>
+        <div className="fmr-admin__account-status"><StatusBadge variant={tones[status]}>{status.charAt(0).toUpperCase() + status.slice(1)}</StatusBadge></div>
         <dl className="fmr-admin__details">
           <div><dt>Employee ID</dt><dd>{user.employee_id}</dd></div>
           <div><dt>Email</dt><dd>{user.email}</dd></div>
           <div><dt>Gender</dt><dd>{user.gender || "Not recorded"}</dd></div>
-          <div><dt>Role</dt><dd>{user.role || "Not assigned"}</dd></div>
         </dl>
         <div className="fmr-admin__actions">
           {status === "pending" && <><Button variant="success" disabled={busy} onClick={() => onAction("approve", user)}>Approve</Button><Button variant="danger" disabled={busy} onClick={() => onAction("reject", user)}>Reject</Button></>}
-          {status === "approved" && <Button variant="danger" disabled={busy || user.role === "admin"} onClick={() => onAction("deactivate", user)}>Deactivate</Button>}
+          {status === "approved" && <Button variant="outline" className="fmr-admin__deactivate" disabled={busy || user.role === "admin"} onClick={() => onAction("deactivate", user)}>Deactivate</Button>}
           {status === "deactivated" && <Button variant="success" disabled={busy} onClick={() => onAction("reactivate", user)}>Reactivate</Button>}
         </div>
       </Card>)}

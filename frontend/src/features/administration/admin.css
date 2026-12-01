@@ -13,3 +13,21 @@
 
 .fmr-admin__muted,.fmr-admin__toolbar p { color:var(--fmr-color-text-muted); }
 .fmr-admin .fmr-dashboard__main { display:flex; flex-direction:column; gap:var(--fmr-space-3); }
+
+/* Account directory: grid based on available content width, not viewport width. */
+.fmr-admin__accounts { grid-template-columns:repeat(auto-fill,minmax(min(100%,19rem),1fr)); align-items:stretch; gap:var(--fmr-space-4); }
+.fmr-admin__account.fmr-card { display:flex; flex-direction:column; gap:var(--fmr-space-3); padding:clamp(14px,2vw,20px); border-radius:var(--fmr-radius-lg); }
+.fmr-admin__account-title { display:grid; grid-template-columns:44px minmax(0,1fr); align-items:start; gap:var(--fmr-space-3); }
+.fmr-admin__avatar { display:grid; place-items:center; width:44px; height:44px; border-radius:var(--fmr-radius-md); background:var(--fmr-color-primary-subtle); color:var(--fmr-color-primary-hover); font-weight:700; }
+.fmr-admin__identity { min-width:0; }
+.fmr-admin__identity h3 { font-size:1.05rem; line-height:1.4; }
+.fmr-admin__identity p { margin:4px 0 0; font-size:.875rem; color:var(--fmr-color-text-muted); overflow-wrap:anywhere; }
+.fmr-admin__account-status { display:flex; align-items:center; }
+.fmr-admin__details { grid-template-columns:minmax(0,1fr); gap:var(--fmr-space-3); border-top:1px solid var(--fmr-color-border); padding-top:var(--fmr-space-3); }
+.fmr-admin__details dt { font-size:.75rem; font-weight:600; line-height:1.5; }
+.fmr-admin__details dd { font-size:.9rem; line-height:1.5; margin-top:2px; }
+.fmr-admin__account .fmr-admin__actions { margin-top:auto; padding-top:var(--fmr-space-3); border-top:1px solid var(--fmr-color-border); justify-content:stretch; }
+.fmr-admin__account .fmr-admin__actions > button { flex:1 1 100px; }
+.fmr-admin__deactivate { --button-fg:var(--fmr-color-danger); --button-border:var(--fmr-color-danger); --button-hover-bg:var(--fmr-color-danger-bg); }
+.fmr-admin__section > h2 { font-size:1.25rem; letter-spacing:-.02em; }
+.fmr-admin__muted { margin:0; font-size:.875rem; }

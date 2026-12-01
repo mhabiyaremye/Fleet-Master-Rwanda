@@ -30,3 +30,13 @@ test("approval confirmation limits role choices and requires selection", () => {
   assert.ok(!html.includes('value="admin"'));
   assert.match(html, /type="submit"[^>]*disabled=""/);
 });
+
+test("account cards separate employee identity from status and preserve full details", () => {
+  const html = renderToStaticMarkup(createElement(AccountList, { status: "approved", users: [{...user, role:"Fleet Manager", status:"approved", gender:"Female"}], query:"", role:"all" }));
+  assert.match(html, /class="fmr-admin__avatar" aria-hidden="true">TE</);
+  assert.match(html, /<h3>Test Employee<\/h3><p>Fleet Manager<\/p>/);
+  assert.match(html, /class="fmr-admin__account-status"/);
+  assert.ok(html.includes("test@example.invalid"));
+  assert.ok(html.includes("Female"));
+  assert.ok(html.includes(">Deactivate</span>"));
+});
