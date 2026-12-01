@@ -1,49 +1,7 @@
-.create-account-container h2 {
-  color: white;
-}
-.create-account-container {
-  box-sizing: border-box;
-  background: linear-gradient(to bottom, #1d343e, #456e9fd1);
-  min-height: 100vh;
-  width: 100%;
-}
-.create-account-sub-container form {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  font-size: large;
-  font-weight: 800;
-}
-
-.create-account-sub-container input[type="email"],
-.create-account-sub-container input[type="password"],
-.create-account-sub-container input[type="text"],
-.create-account-sub-container input[type="number"] {
-  width: 16rem;
-  height: 2.5rem;
-  margin-bottom: 1rem;
-}
-.create-account-sub-container button {
-  width: 16rem;
-  height: 2.5rem;
-}
-
-.create-account-sub-container input[type="radio"] {
-  width: 1rem;
-  height: 1rem;
-  margin-top: 1rem;
-  margin-bottom: 1rem;
-  display: flex;
-}
-.create-account-sub-container label {
-  color: white;
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-}
-.create-account-sub-container .login-link:link,
-.create-account-sub-container .login-link:visited {
-  color: white;
-  text-decoration: underline;
-}
+.fmr-registration-form { display: grid; gap: var(--fmr-space-4); }
+.fmr-registration-names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--fmr-space-3); }
+.fmr-registration-gender { min-width: 0; margin: 0; padding: var(--fmr-space-3); border: 1px solid var(--fmr-color-control-border); border-radius: var(--fmr-radius-sm); }
+.fmr-registration-gender legend { color: var(--fmr-color-label); font-size: 0.875rem; font-weight: 600; }
+.fmr-registration-gender label { display: inline-flex; align-items: center; gap: var(--fmr-space-2); min-height: 44px; margin-inline-end: var(--fmr-space-4); }
+.fmr-registration-gender input { accent-color: var(--fmr-color-primary); }
+@media (max-width: 480px) { .fmr-registration-names { grid-template-columns: minmax(0, 1fr); } }
