@@ -15,6 +15,8 @@ let FleetLoadState;
 let VehicleRegistration;
 let VehicleDialogs;
 let MaintenancePanel;
+let FuelPlanningPanel;
+let buildFuelPlan;
 
 before(async () => {
   vite = await createServer({
@@ -36,6 +38,8 @@ before(async () => {
   ({ default: VehicleRegistration } = await vite.ssrLoadModule("/src/features/fleet/vehicles/VehicleRegistration.jsx"));
   ({ default: VehicleDialogs } = await vite.ssrLoadModule("/src/features/fleet/vehicles/VehicleDialogs.jsx"));
   ({ default: MaintenancePanel } = await vite.ssrLoadModule("/src/features/fleet/maintenance/MaintenancePanel.jsx"));
+  ({ default: FuelPlanningPanel } = await vite.ssrLoadModule("/src/features/fleet/fuel-planning/FuelPlanningPanel.jsx"));
+  ({ buildFuelPlan } = await vite.ssrLoadModule("/src/features/fleet/fuel-planning/fuel-plan.js"));
 }, { timeout: 30000 });
 
 after(async () => {
@@ -194,4 +198,18 @@ test("maintenance shows readiness action only for latest completed record", () =
   const html = renderToStaticMarkup(createElement(MaintenancePanel, { vehicles: [{ vehicle_id: 1, status: "maintenance", current_odometer: 10 }], maintenanceVehicleId: "1", maintenanceHistoryReady: true, maintenanceRecords: records }));
   assert.equal((html.match(/>Confirm vehicle ready</g) || []).length, 1);
   assert.ok(!html.includes(">Complete maintenance<"));
+});
+
+test("fuel planning separates failed draft retrieval from an empty result", () => {
+  const props = { vehicles: [], fuelPlan: buildFuelPlan([]), savedFuelDrafts: [] };
+  const render = state => renderToStaticMarkup(createElement(FuelPlanningPanel, { ...props, ...state }));
+  assert.ok(render({ fuelDraftsMessage: "Drafts failed" }).includes("Drafts failed"));
+  assert.ok(!render({ fuelDraftsMessage: "Drafts failed" }).includes("No saved drafts"));
+  assert.ok(render({ fuelDraftsReady: true }).includes("No saved drafts"));
+});
+test("fuel form exposes uncertainty review before another save", () => {
+  const vehicles = [{ vehicle_id: 1, plate_number: "TEST", status: "available" }];
+  const html = renderToStaticMarkup(createElement(FuelPlanningPanel, { vehicles, fuelPlan: buildFuelPlan(vehicles), savedFuelDrafts: [], fuelNeedsReview: true, fuelDraftsReady: true }));
+  assert.ok(html.includes("I have reviewed the saved drafts"));
+  assert.match(html, /type="submit"[^>]*disabled=""/);
 });

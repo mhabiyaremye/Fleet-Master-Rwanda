@@ -8,6 +8,7 @@ import { validateVehicleRegistration, readVehicleCreationResponse } from "./vehi
 import MaintenancePanel from "./maintenance/MaintenancePanel.jsx";
 import { validateMaintenanceStart, readMaintenanceHistory, readMaintenanceMutation, maintenanceActions } from "./maintenance/maintenance-workflow.js";
 import FuelPlanningPanel from "./fuel-planning/FuelPlanningPanel.jsx";
+import { buildFuelPlan, readFuelDrafts, readSavedFuelDraft } from "./fuel-planning/fuel-plan.js";
 import VehicleManagementPanel from "./vehicles/VehicleManagementPanel.jsx";
 import { readAssignmentResponse, readApprovedDrivers } from "./vehicles/assignment-response.js";
 import FleetLoadState from "./components/FleetLoadState.jsx";
@@ -91,12 +92,17 @@ function FleetManager() {
   const [fuelEntries, setFuelEntries] = useState({});
   const [fuelIncluded, setFuelIncluded] = useState({});
   const [fuelMessage, setFuelMessage] = useState("");
+  const [fuelSuccess, setFuelSuccess] = useState("");
+  const [fuelNeedsReview, setFuelNeedsReview] = useState(false);
+  const fuelSaveInFlight = useRef(false);
+  const fuelDraftLoadVersion = useRef(0);
   const [fuelEnergyTypes, setFuelEnergyTypes] = useState({});
   const [fuelSaving, setFuelSaving] = useState(false);
 
   // Saved fuel budget drafts
   const [savedFuelDrafts, setSavedFuelDrafts] = useState([]);
   const [fuelDraftsLoading, setFuelDraftsLoading] = useState(false);
+  const [fuelDraftsReady, setFuelDraftsReady] = useState(false);
   const [fuelDraftsMessage, setFuelDraftsMessage] = useState("");
   const [selectedFuelDraft, setSelectedFuelDraft] = useState(null);
 
@@ -104,255 +110,84 @@ function FleetManager() {
   // FUEL PLANNING FUNCTIONS
   // =========================================================
 
-  function getFuelVehicleSettings(vehicle) {
-    const vehicleId = vehicle.vehicle_id;
-
-    return {
-      entry: fuelEntries[vehicleId] || {},
-      energyType: fuelEnergyTypes[vehicleId] || "diesel",
-      isIncluded:
-        fuelIncluded[vehicleId] ??
-        (vehicle.status !== "out of service" &&
-          vehicle.status !== "maintenance"),
-    };
-  }
+  const fuelPlan = buildFuelPlan(vehicles, fuelEntries, fuelEnergyTypes, fuelIncluded);
 
   function handleFuelEntryChange(vehicleId, field, value) {
-    setFuelEntries(function (currentEntries) {
-      return {
-        ...currentEntries,
-        [vehicleId]: {
-          ...currentEntries[vehicleId],
-          [field]: value,
-        },
-      };
-    });
-
+    setFuelEntries((current) => ({ ...current, [vehicleId]: { ...current[vehicleId], [field]: value } }));
     setFuelMessage("");
+    setFuelSuccess("");
   }
 
-  async function handleSaveFuelDraft() {
-    setFuelMessage("");
-
-    if (!fuelBudgetMonth || !fuelJustification.trim()) {
-      setFuelMessage(
-        "Please select a budget month and provide an operational justification.",
-      );
-      return;
-    }
-
-    if (vehicles.length === 0) {
-      setFuelMessage("Add vehicles before saving a fuel budget.");
-      return;
-    }
-
-    const token = sessionStorage.getItem("token");
-
-    if (!token) {
-      setFuelMessage("Your session has expired. Please log in again.");
-      return;
-    }
-
-    const items = vehicles.map(function (vehicle) {
-      const vehicleId = vehicle.vehicle_id;
-      const { entry, energyType, isIncluded } = getFuelVehicleSettings(vehicle);
-
-      const usesElectricity =
-        energyType === "electric" || energyType === "hybrid";
-
-      const usesFuel =
-        energyType === "petrol" ||
-        energyType === "diesel" ||
-        energyType === "hybrid";
-
-      return {
-        vehicle_id: vehicleId,
-        energy_type: energyType,
-        requested_litres: usesFuel ? Number(entry.requestedLitres || 0) : 0,
-        price_per_litre: usesFuel ? Number(entry.pricePerLitre || 0) : 0,
-        requested_kwh: usesElectricity ? Number(entry.requestedKwh || 0) : 0,
-        price_per_kwh: usesElectricity ? Number(entry.pricePerKwh || 0) : 0,
-        is_included: isIncluded,
-      };
-    });
-
-    setFuelSaving(true);
-
+  const loadFuelDrafts = useCallback(async function () {
+    const version = ++fuelDraftLoadVersion.current;
+    setFuelDraftsLoading(true);
+    setFuelDraftsReady(false);
+    setFuelDraftsMessage("");
+    setSelectedFuelDraft(null);
     try {
+      const token = sessionStorage.getItem("token");
+      if (!token) throw new Error("Session unavailable");
       const response = await apiFetch("/fuel-planning", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          budget_month: fuelBudgetMonth,
-          justification: fuelJustification.trim(),
-          items: items,
-        }),
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(15000),
       });
+      const proposals = await readFuelDrafts(response);
+      if (version !== fuelDraftLoadVersion.current) return;
+      setSavedFuelDrafts(proposals);
+      setFuelDraftsReady(true);
+    } catch {
+      if (version === fuelDraftLoadVersion.current) {
+        setSavedFuelDrafts([]);
+        setFuelDraftsMessage("Unable to load saved fuel drafts. Retry or sign in again.");
+      }
+    } finally {
+      if (version === fuelDraftLoadVersion.current) setFuelDraftsLoading(false);
+    }
+  }, []);
 
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        setFuelMessage(data.message || "Failed to save the fuel budget draft.");
+  async function handleSaveFuelDraft(event) {
+    event.preventDefault();
+    if (fuelSaveInFlight.current || fuelNeedsReview) return;
+    setFuelMessage("");
+    setFuelSuccess("");
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(fuelBudgetMonth) || fuelBudgetMonth.startsWith("0000") || !fuelJustification.trim()) {
+      setFuelMessage("Select a valid budget month and enter an operational justification.");
+      return;
+    }
+    if (!fuelPlan.valid || fuelPlan.includedCount === 0) {
+      setFuelMessage("Include at least one vehicle and correct invalid quantities or prices.");
+      return;
+    }
+    fuelSaveInFlight.current = true;
+    setFuelSaving(true);
+    try {
+      const token = sessionStorage.getItem("token");
+      if (!token) {
+        setFuelMessage("Your session has expired. Please sign in again.");
         return;
       }
-
-      setFuelMessage(
-        `Fuel budget draft saved successfully. Proposal ID: ${data.proposal.proposal_id}`,
-      );
+      const response = await apiFetch("/fuel-planning", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ budget_month: fuelBudgetMonth, justification: fuelJustification.trim(), items: fuelPlan.items }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const proposal = await readSavedFuelDraft(response);
+      setFuelSuccess(`Draft saved successfully. Proposal #${proposal.proposal_id}.`);
       await loadFuelDrafts();
-    } catch (error) {
-      console.error("Failed to save fuel budget draft:", error);
-
-      setFuelMessage(
-        "Could not reach the server. Check that the backend is running and try again.",
-      );
+    } catch {
+      setFuelNeedsReview(true);
+      setFuelMessage("Unable to confirm the save. Refresh saved drafts and inspect the records before attempting another save.");
+      setFuelDraftsReady(false);
     } finally {
+      fuelSaveInFlight.current = false;
       setFuelSaving(false);
     }
   }
 
-  const loadFuelDrafts = useCallback(async function () {
-    setFuelDraftsLoading(true);
-    setFuelDraftsMessage("");
-
-    try {
-      const token = sessionStorage.getItem("token");
-
-      if (!token) {
-        setFuelDraftsMessage("Please log in to view saved fuel drafts.");
-        return;
-      }
-
-      const response = await apiFetch("/fuel-planning", {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(
-          data.message || "Failed to load saved fuel budget drafts.",
-        );
-      }
-
-      setSavedFuelDrafts(Array.isArray(data.proposals) ? data.proposals : []);
-    } catch (error) {
-      console.error("Failed to load fuel budget drafts:", error);
-      setFuelDraftsMessage(error.message);
-    } finally {
-      setFuelDraftsLoading(false);
-    }
-  }, []);
-
   function handleSelectFuelDraft(draft) {
     setSelectedFuelDraft(draft);
   }
-
-  // =========================================================
-  // FUEL BUDGET SUMMARY
-  // =========================================================
-
-  const fuelBudgetSummary = vehicles.reduce(
-    function (summary, vehicle) {
-      const { entry, energyType, isIncluded } = getFuelVehicleSettings(vehicle);
-
-      if (!isIncluded) {
-        return summary;
-      }
-
-      const requestedLitres = Number(entry.requestedLitres) || 0;
-      const pricePerLitre = Number(entry.pricePerLitre) || 0;
-
-      const requestedKwh = Number(entry.requestedKwh) || 0;
-      const pricePerKwh = Number(entry.pricePerKwh) || 0;
-
-      let petrolLitres = 0;
-      let dieselLitres = 0;
-      let hybridLitres = 0;
-      let electricKwh = 0;
-      let hybridKwh = 0;
-
-      let petrolCost = 0;
-      let dieselCost = 0;
-      let electricCost = 0;
-      let hybridFuelCost = 0;
-      let hybridElectricCost = 0;
-
-      if (energyType === "petrol") {
-        petrolLitres = requestedLitres;
-        petrolCost = requestedLitres * pricePerLitre;
-      } else if (energyType === "diesel") {
-        dieselLitres = requestedLitres;
-        dieselCost = requestedLitres * pricePerLitre;
-      } else if (energyType === "electric") {
-        electricKwh = requestedKwh;
-        electricCost = requestedKwh * pricePerKwh;
-      } else if (energyType === "hybrid") {
-        hybridLitres = requestedLitres;
-        hybridKwh = requestedKwh;
-
-        hybridFuelCost = requestedLitres * pricePerLitre;
-        hybridElectricCost = requestedKwh * pricePerKwh;
-      }
-
-      return {
-        vehicleCount: summary.vehicleCount + 1,
-
-        petrolLitres: summary.petrolLitres + petrolLitres,
-        dieselLitres: summary.dieselLitres + dieselLitres,
-        hybridLitres: summary.hybridLitres + hybridLitres,
-
-        electricKwh: summary.electricKwh + electricKwh,
-        hybridKwh: summary.hybridKwh + hybridKwh,
-
-        totalFuelLitres:
-          summary.totalFuelLitres + petrolLitres + dieselLitres + hybridLitres,
-
-        totalElectricityKwh:
-          summary.totalElectricityKwh + electricKwh + hybridKwh,
-
-        petrolCost: summary.petrolCost + petrolCost,
-        dieselCost: summary.dieselCost + dieselCost,
-        electricCost: summary.electricCost + electricCost,
-        hybridFuelCost: summary.hybridFuelCost + hybridFuelCost,
-        hybridElectricCost: summary.hybridElectricCost + hybridElectricCost,
-
-        totalCost:
-          summary.totalCost +
-          petrolCost +
-          dieselCost +
-          electricCost +
-          hybridFuelCost +
-          hybridElectricCost,
-      };
-    },
-    {
-      vehicleCount: 0,
-
-      petrolLitres: 0,
-      dieselLitres: 0,
-      hybridLitres: 0,
-
-      electricKwh: 0,
-      hybridKwh: 0,
-      totalFuelLitres: 0,
-      totalElectricityKwh: 0,
-
-      petrolCost: 0,
-      dieselCost: 0,
-      electricCost: 0,
-      hybridFuelCost: 0,
-      hybridElectricCost: 0,
-
-      totalCost: 0,
-    },
-  );
 
   // =========================================================
   // INITIAL DATA LOADING
@@ -803,7 +638,7 @@ function FleetManager() {
           <FleetNavigation
             fleetView={fleetView}
             setFleetView={(view) => {
-              if (!maintenanceInFlight.current) setFleetView(view);
+              if (!maintenanceInFlight.current && !fuelSaveInFlight.current) setFleetView(view);
             }}
           />
 
@@ -920,12 +755,13 @@ function FleetManager() {
             {vehicleLoadState === "ready" && fleetView === "fuel-planning" && (
               <FuelPlanningPanel
                 fuelBudgetMonth={fuelBudgetMonth}
-                fuelBudgetSummary={fuelBudgetSummary}
+                fuelPlan={fuelPlan}
+                fuelSuccess={fuelSuccess}
+                fuelNeedsReview={fuelNeedsReview}
+                fuelDraftsReady={fuelDraftsReady}
+                onAcknowledgeReview={() => { if (fuelDraftsReady && !fuelDraftsLoading) setFuelNeedsReview(false); }}
                 fuelDraftsLoading={fuelDraftsLoading}
                 fuelDraftsMessage={fuelDraftsMessage}
-                fuelEnergyTypes={fuelEnergyTypes}
-                fuelEntries={fuelEntries}
-                fuelIncluded={fuelIncluded}
                 fuelJustification={fuelJustification}
                 fuelMessage={fuelMessage}
                 fuelSaving={fuelSaving}
@@ -939,7 +775,7 @@ function FleetManager() {
                 setFuelEnergyTypes={setFuelEnergyTypes}
                 setFuelIncluded={setFuelIncluded}
                 setFuelJustification={setFuelJustification}
-                setFuelMessage={setFuelMessage}
+                clearFuelFeedback={() => { setFuelMessage(""); setFuelSuccess(""); }}
                 setSelectedFuelDraft={setSelectedFuelDraft}
                 vehicles={vehicles}
               />
