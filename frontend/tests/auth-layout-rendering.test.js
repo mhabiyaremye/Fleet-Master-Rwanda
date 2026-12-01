@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { after, before, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -51,7 +53,12 @@ test("authentication brand explains real fleet operations and includes a respons
   for (const label of ["Vehicles", "Drivers", "Maintenance", "Fuel budgets"]) assert.ok(html.includes(label));
   assert.match(html, /<img class="fmr-auth-hero__photo"[^>]*aria-hidden="true"[^>]*referrerPolicy="no-referrer"/i);
   assert.ok(html.includes("3717291"));
-  assert.match(html, /srcSet="[^"]*480w[^"]*960w[^"]*1440w"/i);
+  const image = html.match(/<img[^>]*class="fmr-auth-hero__photo"[^>]*>/)?.[0];
+  assert.ok(image);
+  const source = image.match(/\bsrc="([^"]+)"/)?.[1];
+  assert.ok(source?.startsWith("/") && !source.startsWith("//"), "Photo must use a same-origin URL");
+  assert.match(source, /fleet-login\.jpg/);
+  assert.doesNotMatch(image, /https?:\/\/|srcset=/i);
   assert.doesNotMatch(html, /fmr-auth-illustration|Manage your fleet with confidence/);
 });
 test("feature explorer preserves accessible button selection and live description", () => {
@@ -60,4 +67,13 @@ test("feature explorer preserves accessible button selection and live descriptio
   assert.equal((html.match(/aria-pressed="false"/g)||[]).length,3);
   assert.ok(html.includes('aria-live="polite"'));
   assert.ok(html.includes("Register vehicles and monitor availability"));
+});
+
+test("bundled login photograph is the verified local JPEG and stays within the asset budget", () => {
+  const bytes = readFileSync(new URL("../src/assets/images/fleet-login.jpg", import.meta.url));
+  assert.equal(bytes.length, 164723);
+  assert.equal(bytes.subarray(0,3).toString("hex"), "ffd8ff");
+  assert.equal(bytes.subarray(-2).toString("hex"), "ffd9");
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), "1c95b6602ed4a9b45335aa260a8174d4b71702bbb8320f0880fba755472df4b1");
+  assert.ok(bytes.length <= 250000);
 });

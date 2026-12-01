@@ -23,3 +23,7 @@ The canonical application notice is in frontend/src/shared/config/ownership.js a
 - Verify the exact release commit, preserve the notice on every supported route and verify the rendered footer on desktop and mobile.
 
 Tests detect unintended changes; they cannot prevent a person with unrestricted access from editing the tests or source. Formal registration, title/assignment review and license review with a qualified professional remain separate tasks.
+
+## Third-party photography
+
+The login photograph by Ruiyang Zhang remains subject to the Pexels License. See [image attribution](frontend/src/assets/images/ATTRIBUTION.md). FMR's proprietary notice does not claim ownership of that photograph.
