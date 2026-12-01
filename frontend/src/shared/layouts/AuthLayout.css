@@ -89,12 +89,12 @@
   .fmr-auth-access-note { margin:12px auto 0; }
 }
 @media (max-width:480px) {
-  .fmr-auth-main { padding:22px 20px 18px; background:#fff; }
+  .fmr-auth-main { padding:16px 20px 16px; background:#fff; }
   .fmr-auth-panel { padding:0; border:0; border-radius:0; box-shadow:none; }
-  .fmr-auth-panel__context { margin-bottom:12px; gap:8px; }
+  .fmr-auth-panel__context { margin-bottom:8px; gap:8px; }
   .fmr-auth-panel__symbol { width:30px; height:30px; border-radius:9px; }
   .fmr-auth-panel__symbol .fmr-icon { width:18px; height:18px; }
-  .fmr-auth-panel__header { margin-bottom:20px; }
+  .fmr-auth-panel__header { margin-bottom:16px; }
   .fmr-auth-panel__header h1 { font-size:1.75rem; }
   .fmr-auth-panel__footer { margin-top:16px; padding-top:12px; }
   .fmr-auth-explore { background:#fff; padding:0 20px 20px; }
