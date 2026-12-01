@@ -1,3 +1,4 @@
+import DashboardNavigation from "../../../shared/components/DashboardNavigation.jsx";
 
 const navigationItems = [
   { id: "overview", label: "Overview" },
@@ -7,25 +8,7 @@ const navigationItems = [
   { id: "fuel-planning", label: "Fuel Planning" },
 ];
 
-export default function FleetNavigation({
-  fleetView,
-  setFleetView,
-}) {
-  return (
-    <nav
-      className="fleet-manager-nav"
-      aria-label="Fleet manager navigation"
-    >
-      {navigationItems.map(({ id, label }) => (
-        <button
-          key={id}
-          type="button"
-          className={fleetView === id ? "active" : ""}
-          onClick={() => setFleetView(id)}
-        >
-          {label}
-        </button>
-      ))}
-    </nav>
-  );
+export default function FleetNavigation({ fleetView, setFleetView, disabled = false }) {
+  return <DashboardNavigation items={navigationItems} active={fleetView} onChange={setFleetView}
+    disabled={disabled} label="Fleet manager navigation" />;
 }

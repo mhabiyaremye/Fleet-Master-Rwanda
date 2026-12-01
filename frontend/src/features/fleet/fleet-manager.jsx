@@ -1,5 +1,5 @@
 import { apiFetch } from "../../services/api.js";
-import LogoutButton from "../../shared/components/LogoutButton.jsx";
+import DashboardLayout from "../../shared/layouts/DashboardLayout.jsx";
 import { useState, useEffect, useCallback, useRef } from "react";
 import "./fleet-manager.css";
 import FleetNavigation from "./components/FleetNavigation.jsx";
@@ -628,27 +628,16 @@ function FleetManager() {
   // DASHBOARD RENDERING
   // =========================================================
 
+  const operationPending = vehicleSaving || assignmentSaving || unassigningVehicleId !== null || Boolean(maintenanceSaving) || fuelSaving;
+
   return (
-    <>
-      <div className="fleet-manager-dashboard">
-        <header className="fleet-manager-page-heading">
-          <h1 className="fleet-manager-brand">FMR</h1>
-          <p className="fleet-manager-page-title">Fleet Manager Dashboard</p>
-          <LogoutButton disabled={vehicleSaving || assignmentSaving || unassigningVehicleId !== null || Boolean(maintenanceSaving) || fuelSaving} />
-        </header>
-
-        {/* Responsive dashboard layout */}
-        <div className="fleet-manager-layout">
-          {/* Dashboard navigation */}
-          <FleetNavigation
-            fleetView={fleetView}
-            setFleetView={(view) => {
-              if (!maintenanceInFlight.current && !fuelSaveInFlight.current) setFleetView(view);
-            }}
-          />
-
-          {/* Main dashboard content */}
-          <main className="fleet-manager-content">
+    <DashboardLayout title="Fleet Manager Dashboard" className="fleet-manager-dashboard"
+      busy={operationPending}
+      navigation={<FleetNavigation fleetView={fleetView} disabled={operationPending}
+        setFleetView={(view) => {
+          if (!vehicleSaveInFlight.current && !assignmentInFlight.current && !unassignmentInFlight.current &&
+              !maintenanceInFlight.current && !fuelSaveInFlight.current) setFleetView(view);
+        }} />}>
             {vehicleLoadState !== "ready" && (
               <FleetLoadState state={vehicleLoadState} message={vehicleLoadMessage} onRetry={retryVehicleLoad} />
             )}
@@ -785,10 +774,7 @@ function FleetManager() {
                 vehicles={vehicles}
               />
             )}
-          </main>
-        </div>
-      </div>
-    </>
+    </DashboardLayout>
   );
 }
 

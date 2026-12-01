@@ -58,7 +58,13 @@ for (const [path, role, heading] of [
     try {
       const html = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [path] }, createElement(App)));
       assert.ok(html.includes(heading));
-      if (role) assert.match(html, />Log out<\/span>/);
+      if (role) {
+        assert.match(html, />Log out<\/span>/);
+        assert.ok(html.includes("fmr-dashboard__header"));
+        assert.ok(html.includes('href="#dashboard-main"'));
+        assert.equal((html.match(/<main\b/g) || []).length, 1);
+        assert.equal((html.match(/aria-current="page"/g) || []).length, 1);
+      }
       else assert.doesNotMatch(html, />Log out<\/span>/);
       assert.equal((html.match(/class="fmr-copyright-footer"/g) || []).length, 1);
       assert.ok(html.includes(expected));

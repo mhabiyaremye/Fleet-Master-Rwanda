@@ -95,7 +95,8 @@ test("fleet navigation renders exactly one active item for each valid view", () 
     }));
 
     assert.equal((html.match(/class="active"/g) || []).length, 1);
-    assert.ok(html.includes(`class="active">${label}</button>`));
+    assert.ok(html.includes(`class="active" aria-current="page">${label}</button>`));
+    assert.equal((html.match(/aria-current="page"/g) || []).length, 1);
   }
 });
 
@@ -212,4 +213,9 @@ test("fuel form exposes uncertainty review before another save", () => {
   const html = renderToStaticMarkup(createElement(FuelPlanningPanel, { vehicles, fuelPlan: buildFuelPlan(vehicles), savedFuelDrafts: [], fuelNeedsReview: true, fuelDraftsReady: true }));
   assert.ok(html.includes("I have reviewed the saved drafts"));
   assert.match(html, /type="submit"[^>]*disabled=""/);
+});
+
+test("fleet navigation disables every view while a write is pending", () => {
+  const html = renderToStaticMarkup(createElement(FleetNavigation, { fleetView: "vehicles", disabled: true }));
+  assert.equal((html.match(/disabled=""/g) || []).length, 5);
 });

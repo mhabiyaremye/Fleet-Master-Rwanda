@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "../../services/api.js";
-import LogoutButton from "../../shared/components/LogoutButton.jsx";
+import DashboardLayout from "../../shared/layouts/DashboardLayout.jsx";
+import DashboardNavigation from "../../shared/components/DashboardNavigation.jsx";
 import Button from "../../shared/components/Button.jsx";
 import Alert from "../../shared/components/Alert.jsx";
 import { AccountOverview, AccountList, AccountConfirmation } from "./AccountViews.jsx";
 import { accountLists, readAccountList, accountOperation, readAccountMutation } from "./account-management.js";
 import "./admin.css";
 
-const navigation = [["overview", "Overview"], ["pending", "Pending users"], ["approved", "Approved accounts"], ["deactivated", "Deactivated accounts"]];
+const navigation = [{ id: "overview", label: "Overview" }, { id: "pending", label: "Pending users" }, { id: "approved", label: "Approved accounts" }, { id: "deactivated", label: "Deactivated accounts" }];
 
 export default function AdminDashboard() {
   const [section, setSection] = useState("pending");
@@ -100,16 +101,8 @@ export default function AdminDashboard() {
   const busy = saving || loading;
   const heading = section === "pending" ? "Pending Account Requests" : section === "approved" ? "Approved accounts" : section === "deactivated" ? "Deactivated accounts" : "Account overview";
 
-  return <div className="admin-dashboard fmr-admin">
-    <header className="admin-header">
-      <div className="fmr-admin__brand"><h1>FMR</h1><span>Administrator Dashboard</span></div>
-      <LogoutButton disabled={saving} />
-    </header>
-    <div className="admin-lay-out">
-      <nav className="admin-sidebar" aria-label="Administrator navigation">
-        {navigation.map(([value, label]) => <button key={value} type="button" aria-current={section === value ? "page" : undefined} disabled={saving} onClick={() => changeSection(value)}>{label}</button>)}
-      </nav>
-      <main className="admin-main">
+  return <DashboardLayout title="Administrator Dashboard" className="admin-dashboard fmr-admin" busy={saving}
+    navigation={<DashboardNavigation items={navigation} active={section} onChange={changeSection} disabled={saving} label="Administrator navigation" />}>
         <div className="fmr-admin__toolbar"><p>Manage employee access and account permissions.</p><Button variant="secondary" loading={loading} loadingLabel="Refreshing…" disabled={saving} onClick={refresh}>Refresh accounts</Button></div>
         <Alert variant="success">{success}</Alert>
         <Alert variant="error">{message}</Alert>
@@ -119,7 +112,5 @@ export default function AdminDashboard() {
           accounts ? <AccountList status={section} users={accounts[section]} query={query} setQuery={setQuery} role={role} setRole={setRole} busy={busy} onAction={openAction} /> :
           <h2>{heading}</h2>}
         {confirmation && <AccountConfirmation confirmation={confirmation} role={approvalRole} setRole={setApprovalRole} busy={saving} onConfirm={confirmAction} onClose={closeAction} />}
-      </main>
-    </div>
-  </div>;
+  </DashboardLayout>;
 }
