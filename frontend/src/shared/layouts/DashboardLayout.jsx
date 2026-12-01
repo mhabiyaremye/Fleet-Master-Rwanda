@@ -1,4 +1,5 @@
 import LogoutButton from "../components/LogoutButton.jsx";
+import DashboardProfile from "../components/DashboardProfile.jsx";
 import { PRODUCT_OWNERSHIP } from "../config/ownership.js";
 import "./DashboardLayout.css";
 
@@ -14,7 +15,10 @@ export default function DashboardLayout({ title, navigation, children, className
           <h1>{title}</h1>
         </div>
       </div>
-      <LogoutButton disabled={busy} />
+      <div className="fmr-dashboard__account">
+        <DashboardProfile />
+        <LogoutButton disabled={busy} />
+      </div>
     </header>
     <div className="fmr-dashboard__layout">
       {navigation}

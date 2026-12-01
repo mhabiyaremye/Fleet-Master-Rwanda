@@ -30,6 +30,25 @@ router.post("/login", async function (req, res) {
   }
 });
 
+// Return only the signed-in employee's display profile, never caller-selected identities.
+router.get("/auth/me",
+  (req, res, next) => { res.set("Cache-Control", "no-store"); next(); },
+  authenticateUser,
+  async (req, res) => {
+    try {
+      const { rows } = await pool.query(
+        "SELECT firstname, lastname, role FROM public.users WHERE id = $1 AND status = 'approved'",
+        [req.user.userId],
+      );
+      if (!rows[0]) return res.status(401).json({ success: false, message: "Account is not authorized" });
+      return res.json({ success: true, profile: rows[0] });
+    } catch {
+      console.error("Profile lookup failed: unexpected database error");
+      return res.status(500).json({ success: false, message: "Unable to load account profile" });
+    }
+  },
+);
+
 // Revoke only the authenticated session, never a caller-supplied identity.
 router.post("/logout",
   (req, res, next) => { res.set("Cache-Control", "no-store"); next(); },

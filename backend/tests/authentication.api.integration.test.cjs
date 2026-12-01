@@ -536,4 +536,38 @@ if (process.env.RUN_AUTHENTICATION_API_INTEGRATION !== "1") {
     }
   });
 
+  test("authenticated profile returns only registered names and the current role", async () => {
+    const { response } = await expectSuccessfulLogin(users.approved);
+    const result = await fetch(`${baseUrl}/auth/me?userId=${users.legacy.id}`, {
+      headers: { Authorization: `Bearer ${response.data.token}` },
+      signal: AbortSignal.timeout(10000),
+    });
+    assert.equal(result.status, 200);
+    assert.equal(result.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await result.json(), { success: true, profile: { firstname: "Authentication", lastname: "Fixture", role: "Fleet Manager" } });
+  });
+
+  test("profile rejects missing and invalid credentials without caching", async () => {
+    for (const token of [null, "invalid-token"]) {
+      const result = await fetch(`${baseUrl}/auth/me`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        signal: AbortSignal.timeout(10000),
+      });
+      assert.equal(result.status, 401);
+      assert.equal(result.headers.get("cache-control"), "no-store");
+      assert.equal((await result.json()).profile, undefined);
+    }
+  });
+
+  test("revoked sessions cannot retrieve a profile", async () => {
+    const { response } = await expectSuccessfulLogin(users.approved);
+    assert.equal((await logout(response.data.token)).status, 204);
+    const result = await fetch(`${baseUrl}/auth/me`, {
+      headers: { Authorization: `Bearer ${response.data.token}` },
+      signal: AbortSignal.timeout(10000),
+    });
+    assert.equal(result.status, 401);
+    assert.equal((await result.json()).profile, undefined);
+  });
+
 }

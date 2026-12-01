@@ -7,6 +7,7 @@ const backendTarget = "http://localhost:3000";
 const apiRoutes = [
   "/login",
   "/logout",
+  "/auth/me",
   "/register",
   "/approval",
   "/rejected",

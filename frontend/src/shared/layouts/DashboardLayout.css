@@ -77,3 +77,19 @@
 @media (forced-colors: active) {
   .fmr-dashboard .fmr-dashboard__navigation button[aria-current="page"] { border: 2px solid Highlight; }
 }
+
+/* Signed-in employee identity: wrap naturally on small screens; never truncate a registered name. */
+.fmr-dashboard__account { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:var(--fmr-space-4); min-width:0; max-width:100%; }
+.fmr-dashboard__profile { display:flex; align-items:center; gap:var(--fmr-space-3); min-width:0; max-width:100%; }
+.fmr-dashboard__avatar { display:grid; place-items:center; flex:none; width:42px; height:42px; border-radius:50%; background:var(--fmr-color-primary-subtle); color:var(--fmr-color-primary-hover); }
+.fmr-dashboard__avatar .fmr-icon { width:1.4rem; height:1.4rem; }
+.fmr-dashboard__profile-text { display:grid; gap:2px; min-width:0; }
+.fmr-dashboard__profile-name { color:var(--fmr-color-heading); font-size:.875rem; font-weight:650; line-height:1.4; overflow-wrap:anywhere; }
+.fmr-dashboard__profile-role { color:var(--fmr-color-text-muted); font-size:.75rem; line-height:1.4; overflow-wrap:anywhere; }
+@media (max-width:680px) {
+  .fmr-dashboard .fmr-dashboard__header { gap:var(--fmr-space-3); }
+  .fmr-dashboard__identity { flex-basis:100%; }
+  .fmr-dashboard__account { width:100%; justify-content:space-between; padding-top:var(--fmr-space-3); border-top:1px solid var(--fmr-color-border); }
+  .fmr-dashboard__profile { flex:1 1 140px; }
+}
+@media (forced-colors:active) { .fmr-dashboard__avatar { border:1px solid CanvasText; color:CanvasText; } }
