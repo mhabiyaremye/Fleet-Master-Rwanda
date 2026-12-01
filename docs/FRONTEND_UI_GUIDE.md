@@ -1,0 +1,89 @@
+# Shared frontend UI guide
+
+**Foundation checkpoint:** 2026-12-01, commit dfbbc8b. This records implemented component contracts and outstanding validation work, not production readiness.
+
+## Design system
+
+The existing Fleet Manager palette is the basis of the application design system. Shared semantic variables are declared in frontend/src/shared/styles/tokens.css and imported once through index.css along with base.css. Existing fleet --fm-* names are compatibility aliases for shared --fmr-* values; responsive overrides remain feature-owned.
+
+| Purpose | Token |
+| --- | --- |
+| Primary action | --fmr-color-primary |
+| Primary hover | --fmr-color-primary-hover |
+| Text and headings | --fmr-color-text, --fmr-color-heading |
+| Muted text | --fmr-color-text-muted |
+| Page and card surfaces | --fmr-color-background, --fmr-color-surface |
+| Control border | --fmr-color-control-border |
+| Feedback | --fmr-color-success, --fmr-color-warning, --fmr-color-danger and their background tokens |
+| Control height | --fmr-control-height |
+| Focus | --fmr-color-focus |
+
+Use the spacing, radius and elevation scales rather than inventing values in every feature. Use explicit semantic variants, not nth-child rules to encode operational state. Contrast calculations must be supplemented by testing actual rendered controls on each background.
+
+## Component contracts
+
+All components are default exports under frontend/src/shared/components. Shared styles are imported by the component or its internal composition. Use className for feature-specific layout where necessary; avoid global overrides of native elements.
+
+| Component | Primary props and responsibilities |
+| --- | --- |
+| Button | children, variant (primary, secondary, success, danger, outline, ghost), size (sm, md, lg), type (button by default), loading, loadingLabel, disabled. Native button attributes forwarded. |
+| Input | label, id, hint, error, required, type (text by default), native input props. Intended for text-like fields, not checkbox/radio groups. |
+| Select | Same field props; provide native option/optgroup children and a controlled or uncontrolled value. |
+| Textarea | Same field props; rows defaults to 4. |
+| FormField | Internal composition for labels, IDs, hint/error linkage and native controls; prefer Input, Select and Textarea in features. |
+| Alert | children, variant (info, success, warning, error), title. Status or alert live-region semantics. |
+| Card | children and optional layout class; noninteractive surface. |
+| StatCard | label, value, detail, variant (neutral, info, success, warning, danger). Null/undefined shown as Not available; zero preserved. |
+| StatusBadge | Visible status text as children and semantic variant (neutral, info, success, warning, danger). |
+| EmptyState | title, description, optional action and decorative icon; only for genuinely empty results. |
+
+Example:
+
+```jsx
+<Input
+  label="Email address"
+  name="email"
+  type="email"
+  autoComplete="email"
+  required
+  value={email}
+  onChange={(event) => setEmail(event.target.value)}
+  error={emailError}
+/>
+
+<Button type="submit" loading={saving} loadingLabel="Saving…">
+  Save changes
+</Button>
+```
+
+For asynchronous feedback, mount stable regions before the operation and update their children. Use separate persistent error and success regions rather than switching a single region's role during an update:
+
+```jsx
+<Alert variant="error">{errorMessage}</Alert>
+<Alert variant="success">{successMessage}</Alert>
+```
+
+Expose safe, actionable messages. Do not display raw stack traces, secrets or infrastructure errors. React escapes ordinary text, but these components do not sanitize arbitrary HTML or replace secure input handling. Do not pass untrusted HTML through dangerouslySetInnerHTML.
+
+## Integration rules
+
+- Native form attributes improve usability; the backend still validates inputs, authenticates requests and authorizes protected operations.
+- A loading button disables that native control. Callers still need a request guard to prevent duplicate submissions through other paths and must handle errors and cleanup.
+- Give every form control an accessible name. Generated IDs link labels and descriptions; explicit IDs must be unique. Use fieldset/legend for related radio controls.
+- Keep keyboard focus visible. Confirm focus and focus return when dialogs are introduced. Do not remove outlines without an accessible replacement.
+- An empty list is not a loading or error state. Do not render a false zero or empty screen when data is unavailable.
+- Keep API paths, role names, status values and data contracts intact during presentation-only changes. Do not infer business rules from visual variants.
+- Inspect feature selector specificity when adopting a shared component, especially legacy auth and fleet rules. Remove old CSS only after verifying references and behavior.
+- Test narrow and wide widths, zoomed text, keyboard-only navigation, reduced motion and forced colors. Test dynamic feedback with assistive technology.
+
+## Regression testing
+
+Run npm test --prefix frontend. Existing suites render actual JSX with Vite's SSR loader and React's renderToStaticMarkup; assertions cover rendered structure, native attributes, labels and state variants. Keep behavioral contracts stable without depending unnecessarily on incidental markup. CI also runs lint and production compilation.
+
+The foundation has 37 defined rendering tests across six suites, with frontend and backend CI passing at dfbbc8b. No additional dependencies were introduced. Actual clicks, form submission, focus, browser validation, computed styling, live announcements and API workflows remain outside these tests.
+
+## Integration and release status
+
+FleetOverview already uses StatCard. Other primitives are available but not yet adopted throughout existing pages. Auth layouts, dashboard standardization, dialogs, loading/error state integration and browser-level testing remain follow-up work. Legacy fleet statistic-card rules remain pending safe cleanup. The current checkpoint has not been browser-validated or deployed as part of this work.
+
+Before release, verify the exact final commit in independent CI and protected staging, confirm accessibility and responsive behavior, and record unresolved defects and rollback arrangements. Customer production readiness also requires the separate security, tenant isolation, privacy and recovery gates in the root README.

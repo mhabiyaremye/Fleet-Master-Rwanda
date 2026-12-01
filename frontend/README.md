@@ -1,16 +1,66 @@
-# React + Vite
+# Fleet Master Rwanda — Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React 19, Vite 8 and React Router power the browser interface. Use Node.js 24.x and the committed npm lockfile. This is a development and protected staging application, not an approved production release.
 
-Currently, two official plugins are available:
+Read the [repository README](../README.md) for backend setup, database safety, environment configuration and the controlled staging release process.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Local development
 
-## React Compiler
+From the repository root:
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+```sh
+npm ci --include=dev --prefix frontend
+npm run dev --prefix frontend
+```
 
-## Expanding the ESLint configuration
+Start the backend separately using an authorized local database. Do not use staging or disposable integration-test databases for everyday development data. Vite proxies configured API paths to the local backend at port 3000. The deployed frontend uses same-origin API requests by default. Never place credentials in VITE_ environment variables.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Structure
+
+```text
+src/
+  assets/
+  features/
+    administration/
+    auth/
+    fleet/
+  routes/
+  services/
+  shared/
+    components/
+    styles/
+  App.jsx
+  main.jsx
+  index.css
+tests/
+```
+
+Features own state, workflow rules and API calls. Shared components are presentation primitives, not an alternative authorization or validation layer. Client-side route checks do not replace server-side authorization.
+
+## UI development conventions
+
+- Import shared components from their individual modules rather than copying markup.
+- Use the shared design tokens from src/shared/styles/tokens.css. index.css imports tokens and document defaults once. Keep feature layout styles scoped to the relevant feature.
+- Prefer native accessible controls, visible labels, explicit submit buttons, descriptive actions and correct semantic feedback.
+- Keep data fetching and request state with feature logic. Loading, error, empty and successful responses are distinct states.
+- Do not add dependencies without checking necessity, compatibility, locked resolution and security.
+- Follow the [shared UI guide](../docs/FRONTEND_UI_GUIDE.md) for component APIs, accessibility and integration expectations.
+
+## Verification
+
+From the repository root:
+
+```sh
+npm run lint --prefix frontend
+npm test --prefix frontend
+npm run build --prefix frontend
+npm audit --prefix frontend
+```
+
+The test command uses node:test, React renderToStaticMarkup and Vite's SSR module loader. It validates rendered markup contracts without additional test packages or the backend. GitHub Actions performs locked dependency installation, lint, tests and production build.
+
+At the 2026-12-01 foundation checkpoint dfbbc8b, the frontend workflow passed with 37 defined rendering tests. These are not browser interaction, computed-style, full accessibility or end-to-end tests. Use protected staging and authorized test accounts to verify keyboard navigation, focus, responsive layouts, error recovery and actual workflows before release. See [frontend CI](../.github/workflows/frontend-ci.yml).
+
+## Deployment
+
+Do not deploy an unverified commit. Follow the root README release procedure, confirm the exact deployed SHA and readiness endpoint, and preserve a known-good rollback commit. Do not expose customer data, staging access credentials or session tokens in screenshots, console logs or test fixtures.

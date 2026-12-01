@@ -59,7 +59,7 @@ In local development, Vite serves the frontend separately and proxies configured
 | Express 5 | HTTP application |
 | PostgreSQL 16+ | Relational data and integrity constraints |
 | bcryptjs and jsonwebtoken | Password verification and JWT handling |
-| node:test and ESLint | Backend regression tests and frontend static analysis |
+| node:test, React server rendering and ESLint | Backend regression tests, frontend rendering tests and static analysis |
 | GitHub Actions | Independent automated validation |
 | Render and Neon | Current hosted staging infrastructure |
 
@@ -89,14 +89,16 @@ Fleet-Master-Rwanda/
 │   │   ├── features/           # Authentication, administration and fleet UI
 │   │   ├── routes/             # Client-side route protection
 │   │   ├── services/           # API client
+│   │   ├── shared/             # Shared design tokens and UI components
 │   │   ├── App.jsx
 │   │   └── index.css
+│   ├── tests/                  # Frontend rendering regression tests
 │   └── README.md
 ├── docs/                       # Roadmap, architecture decisions and reviews
 └── README.md
 ```
 
-This tree highlights the active application, not every repository file. Historical root-level HTML, CSS, JavaScript and SQL files are still present. Do not remove or execute historical files without reviewing their dependencies and purpose. Shared frontend components and layouts are planned improvements, not current directories in this tree.
+This tree highlights the active application, not every repository file. Historical root-level HTML, CSS, JavaScript and SQL files are still present. Do not remove or execute historical files without reviewing their dependencies and purpose. Shared frontend components and styles now live under `frontend/src/shared/`; shared page layouts remain planned.
 
 ## Developer setup
 
@@ -212,6 +214,7 @@ The script displays the connected database name, role, address and port. Verify 
 ```bash
 npm run test:unit --prefix backend
 npm run lint --prefix frontend
+npm test --prefix frontend
 npm run build --prefix frontend
 ```
 
@@ -251,9 +254,9 @@ The workflow file is the executable reference for CI provisioning. This local re
 ### GitHub Actions
 
 - [Backend CI](.github/workflows/backend-ci.yml): locked dependencies, isolated PostgreSQL provisioning, versioned schemas, unit/integration/API tests.
-- [Frontend CI](.github/workflows/frontend-ci.yml): locked dependencies, ESLint and production build.
+- [Frontend CI](.github/workflows/frontend-ci.yml): locked dependencies, ESLint, Node-based React rendering regression tests and production build.
 
-Both workflows run on pushes and pull requests to `master`. The backend workflow also supports manual dispatch. Automated frontend browser tests are not yet configured.
+Both workflows run on pushes and pull requests to `master`. The backend workflow also supports manual dispatch. Frontend rendering tests do not exercise browser events, computed CSS, accessibility announcements or end-to-end workflows. Automated frontend browser tests are not yet configured.
 
 ### Verified release evidence
 
@@ -305,11 +308,11 @@ Before processing real customer personal data, assess applicable Rwandan data pr
 
 ## Engineering workflow
 
-`master` is currently the shared branch across the home laptop and Codespaces. Coordinate changes, fetch remote updates and preserve unrelated local work. Review the current implementation before introducing new files or dependencies.
+`master` is currently the shared development branch across the home laptop and GitHub browser-based development. Codespaces may also be used when available. Coordinate changes, fetch remote updates and preserve unrelated local work. Review the current implementation before introducing new files or dependencies.
 
 - Define business invariants and acceptance criteria before implementation.
 - Prefer small, focused changes, meaningful names and reusable components.
-- Add regression coverage for behavioural changes; run relevant tests before committing.
+- Add regression coverage for behavioural changes; run relevant tests before committing when a safe development environment is available. For browser-only changes, review the complete diff, use a non-forced update against the verified parent commit, and require passing independent CI before another implementation or a staging release.
 - Review `git diff`, stage explicit file paths and run `git diff --cached --check`.
 - Never commit `.env`, secrets, database backups or customer data. `.gitignore` does not remove previously tracked files or historical secrets.
 - Use descriptive commits, verify CI, and deploy deliberately.
@@ -324,5 +327,6 @@ Current priorities are repository and UI standardization, deployment reliability
 - [Engineering review](docs/ENGINEERING_REVIEW.md)
 - [Database infrastructure](backend/database/README.md)
 - [Frontend documentation](frontend/README.md)
+- [Shared UI guide](docs/FRONTEND_UI_GUIDE.md)
 
 These supporting documents are being updated alongside the implementation. Where older instructions conflict with current source code and CI, inspect and reconcile them before executing commands. Formal contribution and security policies are planned; repository-wide licensing and external contribution permissions should be confirmed by the maintainer before public distribution.
