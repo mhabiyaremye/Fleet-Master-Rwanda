@@ -102,7 +102,7 @@ Fleet-Master-Rwanda/
 └── README.md
 ```
 
-This tree highlights the active application, not every repository file. Historical root-level HTML, CSS, JavaScript and SQL files are still present. Do not remove or execute historical files without reviewing their dependencies and purpose. Shared frontend components and styles now live under `frontend/src/shared/`; shared page layouts remain planned.
+This tree highlights the active application, not every repository file. The superseded root-level static HTML, CSS, JavaScript and landing photographs were removed from the active tree on December 1, 2026. Their history remains in Git. React/Vite under `frontend/` is the sole supported browser application; Express serves its compiled output. Historical SQL files outside `backend/database/migrations/` are retained for provenance, not execution. Shared frontend components, layouts and styles live under `frontend/src/shared/`. See [repository cleanup record](docs/REPOSITORY_CLEANUP_2026-12-01.md).
 
 ## Developer setup
 
