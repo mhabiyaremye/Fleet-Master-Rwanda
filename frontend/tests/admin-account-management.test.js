@@ -1,0 +1,38 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readAccountList, filterAccounts, accountOperation, readAccountMutation } from "../src/features/administration/account-management.js";
+const response = (data, ok = true) => ({ ok, json: async () => data });
+const pending = { employee_id: "EMP-001", firstname: "Test", lastname: "Employee", email: "test@example.invalid", status: "pending" };
+test("account list accepts only the known legacy empty results", async () => {
+  assert.deepEqual(await readAccountList(response({ success: false, message: "You have no pending users" }), "pending"), []);
+  assert.deepEqual(await readAccountList(response({ success: false, message: "No users found" }), "approved"), []);
+  assert.deepEqual(await readAccountList(response({ success: true, users: [] }), "deactivated"), []);
+  await assert.rejects(readAccountList(response({ success: false, message: "Database error" }), "pending"));
+  await assert.rejects(readAccountList(response({ success: false, message: "No users found" }, false), "approved"));
+});
+test("account lists reject wrong statuses, duplicate IDs and administrators", async () => {
+  assert.deepEqual(await readAccountList(response({ success: true, users: [pending] }), "pending"), [pending]);
+  for (const users of [[pending, pending], [{ ...pending, status: "approved" }], [{ ...pending, role: "admin" }]]) {
+    await assert.rejects(readAccountList(response({ success: true, users }), "pending"));
+  }
+});
+test("search matches full name, email, employee ID and selected role", () => {
+  const users = [{ ...pending, role: "Driver" }, { ...pending, employee_id: "EMP-002", firstname: "Other", role: "Fleet Manager" }];
+  assert.equal(filterAccounts(users, "test employee").length, 1);
+  assert.equal(filterAccounts(users, "emp-002").length, 1);
+  assert.equal(filterAccounts(users, "example.invalid", "Driver").length, 1);
+  assert.equal(filterAccounts(users, "missing").length, 0);
+});
+test("operations require correct status and a non-administrator role for approval", () => {
+  assert.equal(accountOperation("approve", pending, "admin"), null);
+  assert.equal(accountOperation("deactivate", pending), null);
+  assert.equal(accountOperation("deactivate", { ...pending, status: "approved", role: "admin" }), null);
+  assert.deepEqual(accountOperation("approve", pending, "Fleet Manager").body, { employeeId: "EMP-001", role: "Fleet Manager" });
+  assert.equal(accountOperation("reject", pending).endpoint, "/rejected");
+  assert.equal(accountOperation("reactivate", { ...pending, status: "deactivated" }).endpoint, "/reactivate");
+});
+test("account mutation requires explicit success", async () => {
+  await readAccountMutation(response({ success: true }));
+  await assert.rejects(readAccountMutation(response({ success: false })));
+  await assert.rejects(readAccountMutation(response({ success: true }, false)));
+});
