@@ -1,4 +1,5 @@
 import { apiFetch } from "../../services/api.js";
+import LogoutButton from "../../shared/components/LogoutButton.jsx";
 import { useState, useEffect, useCallback, useRef } from "react";
 import "./fleet-manager.css";
 import FleetNavigation from "./components/FleetNavigation.jsx";
@@ -633,6 +634,7 @@ function FleetManager() {
         <header className="fleet-manager-page-heading">
           <h1 className="fleet-manager-brand">FMR</h1>
           <p className="fleet-manager-page-title">Fleet Manager Dashboard</p>
+          <LogoutButton disabled={vehicleSaving || assignmentSaving || unassigningVehicleId !== null || Boolean(maintenanceSaving) || fuelSaving} />
         </header>
 
         {/* Responsive dashboard layout */}

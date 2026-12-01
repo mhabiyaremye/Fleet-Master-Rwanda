@@ -1,0 +1,17 @@
+.fmr-logout { min-width: 0; display: grid; gap: var(--fmr-space-2); justify-items: end; }
+.fmr-logout { gap: 0; }
+.fmr-logout > .fmr-alert-region:not(:empty) { margin-top: var(--fmr-space-2); }
+.admin-dashboard .admin-header, .fleet-manager-dashboard .fleet-manager-page-heading {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fmr-space-3);
+}
+.admin-dashboard .admin-header { height: auto; min-height: 72px; padding-block: var(--fmr-space-3); }
+.fleet-manager-dashboard .fmr-logout .fmr-button { background: var(--button-bg); color: var(--button-fg); border-color: var(--button-border); }
+.fleet-manager-dashboard .fmr-logout .fmr-button:not(:disabled):hover { background: var(--button-hover-bg); color: var(--button-hover-fg); }
+.fleet-manager-dashboard .fmr-logout .fmr-button:disabled { background: var(--fmr-color-background); color: var(--fmr-color-text-muted); opacity: 1; }
+.fleet-manager-dashboard .fmr-logout .fmr-button:focus-visible { outline: 2px solid var(--fmr-color-focus); outline-offset: 3px; }
+@media (max-width: 480px) {
+  .admin-dashboard .admin-header { padding-inline: var(--fmr-space-4); }
+  .fmr-logout { justify-items: start; }
+}

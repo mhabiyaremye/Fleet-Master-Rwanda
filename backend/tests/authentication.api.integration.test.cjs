@@ -498,4 +498,42 @@ if (process.env.RUN_AUTHENTICATION_API_INTEGRATION !== "1") {
     assert.equal(rows[0].role, null);
   });
 
+
+  async function logout(token, body = {}) {
+    return fetch(`${baseUrl}/logout`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10000),
+    });
+  }
+
+  test("logout revokes only the authenticated session and rejects replay", async () => {
+    const first = await expectSuccessfulLogin(users.approved);
+    const second = await expectSuccessfulLogin(users.approved);
+    const token = first.response.data.token;
+    // Body identities cannot select the session to revoke.
+    const result = await logout(token, { sid: second.claims.sid, userId: users.approved.id });
+    assert.equal(result.status, 204);
+    assert.equal(result.headers.get("cache-control"), "no-store");
+    const { rows } = await pool.query("SELECT id, revoked_at, revocation_reason FROM public.user_sessions WHERE id = ANY($1::uuid[])", [[first.claims.sid, second.claims.sid]]);
+    const revoked = rows.find(row => row.id === first.claims.sid);
+    const retained = rows.find(row => row.id === second.claims.sid);
+    assert.ok(revoked.revoked_at);
+    assert.equal(revoked.revocation_reason, "user_logout");
+    assert.equal(retained.revoked_at, null);
+    const readFleet = token => fetch(`${baseUrl}/vehicles`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000) });
+    assert.equal((await readFleet(token)).status, 401);
+    assert.equal((await readFleet(second.response.data.token)).status, 200);
+    assert.equal((await logout(token)).status, 401);
+  });
+
+  test("logout rejects missing and invalid tokens without caching", async () => {
+    for (const token of [null, "invalid-token"]) {
+      const result = await logout(token);
+      assert.equal(result.status, 401);
+      assert.equal(result.headers.get("cache-control"), "no-store");
+    }
+  });
+
 }

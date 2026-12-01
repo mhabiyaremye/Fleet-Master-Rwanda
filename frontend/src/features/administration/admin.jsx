@@ -1,4 +1,5 @@
 import { apiFetch } from "../../services/api.js";
+import LogoutButton from "../../shared/components/LogoutButton.jsx";
 import "./admin.css";
 import { useEffect, useState } from "react";
 
@@ -239,6 +240,7 @@ function AdminDashboard() {
       <header className="admin-header">
         <h1>FMR</h1>
         <p>Admin Dashboard</p>
+        <LogoutButton />
       </header>
       <div className="admin-lay-out">
         <aside className="admin-sidebar">

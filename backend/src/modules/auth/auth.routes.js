@@ -2,6 +2,8 @@
 
 const express = require("express");
 const { login } = require("./auth.service.js");
+const { authenticateUser } = require("../../middleware/authentication.js");
+const pool = require("../../config/database.js");
 
 const router = express.Router();
 
@@ -27,5 +29,25 @@ router.post("/login", async function (req, res) {
     });
   }
 });
+
+// Revoke only the authenticated session, never a caller-supplied identity.
+router.post("/logout",
+  (req, res, next) => { res.set("Cache-Control", "no-store"); next(); },
+  authenticateUser,
+  async (req, res) => {
+    try {
+      await pool.query(
+        `UPDATE public.user_sessions
+         SET revoked_at = NOW(), revocation_reason = 'user_logout'
+         WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`,
+        [req.user.sid, req.user.userId],
+      );
+      return res.status(204).end();
+    } catch {
+      console.error("Logout failed: unexpected session error");
+      return res.status(500).json({ success: false, code: "LOGOUT_FAILED", message: "Unable to revoke session" });
+    }
+  },
+);
 
 module.exports = router;

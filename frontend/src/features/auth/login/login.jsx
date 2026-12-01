@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 import { apiFetch } from "../../../services/api.js";
 import AuthLayout from "../../../shared/layouts/AuthLayout.jsx";
 import Input from "../../../shared/components/Input.jsx";
@@ -16,6 +16,7 @@ export default function Login() {
   const [message, setMessage] = useState("");
   const inFlight = useRef(false);
   const navigate = useNavigate();
+  const location = useLocation();
 
   async function handleLogin(event) {
     event.preventDefault();
@@ -65,6 +66,9 @@ export default function Login() {
   return (
     <AuthLayout title="Welcome back" description="Sign in to your workspace."
       footer={<>Don't have an account? <Link to="/create-account">Create an account</Link></>}>
+      {location.state?.logoutUnconfirmed === true && (
+        <Alert variant="warning" title="Signed out of this browser">Server session revocation could not be confirmed. If you suspect another person has your session token, contact your administrator.</Alert>
+      )}
       <form className="fmr-login-form" onSubmit={handleLogin}>
         <Input label="Email address" name="email" type="email" autoComplete="username"
           required value={email} disabled={pending} onChange={(event) => setEmail(event.target.value)} />
