@@ -1,101 +1,54 @@
-/* 1. DESIGN TOKENS AND BASE LAYOUT */
+/* Fleet-specific compatibility styles. Shared layouts, forms and dialogs own their own styles.
+ * Obsolete selectors removed after reviewing current fleet components. */
 
 .fleet-manager-dashboard {
-  /* Compatibility aliases: shared tokens own the values; existing fleet rules stay unchanged. */
   --fm-font: var(--fmr-font-family);
-
   --fm-navy-950: var(--fmr-color-brand);
-
   --fm-navy-900: var(--fmr-color-navigation);
-
   --fm-navy-800: var(--fmr-color-navigation-hover);
-
   --fm-blue-700: var(--fmr-color-primary-hover);
-
   --fm-blue-600: var(--fmr-color-primary);
-
   --fm-blue-100: var(--fmr-color-primary-soft);
-
   --fm-blue-50: var(--fmr-color-primary-subtle);
-
   --fm-text: var(--fmr-color-text);
-
   --fm-heading: var(--fmr-color-heading);
-
   --fm-muted: var(--fmr-color-text-muted);
-
   --fm-label: var(--fmr-color-label);
-
   --fm-page: var(--fmr-color-background);
-
   --fm-surface: var(--fmr-color-surface);
-
   --fm-surface-soft: var(--fmr-color-surface-soft);
-
   --fm-border: var(--fmr-color-border);
-
   --fm-border-strong: var(--fmr-color-border-strong);
-
   --fm-success: var(--fmr-color-success);
-
   --fm-success-bg: var(--fmr-color-success-bg);
-
   --fm-warning: var(--fmr-color-warning);
-
   --fm-warning-bg: var(--fmr-color-warning-bg);
-
   --fm-danger: var(--fmr-color-danger);
-
   --fm-danger-bg: var(--fmr-color-danger-bg);
-
   --fm-radius-sm: var(--fmr-radius-sm);
-
   --fm-radius-md: var(--fmr-radius-md);
-
   --fm-radius-lg: var(--fmr-radius-lg);
-
   --fm-shadow-sm: var(--fmr-shadow-sm);
-
   --fm-shadow-md: var(--fmr-shadow-md);
-
   --fm-shadow-lg: var(--fmr-shadow-lg);
-
   --fm-page-gutter: var(--fmr-page-gutter);
-
   --fm-content-max: var(--fmr-content-max);
-
   --fm-control-height: var(--fmr-control-height);
-
   box-sizing: border-box;
-
   width: 100%;
-
   max-width: var(--fm-content-max);
-
   min-height: 100vh;
-
   min-height: 100dvh;
-
   margin-inline: auto;
-
   padding: var(--fm-page-gutter);
-
   background: var(--fm-page);
-
   color: var(--fm-text);
-
   font-family: var(--fm-font);
-
   font-size: 15px;
-
   font-weight: 400;
-
   line-height: 1.6;
-
   overflow-wrap: break-word;
-
   -webkit-font-smoothing: antialiased;
-
   text-size-adjust: 100%;
   width: 100%;
   max-width: none;
@@ -117,7 +70,6 @@
 .fleet-manager-dashboard main,
 .fleet-manager-dashboard article {
   min-width: 0;
-
   max-width: 100%;
 }
 
@@ -126,92 +78,38 @@
 .fleet-manager-dashboard h3,
 .fleet-manager-dashboard h4 {
   color: var(--fm-heading);
-
   font-family: var(--fm-font);
-
   font-weight: 700;
-
   line-height: 1.3;
-
   text-wrap: pretty;
-
   overflow-wrap: anywhere;
 }
 
 .fleet-manager-dashboard h1 {
   margin: 0;
-
   font-size: clamp(1.55rem, 2.6vw, 2.25rem);
-
   letter-spacing: -0.04em;
-}
-
-/* Page identity: brand acronym on the left, dashboard name on the right. */
-.fleet-manager-page-heading {
-  display: flex;
-
-  align-items: baseline;
-
-  justify-content: space-between;
-
-  gap: 16px;
-
-  margin-bottom: 24px;
-
-  padding: 2px 0;
-}
-
-.fleet-manager-dashboard .fleet-manager-brand {
-  color: var(--fm-navy-950);
-
-  font-size: clamp(1.8rem, 3vw, 2.4rem);
-
-  font-weight: 800;
-
-  letter-spacing: -0.055em;
-
-  line-height: 1.1;
-}
-
-.fleet-manager-dashboard .fleet-manager-page-title {
-  margin: 0;
-
-  color: var(--fm-muted);
-
-  font-size: clamp(0.9rem, 1.35vw, 1.05rem);
-
-  font-weight: 600;
-
-  letter-spacing: -0.01em;
-
-  text-align: right;
 }
 
 .fleet-manager-dashboard h2 {
   margin: 0 0 10px;
-
   font-size: clamp(1.2rem, 1.8vw, 1.55rem);
-
   letter-spacing: -0.025em;
 }
 
 .fleet-manager-dashboard h3 {
   margin: 0 0 12px;
-
   font-size: 1.08rem;
-
   letter-spacing: -0.015em;
 }
 
 .fleet-manager-dashboard h4 {
   margin: 0;
-
   font-size: 1rem;
 }
 
 .fleet-manager-dashboard p {
   max-width: 100%;
-
   overflow-wrap: anywhere;
 }
 
@@ -224,49 +122,31 @@
 
 .fleet-manager-dashboard button {
   display: inline-flex;
-
   align-items: center;
-
   justify-content: center;
-
   max-width: 100%;
-
   min-height: var(--fm-control-height);
-
   padding: 10px 15px;
-
   border: 1px solid transparent;
-
   border-radius: var(--fm-radius-sm);
-
   background: var(--fm-blue-600);
-
   color: #fff;
-
   font-size: 0.875rem;
-
   font-weight: 650;
-
   line-height: 1.4;
-
   text-align: center;
-
   white-space: normal;
-
   overflow-wrap: anywhere;
-
   cursor: pointer;
-
   transition:
-    background-color 160ms ease,
-    border-color 160ms ease,
-    box-shadow 160ms ease,
-    transform 160ms ease;
+  background-color 160ms ease,
+  border-color 160ms ease,
+  box-shadow 160ms ease,
+  transform 160ms ease;
 }
 
 .fleet-manager-dashboard button:hover:not(:disabled) {
   background: var(--fm-blue-700);
-
   box-shadow: var(--fm-shadow-sm);
 }
 
@@ -276,9 +156,7 @@
 
 .fleet-manager-dashboard button:disabled {
   opacity: 0.55;
-
   cursor: not-allowed;
-
   box-shadow: none;
 }
 
@@ -287,7 +165,6 @@
 .fleet-manager-dashboard select:focus-visible,
 .fleet-manager-dashboard textarea:focus-visible {
   outline: 3px solid rgb(37 99 235 / 28%);
-
   outline-offset: 2px;
 }
 
@@ -299,64 +176,39 @@
 .fleet-manager-dashboard select,
 .fleet-manager-dashboard textarea {
   display: block;
-
   width: 100%;
-
   min-width: 0;
-
   max-width: 100%;
-
   min-height: var(--fm-control-height);
-
   padding: 10px 12px;
-
   border: 1px solid var(--fm-border-strong);
-
   border-radius: var(--fm-radius-sm);
-
   background: #fff;
-
   color: var(--fm-text);
-
   font-size: 16px;
-
   line-height: 1.5;
-
   transition:
-    border-color 160ms ease,
-    box-shadow 160ms ease;
+  border-color 160ms ease,
+  box-shadow 160ms ease;
 }
-
-/* Keep checkboxes compact instead of inheriting text-input dimensions. */
 
 .fleet-manager-dashboard input[type="checkbox"] {
   display: inline-block;
-
   width: 18px;
-
   min-width: 18px;
-
   max-width: 18px;
-
   height: 18px;
-
   min-height: 18px;
-
   margin: 0;
-
   padding: 0;
-
   accent-color: var(--fm-blue-600);
-
   vertical-align: middle;
-
   cursor: pointer;
 }
 
 .fleet-manager-dashboard input::placeholder,
 .fleet-manager-dashboard textarea::placeholder {
   color: #77859a;
-
   opacity: 1;
 }
 
@@ -364,9 +216,7 @@
 .fleet-manager-dashboard select:focus,
 .fleet-manager-dashboard textarea:focus {
   border-color: var(--fm-blue-600);
-
   outline: none;
-
   box-shadow: 0 0 0 3px rgb(37 99 235 / 12%);
 }
 
@@ -374,273 +224,30 @@
 .fleet-manager-dashboard select:disabled,
 .fleet-manager-dashboard textarea:disabled {
   background: #edf1f6;
-
   color: var(--fm-muted);
-
   cursor: not-allowed;
 }
 
 .fleet-manager-dashboard textarea {
   min-height: 110px;
-
   resize: vertical;
 }
 
 .fleet-manager-dashboard label {
   display: block;
-
   margin-bottom: 7px;
-
   color: var(--fm-label);
-
   font-size: 0.875rem;
-
   font-weight: 650;
-
   line-height: 1.45;
 }
 
-/* 2. MAIN NAVIGATION */
-
-/* =========================================================
-
-   2. MAIN NAVIGATION AND DASHBOARD LAYOUT
-
-   Mobile and tablet: vertical navigation above content.
-
-   Desktop: fixed left sidebar with content on the right.
-
-   ========================================================= */
-
-/* Main dashboard layout - mobile first */
-
-.fleet-manager-dashboard .fleet-manager-layout {
-  display: grid;
-
-  grid-template-columns: minmax(0, 1fr);
-
-  align-items: start;
-
-  gap: 20px;
-
-  width: 100%;
-
-  min-width: 0;
-
-  max-width: 100%;
-}
-
-/* Navigation container */
-
-.fleet-manager-dashboard .fleet-manager-nav {
-  display: flex;
-
-  flex-direction: column;
-
-  align-items: stretch;
-
-  gap: 6px;
-
-  width: 100%;
-
-  min-width: 0;
-
-  margin: 0;
-
-  padding: 10px;
-
-  overflow: visible;
-
-  border: 1px solid var(--fm-border);
-
-  border-radius: var(--fm-radius-md);
-
-  background: var(--fm-navy-900);
-
-  box-shadow: var(--fm-shadow-sm);
-}
-
-/* Navigation buttons */
-
-.fleet-manager-dashboard .fleet-manager-nav button {
-  display: flex;
-
-  align-items: center;
-
-  justify-content: flex-start;
-
-  flex: 0 0 auto;
-
-  width: 100%;
-
-  min-width: 0;
-
-  min-height: 46px;
-
-  padding: 11px 15px;
-
-  border: 1px solid transparent;
-
-  border-radius: 8px;
-
-  background: transparent;
-
-  color: #d5deeb;
-
-  font-size: 0.875rem;
-
-  font-weight: 650;
-
-  line-height: 1.4;
-
-  text-align: left;
-
-  white-space: normal;
-
-  overflow-wrap: anywhere;
-
-  box-shadow: none;
-}
-
-/* Hover state */
-
-.fleet-manager-dashboard .fleet-manager-nav button:hover:not(:disabled) {
-  background: var(--fm-navy-800);
-
-  color: #ffffff;
-
-  box-shadow: none;
-}
-
-/* Active navigation item */
-
-.fleet-manager-dashboard .fleet-manager-nav button.active {
-  border-color: rgb(255 255 255 / 10%);
-
-  background: var(--fm-blue-600);
-
-  color: #ffffff;
-
-  box-shadow: 0 3px 8px rgb(0 0 0 / 15%);
-}
-
-.fleet-manager-dashboard .fleet-manager-nav button.active:hover {
-  background: var(--fm-blue-700);
-}
-
-/* Main dashboard content */
-
-.fleet-manager-dashboard .fleet-manager-content {
-  width: 100%;
-
-  min-width: 0;
-
-  max-width: 100%;
-}
-
-/* Prevent dashboard sections from expanding beyond content */
-
-.fleet-manager-dashboard .fleet-manager-content > section {
-  width: 100%;
-
-  min-width: 0;
-
-  max-width: 100%;
-}
-
-/* 3. OVERVIEW STATUS CARDS */
-
 .fleet-manager-dashboard .fleet-status-overview {
   display: grid;
-
   grid-template-columns: minmax(0, 1fr);
-
   gap: 12px;
-
   width: 100%;
 }
-
-.fleet-manager-dashboard .status-card {
-  position: relative;
-
-  min-width: 0;
-
-  padding: 20px 20px 20px 23px;
-
-  overflow: hidden;
-
-  border: 1px solid var(--fm-border);
-
-  border-radius: var(--fm-radius-md);
-
-  background: var(--fm-surface);
-
-  box-shadow: var(--fm-shadow-sm);
-
-  transition:
-    transform 180ms ease,
-    box-shadow 180ms ease;
-}
-
-.fleet-manager-dashboard .status-card::before {
-  position: absolute;
-
-  inset: 0 auto 0 0;
-
-  width: 4px;
-
-  background: var(--fm-blue-600);
-
-  content: "";
-}
-
-.fleet-manager-dashboard .status-card:nth-child(2)::before {
-  background: #0d9488;
-}
-
-.fleet-manager-dashboard .status-card:nth-child(3)::before {
-  background: #dc6b42;
-}
-
-.fleet-manager-dashboard .status-card:nth-child(4)::before {
-  background: #ca8a04;
-}
-
-.fleet-manager-dashboard .status-label {
-  margin: 0 0 12px;
-
-  color: var(--fm-muted);
-
-  font-size: 0.85rem;
-
-  font-weight: 600;
-
-  line-height: 1.5;
-}
-
-.fleet-manager-dashboard .status-value {
-  margin: 0;
-
-  color: var(--fm-heading);
-
-  font-size: clamp(1.7rem, 4vw, 2.4rem);
-
-  font-weight: 750;
-
-  letter-spacing: -0.045em;
-
-  line-height: 1.15;
-
-  font-variant-numeric: tabular-nums;
-}
-
-/* 4. VEHICLE LIST
-   The list is intentionally concise. Full vehicle information is shown
-   only after the user opens the View Details dialog. */
-
-/* =========================================================
-   4. VEHICLE LIST, SEARCH, FILTERS AND STATUS
-   ========================================================= */
 
 .fleet-manager-dashboard .vehicle-list {
   width: 100%;
@@ -651,8 +258,6 @@
   background: var(--fm-surface);
   box-shadow: var(--fm-shadow-sm);
 }
-
-/* Search and filter toolbar */
 
 .fleet-manager-dashboard .vehicle-list-toolbar {
   display: grid;
@@ -671,15 +276,6 @@
   min-width: 0;
 }
 
-.fleet-manager-dashboard .vehicle-search-icon {
-  position: absolute;
-  left: 14px;
-  z-index: 1;
-  color: var(--fm-muted);
-  font-size: 1.2rem;
-  pointer-events: none;
-}
-
 .fleet-manager-dashboard .vehicle-search-input {
   width: 100%;
   min-width: 0;
@@ -691,6 +287,7 @@
   color: var(--fm-text);
   font-size: 0.9rem;
 }
+
 .fleet-manager-dashboard .vehicle-search-input {
   padding-left: 14px;
 }
@@ -721,8 +318,6 @@
   color: var(--fm-blue-700);
   box-shadow: none;
 }
-
-/* Status filter controls */
 
 .fleet-manager-dashboard .vehicle-status-filters,
 .fleet-manager-dashboard .vehicle-filter-group {
@@ -764,8 +359,6 @@
   background: var(--fm-blue-700);
 }
 
-/* Results count — supports both JSX class names */
-
 .fleet-manager-dashboard .vehicle-search-results,
 .fleet-manager-dashboard .vehicle-results-count {
   margin: 0;
@@ -773,8 +366,6 @@
   font-size: 0.82rem;
   font-weight: 550;
 }
-
-/* Vehicle list header and rows */
 
 .fleet-manager-dashboard .vehicle-header,
 .fleet-manager-dashboard .vehicle-row {
@@ -839,77 +430,6 @@
   font-size: 0.82rem;
 }
 
-/* Vehicle status badges */
-
-.fleet-manager-dashboard .vehicle-status-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  width: fit-content;
-  max-width: 100%;
-  min-height: 25px;
-  padding: 3px 9px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  font-size: 0.72rem;
-  font-weight: 700;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
-.fleet-manager-dashboard .status-available {
-  border-color: #bbf7d0;
-  background: #ecfdf3;
-  color: #15803d;
-}
-
-.fleet-manager-dashboard .status-in-use {
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  color: #1d4ed8;
-}
-
-.fleet-manager-dashboard .status-maintenance {
-  border-color: #fde68a;
-  background: #fffbeb;
-  color: #a16207;
-}
-
-.fleet-manager-dashboard .status-out-of-service {
-  border-color: #fecaca;
-  background: #fef2f2;
-  color: #b42318;
-}
-
-/* Empty search/filter result */
-
-.fleet-manager-dashboard .vehicle-empty-state {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  padding: 36px 18px;
-  text-align: center;
-  background: var(--fm-surface);
-}
-
-.fleet-manager-dashboard .vehicle-empty-state h3 {
-  margin: 0;
-  font-size: 1rem;
-}
-
-.fleet-manager-dashboard .vehicle-empty-state p {
-  max-width: 420px;
-  margin: 0;
-  color: var(--fm-muted);
-  font-size: 0.875rem;
-}
-
-.fleet-manager-dashboard .vehicle-empty-state button {
-  margin-top: 8px;
-}
-
-/* Narrow phones */
-
 @media (max-width: 480px) {
   .fleet-manager-dashboard .vehicle-list-toolbar {
     gap: 12px;
@@ -948,9 +468,8 @@
   .fleet-manager-dashboard .vehicle-results-count {
     font-size: 0.76rem;
   }
-}
 
-/* VEHICLE SEARCH AND STATUS FILTERS */
+}
 
 .fleet-manager-dashboard .vehicle-list-toolbar {
   display: grid;
@@ -981,14 +500,6 @@
   background: #fff;
   outline: none;
   box-shadow: 0 0 0 3px rgb(37 99 235 / 12%);
-}
-
-.fleet-manager-dashboard .vehicle-filter-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
 }
 
 .fleet-manager-dashboard .vehicle-filter-button {
@@ -1022,293 +533,33 @@
   background: var(--fm-blue-700);
 }
 
-.fleet-manager-dashboard .vehicle-results-count {
-  margin: 0;
-  color: var(--fm-muted);
-  font-size: 0.82rem;
-  font-weight: 550;
-}
-
-/* VEHICLE STATUS BADGES */
-
-.fleet-manager-dashboard .vehicle-status-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  width: fit-content;
-  max-width: 100%;
-  min-height: 25px;
-  padding: 3px 9px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  font-size: 0.72rem;
-  font-weight: 700;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
-.fleet-manager-dashboard .status-available {
-  border-color: #bbf7d0;
-  background: #ecfdf3;
-  color: #15803d;
-}
-
-.fleet-manager-dashboard .status-in-use {
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  color: #1d4ed8;
-}
-
-.fleet-manager-dashboard .status-maintenance {
-  border-color: #fde68a;
-  background: #fffbeb;
-  color: #a16207;
-}
-
-.fleet-manager-dashboard .status-out-of-service {
-  border-color: #fecaca;
-  background: #fef2f2;
-  color: #b42318;
-}
-
-/* VEHICLE EMPTY STATE */
-
-.fleet-manager-dashboard .vehicle-empty-state {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  padding: 36px 18px;
-  text-align: center;
-  background: var(--fm-surface);
-}
-
-.fleet-manager-dashboard .vehicle-empty-state h3 {
-  margin: 0;
-  font-size: 1rem;
-}
-
-.fleet-manager-dashboard .vehicle-empty-state p {
-  max-width: 420px;
-  margin: 0;
-  color: var(--fm-muted);
-  font-size: 0.875rem;
-}
-
-.fleet-manager-dashboard .vehicle-empty-state button {
-  margin-top: 8px;
-}
-
-/* Accessible labels for the Add Vehicle form. */
-.fleet-manager-dashboard .add-vehicle-form .form-field {
-  display: grid;
-  gap: 7px;
-  min-width: 0;
-}
-
-.fleet-manager-dashboard .add-vehicle-form .form-field label,
-.fleet-manager-dashboard .assignment-select-label {
-  color: var(--fm-label);
-  font-size: 0.9rem;
-  font-weight: 600;
-}
-
-/* 5. ADD VEHICLE FORM */
-
-.fleet-manager-dashboard .add-vehicle-form {
-  display: grid;
-
-  grid-template-columns: minmax(0, 1fr);
-
-  align-items: start;
-
-  gap: 16px;
-
-  width: 100%;
-
-  max-width: 900px;
-
-  padding: clamp(16px, 2.5vw, 28px);
-
-  border: 1px solid var(--fm-border);
-
-  border-radius: var(--fm-radius-lg);
-
-  background: var(--fm-surface);
-
-  box-shadow: var(--fm-shadow-sm);
-}
-
-.fleet-manager-dashboard .add-vehicle-form > * {
-  min-width: 0;
-
-  max-width: 100%;
-}
-
-.fleet-manager-dashboard .add-vehicle-form button {
-  width: 100%;
-
-  min-height: 46px;
-}
-
-.fleet-manager-dashboard .add-vehicle-form .message {
-  grid-column: 1 / -1;
-
-  margin: 0;
-}
-
-/* 6. SHARED MESSAGES */
-
 .fleet-manager-dashboard .message,
 .fleet-manager-dashboard .maintenance-message,
 .fleet-manager-dashboard .fuel-planning-message {
   max-width: 100%;
-
   padding: 12px 15px;
-
   border: 1px solid #bbdfc7;
-
   border-radius: var(--fm-radius-sm);
-
   background: var(--fm-success-bg);
-
   color: #166534;
-
   font-size: 0.9rem;
-
   font-weight: 550;
-
   overflow-wrap: anywhere;
 }
 
 .fleet-manager-dashboard [role="alert"] {
   max-width: 100%;
-
   padding: 12px 15px;
-
   border: 1px solid #fecaca;
-
   border-radius: var(--fm-radius-sm);
-
   background: var(--fm-danger-bg);
-
   color: var(--fm-danger);
-
   overflow-wrap: anywhere;
 }
-
-/* 7. DRIVER ASSIGNMENT MODAL */
-
-.fleet-manager-dashboard .assignment-modal-overlay {
-  position: fixed;
-
-  z-index: 1000;
-
-  inset: 0;
-
-  display: flex;
-
-  align-items: center;
-
-  justify-content: center;
-
-  padding: 12px;
-
-  overflow-x: hidden;
-
-  overflow-y: auto;
-
-  background: rgb(15 23 42 / 68%);
-
-  overscroll-behavior: contain;
-
-  -webkit-overflow-scrolling: touch;
-}
-
-.fleet-manager-dashboard .assignment-modal {
-  width: 100%;
-
-  max-width: 480px;
-
-  max-height: calc(100vh - 24px);
-
-  max-height: calc(100dvh - 24px);
-
-  margin: auto;
-
-  padding: clamp(18px, 4vw, 30px);
-
-  overflow-x: hidden;
-
-  overflow-y: auto;
-
-  border: 1px solid rgb(255 255 255 / 60%);
-
-  border-radius: var(--fm-radius-lg);
-
-  background: var(--fm-surface);
-
-  box-shadow: var(--fm-shadow-lg);
-
-  overscroll-behavior: contain;
-}
-
-.fleet-manager-dashboard .assignment-modal h2 {
-  margin-bottom: 16px;
-}
-
-.fleet-manager-dashboard .assignment-modal > p {
-  margin-bottom: 16px;
-
-  color: var(--fm-muted);
-}
-
-.fleet-manager-dashboard .assignment-modal select {
-  margin-bottom: 12px;
-}
-
-.fleet-manager-dashboard .assignment-modal .assignment-message {
-  color: var(--fm-danger);
-
-  font-size: 0.875rem;
-
-  overflow-wrap: anywhere;
-}
-
-.fleet-manager-dashboard .assignment-modal button {
-  width: 100%;
-
-  margin-top: 10px;
-}
-
-.fleet-manager-dashboard .assignment-modal button:last-child {
-  border-color: var(--fm-border);
-
-  background: #fff;
-
-  color: var(--fm-text);
-}
-
-.fleet-manager-dashboard
-  .assignment-modal
-  button:last-child:hover:not(:disabled) {
-  background: #f1f5f9;
-}
-
-.fleet-manager-dashboard .assignment-success {
-  text-align: center;
-}
-
-.fleet-manager-dashboard .assignment-success h2 {
-  color: var(--fm-success);
-}
-
-/* 8. MAINTENANCE */
 
 .fleet-manager-dashboard .maintenance-section {
   display: grid;
-
   gap: 20px;
-
   min-width: 0;
 }
 
@@ -1319,28 +570,19 @@
 .fleet-manager-dashboard .maintenance-header p,
 .fleet-manager-dashboard .fuel-planning-header p {
   max-width: 760px;
-
   margin: 0;
-
   color: var(--fm-muted);
-
   font-size: 0.925rem;
-
   line-height: 1.7;
 }
 
 .fleet-manager-dashboard .maintenance-panel,
 .fleet-manager-dashboard .maintenance-history {
   min-width: 0;
-
   padding: clamp(16px, 2.5vw, 28px);
-
   border: 1px solid var(--fm-border);
-
   border-radius: var(--fm-radius-lg);
-
   background: var(--fm-surface);
-
   box-shadow: var(--fm-shadow-sm);
 }
 
@@ -1355,177 +597,12 @@
 
 .fleet-manager-dashboard .maintenance-panel > select {
   width: 100%;
-
   max-width: 640px;
 }
 
-.fleet-manager-dashboard .maintenance-form {
-  display: grid;
-
-  grid-template-columns: minmax(0, 1fr);
-
-  align-items: start;
-
-  gap: 10px 16px;
-}
-
-.fleet-manager-dashboard .maintenance-form > * {
-  min-width: 0;
-
-  max-width: 100%;
-}
-
-.fleet-manager-dashboard .maintenance-form label {
-  margin: 6px 0 0;
-}
-
-.fleet-manager-dashboard .maintenance-form textarea {
-  min-height: 110px;
-}
-
-.fleet-manager-dashboard .maintenance-form button {
-  width: 100%;
-
-  margin-top: 8px;
-}
-
-.fleet-manager-dashboard .maintenance-history > p {
-  color: var(--fm-muted);
-}
-
-.fleet-manager-dashboard .maintenance-record-list {
-  display: grid;
-
-  gap: 14px;
-
-  min-width: 0;
-}
-
-.fleet-manager-dashboard .maintenance-record {
-  min-width: 0;
-
-  padding: clamp(14px, 2vw, 20px);
-
-  border: 1px solid var(--fm-border);
-
-  border-radius: var(--fm-radius-md);
-
-  background: var(--fm-surface-soft);
-}
-
-.fleet-manager-dashboard .maintenance-record-header {
-  display: flex;
-
-  align-items: flex-start;
-
-  justify-content: space-between;
-
-  flex-wrap: wrap;
-
-  gap: 10px;
-
-  margin-bottom: 12px;
-}
-
-.fleet-manager-dashboard .maintenance-record-header h4 {
-  min-width: 0;
-
-  overflow-wrap: anywhere;
-}
-
-.fleet-manager-dashboard .maintenance-status {
-  display: inline-flex;
-
-  align-items: center;
-
-  max-width: 100%;
-
-  min-height: 28px;
-
-  padding: 4px 10px;
-
-  border: 1px solid #bfdbfe;
-
-  border-radius: 999px;
-
-  background: var(--fm-blue-50);
-
-  color: var(--fm-blue-700);
-
-  font-size: 0.75rem;
-
-  font-weight: 750;
-
-  text-transform: capitalize;
-
-  overflow-wrap: anywhere;
-}
-
-.fleet-manager-dashboard .maintenance-record > p {
-  margin-bottom: 14px;
-
-  color: var(--fm-text);
-
-  overflow-wrap: anywhere;
-}
-
-.fleet-manager-dashboard .maintenance-record-details {
-  display: grid;
-
-  grid-template-columns: minmax(0, 1fr);
-
-  gap: 10px;
-
-  padding-top: 14px;
-
-  border-top: 1px solid var(--fm-border);
-}
-
-.fleet-manager-dashboard .maintenance-record-details p {
-  margin: 0;
-
-  color: var(--fm-muted);
-
-  font-size: 0.85rem;
-
-  overflow-wrap: anywhere;
-}
-
-.fleet-manager-dashboard .maintenance-record-details strong {
-  color: var(--fm-label);
-}
-
-.fleet-manager-dashboard .maintenance-record-actions {
-  display: flex;
-
-  flex-wrap: wrap;
-
-  gap: 8px;
-
-  margin: 12px 0;
-}
-
-.fleet-manager-dashboard .maintenance-record-actions button {
-  flex: 1 1 180px;
-}
-
-.fleet-manager-dashboard .maintenance-record-actions p {
-  margin: 0;
-
-  color: var(--fm-success);
-
-  font-size: 0.875rem;
-
-  font-weight: 600;
-}
-
-/* 9. FUEL PLANNING */
-
 .fleet-manager-dashboard .fuel-planning-section {
   display: grid;
-
   gap: 20px;
-
   min-width: 0;
 }
 
@@ -1533,740 +610,19 @@
   padding: 2px 0 0;
 }
 
-.fleet-manager-dashboard .fuel-planning-form {
-  display: grid;
-
-  grid-template-columns: minmax(0, 1fr);
-
-  gap: 16px;
-
-  min-width: 0;
-
-  padding: clamp(16px, 2.5vw, 28px);
-
-  border: 1px solid var(--fm-border);
-
-  border-radius: var(--fm-radius-lg);
-
-  background: var(--fm-surface);
-
-  box-shadow: var(--fm-shadow-sm);
-}
-
-.fleet-manager-dashboard .fuel-form-group {
-  display: flex;
-
-  flex-direction: column;
-
-  gap: 7px;
-
-  min-width: 0;
-}
-
-.fleet-manager-dashboard .fuel-form-group label {
-  margin: 0;
-}
-
-.fleet-manager-dashboard .fuel-form-group input,
-.fleet-manager-dashboard .fuel-form-group select,
-.fleet-manager-dashboard .fuel-form-group textarea {
-  min-width: 0;
-}
-
-.fleet-manager-dashboard .fuel-form-group textarea {
-  flex: 1;
-}
-
-/* 10. FUEL BUDGET SUMMARY */
-
-.fleet-manager-dashboard .fuel-budget-summary {
-  display: grid;
-
-  grid-template-columns: minmax(0, 1fr);
-
-  gap: 12px;
-
-  min-width: 0;
-}
-
-.fleet-manager-dashboard .fuel-summary-card {
-  display: flex;
-
-  flex-direction: column;
-
-  justify-content: center;
-
-  min-width: 0;
-
-  min-height: 112px;
-
-  padding: 18px;
-
-  border: 1px solid var(--fm-border);
-
-  border-radius: var(--fm-radius-md);
-
-  background: var(--fm-surface);
-
-  box-shadow: var(--fm-shadow-sm);
-}
-
-.fleet-manager-dashboard .fuel-summary-card > span {
-  margin-bottom: 10px;
-
-  color: var(--fm-muted);
-
-  font-size: 0.82rem;
-
-  font-weight: 650;
-
-  line-height: 1.5;
-}
-
-.fleet-manager-dashboard .fuel-summary-card > strong {
-  color: var(--fm-heading);
-
-  font-size: clamp(1.15rem, 3.5vw, 1.7rem);
-
-  font-weight: 750;
-
-  letter-spacing: -0.03em;
-
-  line-height: 1.35;
-
-  overflow-wrap: anywhere;
-
-  font-variant-numeric: tabular-nums;
-}
-
-.fleet-manager-dashboard .fuel-summary-card > small {
-  margin-top: 8px;
-
-  color: var(--fm-muted);
-
-  font-size: 0.78rem;
-
-  line-height: 1.55;
-}
-
-.fleet-manager-dashboard .fuel-summary-total {
-  border-color: #b8ccff;
-
-  background: linear-gradient(145deg, #eff6ff, #fff 78%);
-}
-
-.fleet-manager-dashboard .fuel-summary-total > strong {
-  color: var(--fm-blue-700);
-}
-
-/* 11. VEHICLE FUEL REQUIREMENTS */
-
-.fleet-manager-dashboard .fuel-vehicle-requirements {
-  display: grid;
-
-  grid-template-columns: minmax(0, 1fr);
-
-  gap: 14px;
-
-  min-width: 0;
-}
-
-.fleet-manager-dashboard .fuel-vehicle-requirements > h3 {
-  margin: 0;
-}
-
-.fleet-manager-dashboard .fuel-vehicle-requirements > p {
-  margin: -6px 0 0;
-
-  color: var(--fm-muted);
-
-  font-size: 0.9rem;
-
-  line-height: 1.65;
-}
-
-.fleet-manager-dashboard .fuel-vehicle-card {
-  display: grid;
-
-  grid-template-columns: minmax(0, 1fr);
-
-  gap: 16px;
-
-  min-width: 0;
-
-  padding: clamp(15px, 2vw, 24px);
-
-  border: 1px solid var(--fm-border);
-
-  border-radius: var(--fm-radius-lg);
-
-  background: var(--fm-surface);
-
-  box-shadow: var(--fm-shadow-sm);
-
-  transition:
-    border-color 160ms ease,
-    box-shadow 160ms ease;
-}
-
-.fleet-manager-dashboard .fuel-vehicle-heading {
-  display: flex;
-
-  align-items: flex-start;
-
-  justify-content: space-between;
-
-  flex-wrap: wrap;
-
-  gap: 10px;
-
-  min-width: 0;
-}
-
-.fleet-manager-dashboard .fuel-vehicle-heading > label {
-  display: flex;
-
-  align-items: flex-start;
-
-  gap: 10px;
-
-  min-width: 0;
-
-  margin: 0;
-
-  color: var(--fm-heading);
-
-  font-size: 0.95rem;
-}
-
-.fleet-manager-dashboard .fuel-vehicle-heading input[type="checkbox"] {
-  flex: 0 0 18px;
-
-  width: 18px;
-
-  min-height: 18px;
-
-  height: 18px;
-
-  margin: 3px 0 0;
-
-  padding: 0;
-
-  accent-color: var(--fm-blue-600);
-
-  cursor: pointer;
-}
-
-.fleet-manager-dashboard .fuel-vehicle-heading > span {
-  display: inline-flex;
-
-  align-items: center;
-
-  max-width: 100%;
-
-  min-height: 28px;
-
-  padding: 4px 10px;
-
-  border: 1px solid var(--fm-border);
-
-  border-radius: 999px;
-
-  background: #f1f5f9;
-
-  color: var(--fm-label);
-
-  font-size: 0.75rem;
-
-  font-weight: 700;
-
-  text-transform: capitalize;
-
-  overflow-wrap: anywhere;
-}
-
-.fleet-manager-dashboard .fuel-vehicle-card > p {
-  margin: -6px 0 0;
-
-  color: var(--fm-muted);
-
-  font-size: 0.9rem;
-}
-
-.fleet-manager-dashboard .fuel-vehicle-card > .fuel-form-group {
-  width: 100%;
-
-  max-width: 520px;
-}
-
-.fleet-manager-dashboard .fuel-vehicle-inputs {
-  display: grid;
-
-  grid-template-columns: minmax(0, 1fr);
-
-  gap: 14px;
-
-  min-width: 0;
-}
-
-.fleet-manager-dashboard .fuel-vehicle-estimate {
-  min-width: 0;
-
-  padding: 13px 15px;
-
-  border: 1px solid var(--fm-border);
-
-  border-radius: var(--fm-radius-sm);
-
-  background: var(--fm-surface-soft);
-
-  color: var(--fm-muted);
-
-  font-size: 0.875rem;
-
-  line-height: 1.55;
-
-  overflow-wrap: anywhere;
-}
-
-.fleet-manager-dashboard .fuel-vehicle-estimate strong {
-  color: var(--fm-heading);
-
-  font-size: 1rem;
-
-  font-weight: 750;
-
-  font-variant-numeric: tabular-nums;
-}
-
-/* 12. SAVE DRAFT ACTIONS AND NOTES */
-
-.fleet-manager-dashboard .save-fuel-draft-button {
-  justify-self: start;
-
-  width: 100%;
-
-  min-height: 48px;
-
-  padding: 12px 18px;
-
-  background: var(--fm-navy-900);
-
-  font-size: 0.925rem;
-
-  box-shadow: 0 4px 12px rgb(23 36 58 / 15%);
-}
-
-.fleet-manager-dashboard .save-fuel-draft-button:hover:not(:disabled) {
-  background: var(--fm-navy-800);
-}
-
-.fleet-manager-dashboard .fuel-planning-message {
-  margin: 0;
-}
-
-.fleet-manager-dashboard .fuel-planning-note {
-  margin: 0;
-
-  color: var(--fm-muted);
-
-  font-size: 0.82rem;
-
-  line-height: 1.6;
-}
-
-/* 13. SAVED FUEL DRAFTS */
-
-.fleet-manager-dashboard .saved-fuel-drafts {
-  display: grid;
-
-  gap: 16px;
-
-  min-width: 0;
-
-  padding: clamp(16px, 2.5vw, 28px);
-
-  border: 1px solid var(--fm-border);
-
-  border-radius: var(--fm-radius-lg);
-
-  background: var(--fm-surface);
-
-  box-shadow: var(--fm-shadow-sm);
-}
-
-.fleet-manager-dashboard .saved-fuel-drafts-header {
-  display: flex;
-
-  align-items: stretch;
-
-  justify-content: space-between;
-
-  flex-wrap: wrap;
-
-  gap: 12px;
-
-  padding-bottom: 16px;
-
-  border-bottom: 1px solid var(--fm-border);
-}
-
-.fleet-manager-dashboard .saved-fuel-drafts-header > div {
-  min-width: 0;
-}
-
-.fleet-manager-dashboard .saved-fuel-drafts-header h3 {
-  margin-bottom: 5px;
-}
-
-.fleet-manager-dashboard .saved-fuel-drafts-header p {
-  margin: 0;
-
-  color: var(--fm-muted);
-
-  font-size: 0.875rem;
-}
-
-.fleet-manager-dashboard .saved-fuel-drafts-header button {
-  width: 100%;
-
-  border-color: var(--fm-border-strong);
-
-  background: #fff;
-
-  color: var(--fm-navy-900);
-}
-
-.fleet-manager-dashboard .saved-fuel-drafts-header button:hover:not(:disabled) {
-  border-color: var(--fm-blue-600);
-
-  background: var(--fm-blue-50);
-
-  color: var(--fm-blue-700);
-}
-
-.fleet-manager-dashboard .saved-fuel-draft-card {
-  display: flex;
-
-  flex-direction: column;
-
-  align-items: stretch;
-
-  gap: 14px;
-
-  min-width: 0;
-
-  padding: 16px;
-
-  border: 1px solid var(--fm-border);
-
-  border-radius: var(--fm-radius-md);
-
-  background: var(--fm-surface-soft);
-
-  transition:
-    border-color 160ms ease,
-    background-color 160ms ease;
-}
-
-.fleet-manager-dashboard .saved-fuel-draft-card > div {
-  min-width: 0;
-}
-
-.fleet-manager-dashboard .saved-fuel-draft-card h4 {
-  margin-bottom: 9px;
-}
-
-.fleet-manager-dashboard .saved-fuel-draft-card p {
-  margin: 4px 0;
-
-  color: var(--fm-muted);
-
-  font-size: 0.86rem;
-
-  line-height: 1.55;
-
-  overflow-wrap: anywhere;
-}
-
-.fleet-manager-dashboard .saved-fuel-draft-card button {
-  width: 100%;
-}
-
-.fleet-manager-dashboard .selected-fuel-draft {
-  display: grid;
-
-  gap: 14px;
-
-  min-width: 0;
-
-  margin-top: 8px;
-
-  padding: clamp(15px, 2.5vw, 24px);
-
-  border: 1px solid #b8ccff;
-
-  border-radius: var(--fm-radius-lg);
-
-  background: var(--fm-blue-50);
-}
-
-.fleet-manager-dashboard .selected-fuel-draft > h3 {
-  margin-bottom: 0;
-}
-
-.fleet-manager-dashboard .selected-fuel-draft > p {
-  margin: 0;
-
-  color: var(--fm-text);
-
-  overflow-wrap: anywhere;
-}
-
-.fleet-manager-dashboard .saved-fuel-items {
-  display: grid;
-
-  grid-template-columns: minmax(0, 1fr);
-
-  gap: 12px;
-
-  min-width: 0;
-}
-
-.fleet-manager-dashboard .saved-fuel-item {
-  min-width: 0;
-
-  padding: 15px;
-
-  border: 1px solid var(--fm-border);
-
-  border-radius: var(--fm-radius-md);
-
-  background: #fff;
-}
-
-.fleet-manager-dashboard .saved-fuel-item h4 {
-  margin-bottom: 10px;
-
-  overflow-wrap: anywhere;
-}
-
-.fleet-manager-dashboard .saved-fuel-item p {
-  margin: 7px 0;
-
-  color: var(--fm-muted);
-
-  font-size: 0.83rem;
-
-  line-height: 1.6;
-
-  overflow-wrap: anywhere;
-}
-
-.fleet-manager-dashboard .selected-fuel-draft > button {
-  justify-self: start;
-
-  width: 100%;
-
-  border-color: var(--fm-border-strong);
-
-  background: #fff;
-
-  color: var(--fm-navy-900);
-}
-
-.fleet-manager-dashboard .selected-fuel-draft > button:hover:not(:disabled) {
-  background: #e7efff;
-}
-
-/* =========================================================
-
-   14. RESPONSIVE BREAKPOINTS
-
-   Each breakpoint adds layout capacity as space increases.
-
-   ========================================================= */
-
-/* Large phones and compact tablets */
-
 @media (min-width: 480px) {
   .fleet-manager-dashboard .fleet-status-overview {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .fleet-manager-dashboard .fuel-budget-summary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .fleet-manager-dashboard .fuel-summary-total {
-    grid-column: 1 / -1;
-  }
-
-  .fleet-manager-dashboard .saved-fuel-drafts-header {
-    align-items: center;
-  }
-
-  .fleet-manager-dashboard .saved-fuel-drafts-header button {
-    width: auto;
-  }
-
-  .fleet-manager-dashboard .fuel-vehicle-inputs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
-/* Tablets and compact laptop widths */
-
 @media (min-width: 768px) {
-  .fleet-manager-dashboard .fleet-manager-nav {
-    flex-wrap: wrap;
-
-    overflow-x: visible;
-  }
-
   .fleet-manager-dashboard .fleet-status-overview {
     gap: 16px;
   }
 
-  .fleet-manager-dashboard .add-vehicle-form {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .fleet-manager-dashboard .add-vehicle-form button {
-    width: auto;
-
-    justify-self: start;
-  }
-
-  .fleet-manager-dashboard .maintenance-form {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .fleet-manager-dashboard .maintenance-form textarea,
-  .fleet-manager-dashboard .maintenance-form button {
-    grid-column: 1 / -1;
-  }
-
-  .fleet-manager-dashboard .maintenance-form button {
-    width: auto;
-
-    justify-self: start;
-  }
-
-  .fleet-manager-dashboard .maintenance-record-details {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .fleet-manager-dashboard .fuel-planning-form {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-
-    align-items: start;
-  }
-
-  .fleet-manager-dashboard .fuel-budget-summary {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .fleet-manager-dashboard .fuel-summary-total {
-    grid-column: auto;
-  }
-
-  .fleet-manager-dashboard .saved-fuel-items {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .fleet-manager-dashboard .saved-fuel-draft-card {
-    flex-direction: row;
-
-    align-items: center;
-  }
-
-  .fleet-manager-dashboard .saved-fuel-draft-card button {
-    width: auto;
-
-    flex: 0 0 auto;
-  }
-
-  .fleet-manager-dashboard .selected-fuel-draft > button {
-    width: auto;
-  }
-
-  .fleet-manager-dashboard .save-fuel-draft-button {
-    width: auto;
-  }
 }
-
-/* =========================================================
-
-   DESKTOP SIDEBAR LAYOUT
-
-   1024px and above
-
-   ========================================================= */
-
-@media (min-width: 1024px) {
-  /* Two-column dashboard structure */
-
-  .fleet-manager-dashboard .fleet-manager-layout {
-    grid-template-columns: 230px minmax(0, 1fr);
-
-    align-items: start;
-
-    column-gap: 24px;
-  }
-
-  /* Persistent left navigation */
-
-  .fleet-manager-dashboard .fleet-manager-nav {
-    position: sticky;
-
-    top: 20px;
-
-    width: 230px;
-
-    max-height: calc(100vh - 40px);
-
-    overflow-x: hidden;
-
-    overflow-y: auto;
-
-    scrollbar-width: thin;
-
-    scrollbar-color: #52627a transparent;
-  }
-
-  /* Right-hand content */
-
-  .fleet-manager-dashboard .fleet-manager-content {
-    width: 100%;
-
-    min-width: 0;
-  }
-}
-
-/* Wider desktop displays */
-
-@media (min-width: 1400px) {
-  .fleet-manager-dashboard .fleet-manager-layout {
-    grid-template-columns: 250px minmax(0, 1fr);
-
-    column-gap: 30px;
-  }
-
-  .fleet-manager-dashboard .fleet-manager-nav {
-    width: 250px;
-
-    padding: 12px;
-  }
-
-  .fleet-manager-dashboard .fleet-manager-nav button {
-    min-height: 48px;
-
-    padding-inline: 16px;
-  }
-}
-
-/* Desktop: vehicle information becomes a real aligned grid */
 
 @media (min-width: 1024px) {
   .fleet-manager-dashboard .vehicle-list {
@@ -2280,32 +636,7 @@
     padding-inline: 18px;
   }
 
-  .fleet-manager-dashboard .fuel-planning-form {
-    grid-template-columns: minmax(200px, 0.8fr) minmax(0, 1.6fr);
-  }
-
-  .fleet-manager-dashboard .fuel-vehicle-card {
-    grid-template-columns: minmax(0, 1fr);
-
-    align-items: stretch;
-
-    row-gap: 14px;
-  }
-
-  .fleet-manager-dashboard .fuel-vehicle-heading,
-  .fleet-manager-dashboard .fuel-vehicle-card > p,
-  .fleet-manager-dashboard .fuel-vehicle-card > .fuel-form-group,
-  .fleet-manager-dashboard .fuel-vehicle-inputs,
-  .fleet-manager-dashboard .fuel-vehicle-estimate {
-    grid-column: 1 / -1;
-  }
-
-  .fleet-manager-dashboard .fuel-vehicle-inputs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
-
-/* Wide desktop screens */
 
 @media (min-width: 1400px) {
   .fleet-manager-dashboard {
@@ -2315,50 +646,13 @@
   .fleet-manager-dashboard .vehicle-header,
   .fleet-manager-dashboard .vehicle-row {
     gap: 14px;
-
     padding-inline: 20px;
   }
 
   .fleet-manager-dashboard .vehicle-row > p {
     font-size: 0.84rem;
   }
-}
 
-/* Short screens: keep the modal within the usable viewport */
-
-@media (max-height: 600px) {
-  .fleet-manager-dashboard .assignment-modal-overlay {
-    align-items: flex-start;
-
-    padding-block: 8px;
-  }
-
-  .fleet-manager-dashboard .assignment-modal {
-    max-height: calc(100vh - 16px);
-
-    max-height: calc(100dvh - 16px);
-
-    margin-block: 0;
-  }
-}
-
-/* 15. ACCESSIBILITY AND USER PREFERENCES */
-
-@media (hover: hover) and (pointer: fine) {
-  .fleet-manager-dashboard .status-card:hover,
-  .fleet-manager-dashboard .fuel-vehicle-card:hover {
-    transform: translateY(-2px);
-
-    border-color: var(--fm-border-strong);
-
-    box-shadow: var(--fm-shadow-md);
-  }
-
-  .fleet-manager-dashboard .saved-fuel-draft-card:hover {
-    border-color: #b7c9e7;
-
-    background: #f4f8ff;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2366,13 +660,11 @@
   .fleet-manager-dashboard *::before,
   .fleet-manager-dashboard *::after {
     scroll-behavior: auto !important;
-
     animation-duration: 0.01ms !important;
-
     animation-iteration-count: 1 !important;
-
     transition-duration: 0.01ms !important;
   }
+
 }
 
 @media (forced-colors: active) {
@@ -2390,15 +682,7 @@
     border: 1px solid ButtonText;
   }
 
-  .fleet-manager-dashboard .fleet-manager-nav button.active {
-    outline: 2px solid Highlight;
-  }
 }
-
-/* =========================================================
-   15. RESPONSIVE VEHICLE LIST AND DETAILS DIALOG
-   Keep the same concise two-column list at every screen size.
-   ========================================================= */
 
 @media (max-width: 767px) {
   .fleet-manager-dashboard .vehicle-header,
@@ -2417,13 +701,10 @@
     padding-inline: 8px;
     font-size: 0.78rem;
   }
+
   .fleet-manager-dashboard .vehicle-list-toolbar {
     padding: 14px 12px;
     gap: 13px;
-  }
-
-  .fleet-manager-dashboard .vehicle-filter-group {
-    gap: 7px;
   }
 
   .fleet-manager-dashboard .vehicle-filter-button {
@@ -2431,206 +712,26 @@
     padding-inline: 10px;
   }
 
-  .fleet-manager-dashboard .vehicle-results-count {
-    font-size: 0.78rem;
-  }
 }
 
-/* =========================================================
-
-   VEHICLE DETAILS DIALOG
-
-   ========================================================= */
-
-.fleet-manager-dashboard .vehicle-details-modal-overlay {
-  position: fixed;
-
-  z-index: 1100;
-
-  inset: 0;
-
-  display: flex;
-
-  align-items: center;
-
-  justify-content: center;
-
-  padding: 16px;
-
-  overflow-y: auto;
-
-  background: rgb(15 23 42 / 68%);
-}
-
-.fleet-manager-dashboard .vehicle-details-modal {
-  width: 100%;
-
-  max-width: 620px;
-
-  max-height: calc(100vh - 32px);
-
-  max-height: calc(100dvh - 32px);
-
-  margin: auto;
-
-  padding: clamp(18px, 3vw, 28px);
-
-  overflow-y: auto;
-
-  border: 1px solid var(--fm-border);
-
-  border-radius: var(--fm-radius-lg);
-
-  background: var(--fm-surface);
-
-  box-shadow: var(--fm-shadow-lg);
-}
-
-.fleet-manager-dashboard .vehicle-details-header {
-  display: flex;
-
-  align-items: flex-start;
-
-  justify-content: space-between;
-
-  gap: 16px;
-
-  padding-bottom: 18px;
-
-  border-bottom: 1px solid var(--fm-border);
-}
-
-.fleet-manager-dashboard .vehicle-details-header h2 {
-  margin-bottom: 5px;
-}
-
-.fleet-manager-dashboard .vehicle-details-header p {
-  margin: 0;
-
-  color: var(--fm-muted);
-
-  font-size: 0.875rem;
-}
-
-.fleet-manager-dashboard .vehicle-details-close {
-  flex: 0 0 auto;
-
-  min-height: 38px;
-
-  padding: 7px 12px;
-
-  border: 1px solid var(--fm-border);
-
-  background: #fff;
-
-  color: var(--fm-text);
-}
-
-.fleet-manager-dashboard .vehicle-details-close:hover:not(:disabled) {
-  background: var(--fm-surface-soft);
-}
-
-.fleet-manager-dashboard .vehicle-details-grid {
-  display: grid;
-
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-
-  gap: 12px;
-
-  padding: 20px 0;
-}
-
-.fleet-manager-dashboard .vehicle-details-item {
-  display: grid;
-
-  gap: 5px;
-
-  min-width: 0;
-
-  padding: 13px;
-
-  border: 1px solid var(--fm-border);
-
-  border-radius: var(--fm-radius-sm);
-
-  background: var(--fm-surface-soft);
-}
-
-.fleet-manager-dashboard .vehicle-details-item span {
-  color: var(--fm-muted);
-
-  font-size: 0.78rem;
-
-  font-weight: 650;
-}
-
-.fleet-manager-dashboard .vehicle-details-item strong {
-  color: var(--fm-heading);
-
-  font-size: 0.9rem;
-
-  overflow-wrap: anywhere;
-}
-
-.fleet-manager-dashboard .vehicle-details-actions {
-  display: flex;
-
-  flex-wrap: wrap;
-
-  justify-content: flex-end;
-
-  gap: 10px;
-
-  padding-top: 16px;
-
-  border-top: 1px solid var(--fm-border);
-}
-
-.fleet-manager-dashboard .vehicle-details-actions button {
-  width: auto;
-
-  min-width: 110px;
-}
-
-/* Details dialog on narrow phones */
-
-@media (max-width: 480px) {
-  .fleet-manager-page-heading {
-    align-items: center;
-
-    gap: 10px;
-  }
-
-  .fleet-manager-dashboard .fleet-manager-brand {
-    font-size: 1.75rem;
-  }
-
-  .fleet-manager-dashboard .fleet-manager-page-title {
-    font-size: 0.82rem;
-  }
-
-  .fleet-manager-dashboard .vehicle-details-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .fleet-manager-dashboard .vehicle-details-actions {
-    flex-direction: column;
-  }
-
-  .fleet-manager-dashboard .vehicle-details-actions button {
-    width: 100%;
-  }
-}
-
-/* Initial fleet data loading feedback. */
 .fleet-manager-dashboard .fmr-fleet-load-error {
   display: grid;
   gap: var(--fmr-space-4);
   justify-items: start;
 }
 
-/* Fleet reconciliation controls. */
-.fleet-manager-dashboard .fmr-fleet-refresh { display:flex; justify-content:flex-end; margin-bottom:var(--fmr-space-4); }
-.fleet-manager-dashboard :is(.fmr-fleet-refresh,.fmr-fleet-load-error) .fmr-button { background:var(--button-bg); color:var(--button-fg); border-color:var(--button-border); }
-.fleet-manager-dashboard :is(.fmr-fleet-refresh,.fmr-fleet-load-error) .fmr-button:not(:disabled):hover { background:var(--button-hover-bg); color:var(--button-hover-fg); }
-.fleet-manager-dashboard :is(.fmr-fleet-refresh,.fmr-fleet-load-error) .fmr-button:disabled { background:var(--fmr-color-background); color:var(--fmr-color-text-muted); }
+.fleet-manager-dashboard .fmr-fleet-refresh {
+  display:flex; justify-content:flex-end; margin-bottom:var(--fmr-space-4);
+}
+
+.fleet-manager-dashboard :is(.fmr-fleet-refresh,.fmr-fleet-load-error) .fmr-button {
+  background:var(--button-bg); color:var(--button-fg); border-color:var(--button-border);
+}
+
+.fleet-manager-dashboard :is(.fmr-fleet-refresh,.fmr-fleet-load-error) .fmr-button:not(:disabled):hover {
+  background:var(--button-hover-bg); color:var(--button-hover-fg);
+}
+
+.fleet-manager-dashboard :is(.fmr-fleet-refresh,.fmr-fleet-load-error) .fmr-button:disabled {
+  background:var(--fmr-color-background); color:var(--fmr-color-text-muted);
+}

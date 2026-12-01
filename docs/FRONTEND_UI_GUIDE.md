@@ -91,3 +91,7 @@ Before release, verify the exact final commit in independent CI and protected st
 ## Shared authenticated workspace shell (2026-12-01)
 
 Use DashboardLayout under frontend/src/shared/layouts for authenticated workspaces. Pass title, role-specific navigation, busy (active write operation), and children. DashboardNavigation accepts items (id and label), active, onChange, disabled and an accessible label. It exposes the selected view using aria-current and disables navigation during a pending write. FleetNavigation adapts the existing fleet view names; administrator navigation uses the same shared primitive. The root App owns the copyright footer. LogoutButton uses the authenticated logout API and clears local session keys; do not add feature-specific token removal. Keep authorization in ProtectedRoute and backend middleware. Verify responsive widths, real keyboard focus and logout behavior in protected staging; markup tests alone do not establish accessibility or production readiness.
+
+## Legacy fleet CSS cleanup (2026-12-01)
+
+Removed rules targeting obsolete fleet navigation, status cards, assignment overlays, maintenance forms and fuel planning components after checking current JSX references. Kept generic compatibility rules, active vehicle-list selectors and responsive rules, and mixed selector lists when any selector may remain active. Preserve selector ordering during subsequent cleanup. Browser visual acceptance at narrow, tablet and desktop widths remains required; passing compilation does not prove equivalent computed styling.
