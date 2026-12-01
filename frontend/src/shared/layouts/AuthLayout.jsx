@@ -1,32 +1,26 @@
 import { useId } from "react";
-import FleetPhoto from "./FleetPhoto.jsx";
+import Icon from "../components/Icon.jsx";
 import AuthFeaturePreview from "./AuthFeaturePreview.jsx";
 import "./AuthLayout.css";
 
-/** Shared presentation for public authentication pages. No API or session logic. */
-export default function AuthLayout({ title, description, children, footer }) {
+/** Shared public authentication shell. All forms and account logic remain in their features. */
+export default function AuthLayout({ title, description, children, footer, mode = "login" }) {
   const titleId = useId();
-
   return (
     <main className="fmr-auth-layout" aria-labelledby={titleId}>
-      <aside className="fmr-auth-brand" aria-label="About Fleet Master Rwanda">
-        <FleetPhoto />
-        <div className="fmr-auth-hero__overlay" aria-hidden="true" />
+      <header className="fmr-auth-brand">
         <div className="fmr-auth-brand__identity">
-          <span className="fmr-auth-brand__mark" aria-hidden="true">FMR</span>
-          <span>Fleet Master Rwanda</span>
+          <span className="fmr-auth-brand__mark"><Icon name="route" /></span>
+          <div><strong>Fleet Master Rwanda</strong><span>Fleet operations platform</span></div>
         </div>
         <div className="fmr-auth-brand__content">
-          <p className="fmr-auth-brand__headline">Fleet operations,<br />in one place.</p>
-          <p className="fmr-auth-brand__description">
-            Manage your vehicles, driver assignments, maintenance records and fuel budgets.
-          </p>
-          <AuthFeaturePreview />
-          <p className="fmr-auth-hero__credit"><a href="https://www.pexels.com/photo/time-lapse-photo-of-cars-in-asphalt-road-3717291/" target="_blank" rel="noopener noreferrer">Photography: Ruiyang Zhang / Pexels</a></p>
+          <p className="fmr-auth-brand__headline">Every vehicle.<br />Every operation.</p>
+          <p className="fmr-auth-brand__description">Manage vehicle records, driver assignments, maintenance and fuel budgets from your fleet workspace.</p>
         </div>
-      </aside>
+      </header>
       <div className="fmr-auth-main">
-        <section className="fmr-auth-panel">
+        <section className="fmr-auth-panel" aria-labelledby={titleId}>
+          <div className="fmr-auth-panel__context"><span className="fmr-auth-panel__symbol"><Icon name={mode === "register" ? "user" : "shield"} /></span><span>{mode === "register" ? "Employee registration" : "Employee access"}</span></div>
           <header className="fmr-auth-panel__header">
             <h1 id={titleId}>{title}</h1>
             {description && <p>{description}</p>}
@@ -35,6 +29,10 @@ export default function AuthLayout({ title, description, children, footer }) {
           {footer && <div className="fmr-auth-panel__footer">{footer}</div>}
         </section>
       </div>
+      <aside className="fmr-auth-explore" aria-label="About Fleet Master Rwanda">
+        <AuthFeaturePreview />
+        <div className="fmr-auth-access-note"><Icon name="shield" /><p>Employee accounts require administrator approval. Workspace access depends on your assigned role.</p></div>
+      </aside>
     </main>
   );
 }

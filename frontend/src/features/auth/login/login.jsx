@@ -85,7 +85,7 @@ export default function Login() {
         <Alert variant="warning" title="Signed out of this browser">Server session revocation could not be confirmed. If you suspect another person has your session token, contact your administrator.</Alert>
       )}
       <form className="fmr-login-form" onSubmit={handleLogin}>
-        <Input label="Email address" name="email" type="email" autoComplete="username"
+        <Input label="Employee email" name="email" type="email" autoComplete="username" placeholder="name@company.com"
           required value={email} disabled={pending} onChange={(event) => setEmail(event.target.value)} />
         <Input label="Password" name="password" type={visible ? "text" : "password"}
           autoComplete="current-password" required value={password} disabled={pending}
@@ -96,7 +96,7 @@ export default function Login() {
           <a href="#password-recovery">Forgot password?</a>
         </div>
         <Alert variant="error">{message}</Alert>
-        <Button type="submit" size="lg" loading={pending} loadingLabel="Signing in…">Sign in</Button>
+        <Button icon="shield" type="submit" size="lg" loading={pending} loadingLabel="Signing in…">Sign in</Button>
       </form>
       <section id="password-recovery" className="fmr-login-recovery" tabIndex={-1}>
         <h2>Password recovery</h2>

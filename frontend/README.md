@@ -19,7 +19,6 @@ Start the backend separately using an authorized local database. Do not use stag
 
 ```text
 src/
-  assets/
   features/
     administration/
     auth/
@@ -68,6 +67,6 @@ The December 1, 2026 candidate and browser acceptance checklist are recorded in 
 
 Do not deploy an unverified commit. Follow the root README release procedure, confirm the exact deployed SHA and readiness endpoint, and preserve a known-good rollback commit. Do not expose customer data, staging access credentials or session tokens in screenshots, console logs or test fixtures.
 
-## Local visual assets
+## Image-free authentication and local assets
 
-Keep product images under `src/assets/images/` and import them from their owning component so Vite fingerprints and bundles them. The login hero is a local JPEG with a 250 KB size budget and a checksum regression test. Do not hotlink images, fonts or other runtime assets from third-party CDNs. See [image attribution](src/assets/images/ATTRIBUTION.md) for source and license. Keep original third-party rights distinct from FMR copyright.
+Sign-in and registration share AuthLayout and a user-controlled product workflow preview. Their visuals are CSS and local inline icons, not photographs, videos or remote fonts. The retired image provenance is recorded in [historical asset attribution](../docs/HISTORICAL_ASSET_ATTRIBUTION.md). Add an asset directory only when needed; bundle required assets locally, document licenses, and remove superseded files and references. Do not hotlink third-party runtime assets.

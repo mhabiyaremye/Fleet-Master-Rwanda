@@ -39,3 +39,7 @@ These files remain accessible in the parent commit and Git history. No history r
 ## Acceptance
 
 The cleanup commit requires fresh frontend and backend CI before deployment. Confirm the rendered login photo loads from the application's origin, no image CDN is contacted, and the authentication/administrator/fleet screens remain usable on mobile and desktop. Do not treat historical artifact removal as a production-readiness certification.
+
+## Subsequent image-free authentication revision
+
+The photographic candidate described above was superseded by an image-free shared authentication layout. The JPEG, photo component and asset directory were removed from the active tree; the license and checksum record moved to [historical asset attribution](HISTORICAL_ASSET_ATTRIBUTION.md). Prior cleanup evidence is retained as a historical checkpoint, not the current UI description.

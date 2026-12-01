@@ -91,7 +91,19 @@ for (const [path, role, heading] of [
         assert.equal((html.match(/<main\b/g) || []).length, 1);
         assert.equal((html.match(/aria-current="page"/g) || []).length, 1);
       }
-      else assert.doesNotMatch(html, />Log out<\/span>/);
+      else {
+        assert.doesNotMatch(html, />Log out<\/span>|<img\b|fleet-login|fmr-auth-hero/);
+        assert.ok(html.includes("fmr-auth-features__scene"));
+        assert.ok(html.includes(path === "/create-account" ? "Employee registration" : "Employee access"));
+        if (path === "/create-account") {
+          assert.ok(html.includes("Employee information"));
+          assert.ok(html.includes("Sign-in details"));
+          assert.ok(html.includes("Request account"));
+        } else {
+          assert.ok(html.includes("Forgot password?"));
+          assert.ok(html.includes("Self-service password reset is not available yet"));
+        }
+      }
       assert.equal((html.match(/class="fmr-copyright-footer"/g) || []).length, 1);
       assert.ok(html.includes(expected));
       assert.ok(html.indexOf(expected) > html.indexOf(heading));

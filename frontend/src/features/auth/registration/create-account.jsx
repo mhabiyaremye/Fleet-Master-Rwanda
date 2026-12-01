@@ -56,11 +56,12 @@ export default function CreateAccount() {
   }
   const fieldProps = (name) => ({ name, value: fields[name], onChange: change, required: true, disabled: pending });
   return (
-    <AuthLayout title="Create your account" description="Enter your employee details. An administrator must approve your account before you can sign in."
+    <AuthLayout mode="register" title="Create your account" description="Enter your employee details. An administrator must approve your account before you can sign in."
       footer={<>Already have an account? <Link to="/login">Sign in</Link></>}>
       <Alert variant="success">{success ? "Your registration has been submitted. An administrator must approve your account before you can sign in." : ""}</Alert>
       {!success && (
         <form className="fmr-registration-form" onSubmit={handleRegister}>
+          <h2 className="fmr-registration-section-title">Employee information</h2>
           <div className="fmr-registration-names">
             <Input {...fieldProps("firstname")} label="First name" autoComplete="given-name" />
             <Input {...fieldProps("lastname")} label="Last name" autoComplete="family-name" />
@@ -72,11 +73,12 @@ export default function CreateAccount() {
               <label key={gender}><input type="radio" name="gender" value={gender} checked={fields.gender === gender} onChange={change} required /> {gender}</label>
             ))}
           </fieldset>
-          <Input {...fieldProps("email")} label="Email address" type="email" autoComplete="email" />
+          <h2 className="fmr-registration-section-title fmr-registration-section-title--credentials">Sign-in details</h2>
+          <Input {...fieldProps("email")} label="Employee email" type="email" autoComplete="email" />
           <Input {...fieldProps("password")} label="Password" type="password" autoComplete="new-password" minLength={12} hint="Use at least 12 characters and no more than 72 UTF-8 bytes." />
           <Input {...fieldProps("confirmation")} label="Confirm password" type="password" autoComplete="new-password" minLength={12} />
           <Alert variant="error">{error}</Alert>
-          <Button type="submit" loading={pending} loadingLabel="Submitting…">Request account</Button>
+          <Button icon="user" size="lg" type="submit" loading={pending} loadingLabel="Submitting…">Request account</Button>
         </form>
       )}
     </AuthLayout>

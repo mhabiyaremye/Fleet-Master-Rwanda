@@ -26,4 +26,4 @@ Tests detect unintended changes; they cannot prevent a person with unrestricted 
 
 ## Third-party photography
 
-The login photograph by Ruiyang Zhang remains subject to the Pexels License. See [image attribution](frontend/src/assets/images/ATTRIBUTION.md). FMR's proprietary notice does not claim ownership of that photograph.
+The retired login photograph by Ruiyang Zhang remains subject to the Pexels License. See [historical asset attribution](docs/HISTORICAL_ASSET_ATTRIBUTION.md). It is no longer shipped with the application; FMR's proprietary notice does not claim ownership of that photograph.
