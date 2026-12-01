@@ -5,3 +5,5 @@
 .fmr-login-recovery { margin-top: var(--fmr-space-5); padding: var(--fmr-space-3); border: 1px solid var(--fmr-color-border); border-radius: var(--fmr-radius-sm); }
 .fmr-login-recovery h2 { margin: 0; color: var(--fmr-color-heading); font-size: 1rem; }
 .fmr-login-recovery p { margin: var(--fmr-space-2) 0 0; color: var(--fmr-color-text-muted); font-size: 0.875rem; }
+
+.fmr-login-form > .fmr-button[type="submit"] { border-radius:10px; min-height:48px; }

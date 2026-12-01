@@ -8,6 +8,8 @@ const glyphs = {
   add: <><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></>,
   maintenance: <><path d="M15 3a6 6 0 0 0-6 8l-6 6a2.8 2.8 0 0 0 4 4l6-6a6 6 0 0 0 8-6l-4 4-4-4 4-4Z"/></>,
   fuel: <><rect x="3" y="3" width="11" height="18" rx="1.5"/><path d="M5 21h11M6 6h5v5H6zM14 13h2a2 2 0 0 1 2 2v3a2 2 0 0 0 4 0v-7l-4-4"/></>,
+  eye: <><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></>,
+  "eye-off": <><path d="m3 3 18 18M10 5a11 11 0 0 1 2 0c6 0 10 7 10 7a16 16 0 0 1-3 3M6 6c-3 2-4 6-4 6s4 7 10 7a12 12 0 0 0 5-1"/></>,
   user: <><circle cx="12" cy="7.5" r="3.5"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></>,
   users: <><circle cx="9" cy="7" r="3"/><path d="M2 20v-2a7 7 0 0 1 14 0v2M16 4a3 3 0 0 1 0 6m2 3a6 6 0 0 1 4 6v1"/></>,
   approved: <><circle cx="9" cy="7" r="3"/><path d="M2 20v-2a7 7 0 0 1 12-5m2 4 2 2 4-5"/></>,

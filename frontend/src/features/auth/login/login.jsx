@@ -91,12 +91,12 @@ export default function Login() {
           autoComplete="current-password" required value={password} disabled={pending}
           onChange={(event) => setPassword(event.target.value)} />
         <div className="fmr-login-options">
-          <Button variant="ghost" size="sm" onClick={() => setVisible((value) => !value)}
+          <Button variant="ghost" size="sm" icon={visible ? "eye-off" : "eye"} aria-pressed={visible} onClick={() => setVisible((value) => !value)}
             disabled={pending}>{visible ? "Hide password" : "Show password"}</Button>
           <a href="#password-recovery">Forgot password?</a>
         </div>
         <Alert variant="error">{message}</Alert>
-        <Button type="submit" loading={pending} loadingLabel="Signing in…">Sign in</Button>
+        <Button type="submit" size="lg" loading={pending} loadingLabel="Signing in…">Sign in</Button>
       </form>
       <section id="password-recovery" className="fmr-login-recovery" tabIndex={-1}>
         <h2>Password recovery</h2>

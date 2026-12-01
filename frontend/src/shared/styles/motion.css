@@ -1,0 +1,29 @@
+/* Motion is short and optional; it never conveys required information. */
+@media (prefers-reduced-motion: no-preference) {
+  .fmr-auth-panel { animation:fmr-enter 280ms cubic-bezier(.2,.7,.3,1) both; }
+  .fmr-auth-hero__photo { animation:fmr-photo-enter 950ms cubic-bezier(.2,.7,.3,1) both; }
+  .fmr-auth-features__detail p,.fmr-dialog[open] { animation:fmr-enter 180ms ease-out both; }
+  .fmr-dashboard .fmr-stat-card,.fmr-dashboard .fmr-admin__account,.fmr-dashboard .fmr-vehicle-card {
+    transition:transform 180ms ease,box-shadow 180ms ease,border-color 180ms ease;
+  }
+  .fmr-auth-brand__identity,.fmr-auth-brand__content { animation:fmr-enter 300ms ease-out both; }
+  .fmr-button:not(:disabled):active,.fmr-auth-features__controls button:active,
+  .fmr-dashboard .fmr-dashboard__navigation button:not(:disabled):active { transform:translateY(1px); }
+  .fmr-auth-features__controls button,.fmr-dashboard .fmr-dashboard__navigation button {
+    transition:background-color 150ms ease,color 150ms ease,border-color 150ms ease,transform 150ms ease;
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (hover:hover) and (pointer:fine) {
+  .fmr-dashboard .fmr-stat-card:hover,.fmr-dashboard .fmr-admin__account:hover,.fmr-dashboard .fmr-vehicle-card:hover {
+    transform:translateY(-2px); box-shadow:var(--fmr-shadow-md); border-color:var(--fmr-color-border-strong);
+  }
+}
+@keyframes fmr-enter { from { transform:translateY(6px); } to { transform:translateY(0); } }
+@keyframes fmr-photo-enter { from { transform:scale(1.045); } to { transform:scale(1); } }
+@media (prefers-reduced-motion:reduce) {
+  .fmr-auth-panel,.fmr-auth-hero__photo,.fmr-auth-brand__identity,.fmr-auth-brand__content,
+  .fmr-auth-features__detail p,.fmr-dialog[open],.fmr-auth-features__controls button,
+  .fmr-dashboard .fmr-stat-card,.fmr-dashboard .fmr-admin__account,.fmr-dashboard .fmr-vehicle-card {
+    animation:none; transition:none; transform:none;
+  }
+}

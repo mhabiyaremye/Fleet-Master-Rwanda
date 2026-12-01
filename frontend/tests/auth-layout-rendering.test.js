@@ -45,10 +45,19 @@ test("authentication layout omits optional footer and description", () => {
   assert.match(html, /<header class="fmr-auth-panel__header"><h1[^>]*>Sign in<\/h1><\/header>/);
 });
 
-test("authentication brand explains current fleet operations and includes decorative original artwork", () => {
+test("authentication brand explains real fleet operations and includes a responsive photograph", () => {
   const html = render({ title: "Sign in to FMR" });
-  assert.ok(html.includes("Fleet management for businesses and organizations."));
-  for (const label of ["Vehicle records", "Driver assignments", "Maintenance", "Fuel budgets"]) assert.ok(html.includes(label));
-  assert.match(html, /<svg class="fmr-auth-illustration"[^>]*aria-hidden="true"[^>]*focusable="false"/);
-  assert.doesNotMatch(html, /Manage your fleet with confidence|Operational visibility/);
+  assert.ok(html.includes("Manage your vehicles, driver assignments, maintenance records and fuel budgets."));
+  for (const label of ["Vehicles", "Drivers", "Maintenance", "Fuel budgets"]) assert.ok(html.includes(label));
+  assert.match(html, /<img class="fmr-auth-hero__photo"[^>]*aria-hidden="true"[^>]*referrerPolicy="no-referrer"/i);
+  assert.ok(html.includes("3717291"));
+  assert.match(html, /srcSet="[^"]*480w[^"]*960w[^"]*1440w"/i);
+  assert.doesNotMatch(html, /fmr-auth-illustration|Manage your fleet with confidence/);
+});
+test("feature explorer preserves accessible button selection and live description", () => {
+  const html = render({ title:"Sign in" });
+  assert.equal((html.match(/aria-pressed="true"/g)||[]).length,1);
+  assert.equal((html.match(/aria-pressed="false"/g)||[]).length,3);
+  assert.ok(html.includes('aria-live="polite"'));
+  assert.ok(html.includes("Register vehicles and monitor availability"));
 });

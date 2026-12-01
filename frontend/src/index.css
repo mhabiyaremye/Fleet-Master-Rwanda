@@ -1,3 +1,5 @@
 /* Application-wide styles are loaded once from main.jsx. */
 @import "./shared/styles/tokens.css";
 @import "./shared/styles/base.css";
+
+@import "./shared/styles/motion.css";
