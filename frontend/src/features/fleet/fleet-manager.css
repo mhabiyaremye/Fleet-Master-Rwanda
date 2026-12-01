@@ -1,69 +1,70 @@
 /* 1. DESIGN TOKENS AND BASE LAYOUT */
 
 .fleet-manager-dashboard {
-  --fm-font: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  /* Compatibility aliases: shared tokens own the values; existing fleet rules stay unchanged. */
+  --fm-font: var(--fmr-font-family);
 
-  --fm-navy-950: #101a2c;
+  --fm-navy-950: var(--fmr-color-brand);
 
-  --fm-navy-900: #17243a;
+  --fm-navy-900: var(--fmr-color-navigation);
 
-  --fm-navy-800: #213653;
+  --fm-navy-800: var(--fmr-color-navigation-hover);
 
-  --fm-blue-700: #1d4ed8;
+  --fm-blue-700: var(--fmr-color-primary-hover);
 
-  --fm-blue-600: #2563eb;
+  --fm-blue-600: var(--fmr-color-primary);
 
-  --fm-blue-100: #dbeafe;
+  --fm-blue-100: var(--fmr-color-primary-soft);
 
-  --fm-blue-50: #eff6ff;
+  --fm-blue-50: var(--fmr-color-primary-subtle);
 
-  --fm-text: #243247;
+  --fm-text: var(--fmr-color-text);
 
-  --fm-heading: #142238;
+  --fm-heading: var(--fmr-color-heading);
 
-  --fm-muted: #617087;
+  --fm-muted: var(--fmr-color-text-muted);
 
-  --fm-label: #394b63;
+  --fm-label: var(--fmr-color-label);
 
-  --fm-page: #f3f6fb;
+  --fm-page: var(--fmr-color-background);
 
-  --fm-surface: #ffffff;
+  --fm-surface: var(--fmr-color-surface);
 
-  --fm-surface-soft: #f8faff;
+  --fm-surface-soft: var(--fmr-color-surface-soft);
 
-  --fm-border: #dce4ef;
+  --fm-border: var(--fmr-color-border);
 
-  --fm-border-strong: #c6d2e1;
+  --fm-border-strong: var(--fmr-color-border-strong);
 
-  --fm-success: #15803d;
+  --fm-success: var(--fmr-color-success);
 
-  --fm-success-bg: #ecfdf3;
+  --fm-success-bg: var(--fmr-color-success-bg);
 
-  --fm-warning: #a16207;
+  --fm-warning: var(--fmr-color-warning);
 
-  --fm-warning-bg: #fffbeb;
+  --fm-warning-bg: var(--fmr-color-warning-bg);
 
-  --fm-danger: #b42318;
+  --fm-danger: var(--fmr-color-danger);
 
-  --fm-danger-bg: #fef3f2;
+  --fm-danger-bg: var(--fmr-color-danger-bg);
 
-  --fm-radius-sm: 8px;
+  --fm-radius-sm: var(--fmr-radius-sm);
 
-  --fm-radius-md: 12px;
+  --fm-radius-md: var(--fmr-radius-md);
 
-  --fm-radius-lg: 18px;
+  --fm-radius-lg: var(--fmr-radius-lg);
 
-  --fm-shadow-sm: 0 2px 8px rgb(20 34 56 / 5%);
+  --fm-shadow-sm: var(--fmr-shadow-sm);
 
-  --fm-shadow-md: 0 8px 24px rgb(20 34 56 / 8%);
+  --fm-shadow-md: var(--fmr-shadow-md);
 
-  --fm-shadow-lg: 0 18px 48px rgb(16 26 44 / 18%);
+  --fm-shadow-lg: var(--fmr-shadow-lg);
 
-  --fm-page-gutter: clamp(12px, 2.5vw, 32px);
+  --fm-page-gutter: var(--fmr-page-gutter);
 
-  --fm-content-max: 1440px;
+  --fm-content-max: var(--fmr-content-max);
 
-  --fm-control-height: 44px;
+  --fm-control-height: var(--fmr-control-height);
 
   box-sizing: border-box;
 
