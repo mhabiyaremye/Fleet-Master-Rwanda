@@ -2,6 +2,8 @@
   "name": "frontend",
   "private": true,
   "version": "0.0.0",
+  "author": "Habiyaremye Mustakim",
+  "license": "UNLICENSED",
   "type": "module",
   "scripts": {
     "dev": "vite",

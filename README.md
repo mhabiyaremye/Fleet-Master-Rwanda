@@ -6,6 +6,10 @@ The intended customers include hotels, NGOs, logistics companies and other organ
 
 > **Project status:** Development and protected staging. The application is not yet approved for production customer data. The initial customer pilot is targeted for January 2027, subject to security, tenant isolation, reliability and privacy release gates.
 
+## Ownership
+
+© 2026 Habiyaremye Mustakim. All rights reserved. Fleet Master Rwanda is intended as proprietary software. See [COPYRIGHT.md](COPYRIGHT.md) and [LICENSE](LICENSE) for the declared ownership, rights reservation, third-party license exceptions and developer review policy.
+
 ## Contents
 
 - [Current capabilities](#current-capabilities)
@@ -329,4 +333,4 @@ Current priorities are repository and UI standardization, deployment reliability
 - [Frontend documentation](frontend/README.md)
 - [Shared UI guide](docs/FRONTEND_UI_GUIDE.md)
 
-These supporting documents are being updated alongside the implementation. Where older instructions conflict with current source code and CI, inspect and reconcile them before executing commands. Formal contribution and security policies are planned; repository-wide licensing and external contribution permissions should be confirmed by the maintainer before public distribution.
+These supporting documents are being updated alongside the implementation. Where older instructions conflict with current source code and CI, inspect and reconcile them before executing commands. Formal contribution and security policies are planned. Review historical licensing, third-party notices and external contribution permissions with the owner before distribution.

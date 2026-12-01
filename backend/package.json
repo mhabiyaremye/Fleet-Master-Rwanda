@@ -1,5 +1,6 @@
 {
   "name": "backend",
+  "private": true,
   "version": "1.0.0",
   "description": "",
   "main": "src/server.js",
@@ -19,8 +20,8 @@
     "test:api:authentication": "node scripts/run-integration-tests.cjs authentication-api"
   },
   "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "author": "Habiyaremye Mustakim",
+  "license": "UNLICENSED",
   "type": "commonjs",
   "dependencies": {
     "bcryptjs": "^3.0.3",
