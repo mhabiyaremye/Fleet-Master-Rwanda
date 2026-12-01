@@ -69,7 +69,7 @@ export default function CreateAccount() {
           </div>
           <Input {...fieldProps("employeeId")} labelIcon="identity" label="Employee ID" />
           <fieldset className="fmr-registration-gender" disabled={pending}>
-            <legend><Icon name="user" /> Gender (required)</legend>
+            <legend><span className="fmr-registration-gender__legend"><Icon name="user" /><span>Gender (required)</span></span></legend>
             {["Male", "Female"].map((gender) => (
               <label key={gender}><input type="radio" name="gender" value={gender} checked={fields.gender === gender} onChange={change} required /> {gender}</label>
             ))}

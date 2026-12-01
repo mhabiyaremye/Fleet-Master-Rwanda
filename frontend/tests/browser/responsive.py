@@ -142,11 +142,15 @@ def run():
                   formTop:form.getBoundingClientRect().top,
                   submitBottom:form.querySelector('button[type=submit]').getBoundingClientRect().bottom,
                   explorerClosed:getComputedStyle(document.querySelector('.fmr-auth-explore__content')).display==='none',
+                  explorerGap:document.querySelector(".fmr-auth-explore__toggle").getBoundingClientRect().top-panel.getBoundingClientRect().bottom,
+                  legendAligned:(()=>{const icon=document.querySelector(".fmr-registration-gender__legend svg"), label=document.querySelector(".fmr-registration-gender__legend > span"); if(!icon||!label)return true;const a=icon.getBoundingClientRect(), b=label.getBoundingClientRect();return Math.abs((a.top+a.bottom-b.top-b.bottom)/2)<=2;})(),
                   names:document.querySelector('.fmr-registration-names')?getComputedStyle(document.querySelector('.fmr-registration-names')).gridTemplateColumns:null};
                 """)
                 assert checks["minHeight"]>=44 and checks["minFont"]>=16 and checks["motion"]=="none",(path,w,checks)
                 assert checks["icons"] >= (6 if path=="/create-account" else 2),(path,w,checks)
+                assert checks["legendAligned"],(path,w,"gender legend icon alignment",checks)
                 if w<=880:
+                    assert 0<=checks["explorerGap"]<=40,(path,w,"explorer spacing",checks)
                     assert checks["order"],(path,w,"form not before explorer")
                     assert checks["brandHeight"]<=85 and checks["formTop"]<=240 and checks["explorerClosed"],(path,w,"mobile composition",checks)
                     if path=="/login" and h>=568:

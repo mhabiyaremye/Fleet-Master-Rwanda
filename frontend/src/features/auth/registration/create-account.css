@@ -17,3 +17,5 @@
   .fmr-registration-form { gap:12px; }
   .fmr-registration-gender { padding:8px 12px; }
 }
+
+.fmr-registration-gender__legend { display:inline-flex; align-items:center; gap:7px; }
