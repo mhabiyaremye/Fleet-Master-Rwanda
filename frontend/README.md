@@ -63,4 +63,7 @@ At the 2026-12-01 foundation checkpoint dfbbc8b, the frontend workflow passed wi
 
 ## Deployment
 
+The December 1, 2026 candidate and browser acceptance checklist are recorded in [the staging release record](../docs/STAGING_RELEASE_2026-12-01.md). The candidate passed 108 frontend and 178 backend regression tests; live acceptance remains outstanding.
+
+
 Do not deploy an unverified commit. Follow the root README release procedure, confirm the exact deployed SHA and readiness endpoint, and preserve a known-good rollback commit. Do not expose customer data, staging access credentials or session tokens in screenshots, console logs or test fixtures.

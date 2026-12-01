@@ -322,6 +322,10 @@ Before processing real customer personal data, assess applicable Rwandan data pr
 - Use descriptive commits, verify CI, and deploy deliberately.
 - Update architecture decisions and documentation when behaviour or procedures change.
 
+## December 1 frontend staging candidate
+
+See [the 2026-12-01 staging release record](docs/STAGING_RELEASE_2026-12-01.md) for the independently CI-verified candidate, database compatibility evidence, controlled deployment, acceptance checklist and rollback procedure. This record does not confirm a new deployment.
+
 ## Roadmap and documentation
 
 Current priorities are repository and UI standardization, deployment reliability and preservation of local data, while critical account security and tenant isolation remain production release gates. The next major business modules and GPS/IoT work follow the secure core platform. Customer rollout is conditional on validated operational workflows, security, privacy, recovery and reliability.
