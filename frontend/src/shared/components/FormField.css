@@ -1,0 +1,90 @@
+/* Opt-in shared form styles; native controls retain their semantics. */
+.fmr-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--fmr-space-2);
+  min-width: 0;
+  font-family: var(--fmr-font-family);
+}
+
+.fmr-field__label {
+  display: block;
+  color: var(--fmr-color-label);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.fmr-field__required {
+  color: var(--fmr-color-danger);
+}
+
+.fmr-field__control {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--fmr-control-height);
+  height: auto;
+  margin: 0;
+  padding: var(--fmr-space-2) var(--fmr-space-3);
+  border: 1px solid var(--fmr-color-control-border);
+  border-radius: var(--fmr-radius-sm);
+  background-color: var(--fmr-color-surface);
+  color: var(--fmr-color-text);
+  font: 400 1rem / 1.5 var(--fmr-font-family);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.fmr-field__control::placeholder {
+  color: var(--fmr-color-text-muted);
+  opacity: 1;
+}
+
+textarea.fmr-field__control {
+  min-height: 7rem;
+  resize: vertical;
+}
+
+.fmr-field__control:focus-visible {
+  border-color: var(--fmr-color-focus);
+  outline: 2px solid var(--fmr-color-focus);
+  outline-offset: 2px;
+}
+
+.fmr-field__control[aria-invalid="true"] {
+  border-color: var(--fmr-color-danger);
+}
+
+.fmr-field__control:disabled {
+  background-color: var(--fmr-color-background);
+  color: var(--fmr-color-text-muted);
+  cursor: not-allowed;
+}
+
+.fmr-field__hint,
+.fmr-field__error {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.fmr-field__hint {
+  color: var(--fmr-color-text-muted);
+}
+
+.fmr-field__error {
+  color: var(--fmr-color-danger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fmr-field__control { transition: none; }
+}
+
+@media (forced-colors: active) {
+  .fmr-field__control { border-color: ButtonText; }
+  .fmr-field__control:focus-visible { outline-color: Highlight; }
+  .fmr-field__control:disabled { color: GrayText; border-color: GrayText; }
+}
