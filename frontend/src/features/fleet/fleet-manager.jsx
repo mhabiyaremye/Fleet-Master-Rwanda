@@ -6,6 +6,7 @@ import FleetOverview from "./components/FleetOverview.jsx";
 import VehicleRegistration from "./vehicles/VehicleRegistration.jsx";
 import { validateVehicleRegistration, readVehicleCreationResponse } from "./vehicles/vehicle-registration.js";
 import MaintenancePanel from "./maintenance/MaintenancePanel.jsx";
+import { validateMaintenanceStart, readMaintenanceHistory, readMaintenanceMutation, maintenanceActions } from "./maintenance/maintenance-workflow.js";
 import FuelPlanningPanel from "./fuel-planning/FuelPlanningPanel.jsx";
 import VehicleManagementPanel from "./vehicles/VehicleManagementPanel.jsx";
 import { readAssignmentResponse, readApprovedDrivers } from "./vehicles/assignment-response.js";
@@ -63,6 +64,12 @@ function FleetManager() {
   const [maintenanceRecords, setMaintenanceRecords] = useState([]);
   const [maintenanceMessage, setMaintenanceMessage] = useState("");
   const [maintenanceLoading, setMaintenanceLoading] = useState(false);
+  const [maintenanceHistoryReady, setMaintenanceHistoryReady] = useState(false);
+  const [maintenanceHistoryError, setMaintenanceHistoryError] = useState("");
+  const [maintenanceSuccess, setMaintenanceSuccess] = useState("");
+  const [maintenanceSaving, setMaintenanceSaving] = useState("");
+  const maintenanceInFlight = useRef(false);
+  const maintenanceHistoryVersion = useRef(0);
 
   const [maintenanceType, setMaintenanceType] = useState("");
   const [maintenanceDescription, setMaintenanceDescription] = useState("");
@@ -656,212 +663,126 @@ function FleetManager() {
   // MAINTENANCE FUNCTIONS
   // =========================================================
 
-  function handleLoadMaintenanceHistory(vehicleId) {
-    setMaintenanceVehicleId(vehicleId);
+  function clearMaintenanceForm() {
+    setMaintenanceType("");
+    setMaintenanceDescription("");
+    setMaintenanceDate("");
+    setMaintenanceOdometer("");
+    setMaintenanceCost("");
+  }
+
+  async function handleLoadMaintenanceHistory(vehicleId, preserveFeedback = false) {
+    if (maintenanceInFlight.current && !preserveFeedback) return;
+    const version = ++maintenanceHistoryVersion.current;
+    const id = String(vehicleId || "");
+    setMaintenanceVehicleId(id);
     setMaintenanceRecords([]);
-    setMaintenanceMessage("");
-    setMaintenanceLoading(true);
-
-    const token = sessionStorage.getItem("token");
-
-    apiFetch(`/vehicles/${vehicleId}/maintenance`, {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    })
-      .then(function (response) {
-        return response.json();
-      })
-      .then(function (data) {
-        if (!data.success) {
-          setMaintenanceMessage(
-            data.message || "Unable to load maintenance history",
-          );
-
-          return;
-        }
-
-        setMaintenanceRecords(data.maintenance_records);
-      })
-      .catch(function (error) {
-        console.error("Failed to load maintenance history:", error);
-        setMaintenanceMessage("Unable to connect to the server");
-      })
-      .finally(function () {
-        setMaintenanceLoading(false);
+    setMaintenanceHistoryReady(false);
+    setMaintenanceHistoryError("");
+    if (!preserveFeedback) {
+      setMaintenanceMessage("");
+      setMaintenanceSuccess("");
+      clearMaintenanceForm();
+    }
+    setMaintenanceLoading(Boolean(id));
+    if (!id) return;
+    try {
+      const token = sessionStorage.getItem("token");
+      if (!token) throw new Error("Session unavailable");
+      const response = await apiFetch(`/vehicles/${id}/maintenance`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(15000),
       });
+      const records = await readMaintenanceHistory(response, Number(id));
+      if (version !== maintenanceHistoryVersion.current) return;
+      setMaintenanceRecords(records);
+      setMaintenanceHistoryReady(true);
+    } catch {
+      if (version === maintenanceHistoryVersion.current) setMaintenanceHistoryError("Unable to load maintenance history. Retry or sign in again.");
+    } finally {
+      if (version === maintenanceHistoryVersion.current) setMaintenanceLoading(false);
+    }
+  }
+
+  async function runMaintenanceMutation(operation, record, payload) {
+    if (maintenanceInFlight.current || maintenanceLoading || !maintenanceHistoryReady) return;
+    const vehicle = vehicles.find((item) => item.vehicle_id === Number(maintenanceVehicleId));
+    if (!vehicle) return;
+    const actions = maintenanceActions(vehicle, maintenanceRecords);
+    if (operation === "start" ? !actions.canStart :
+        operation === "complete" ? actions.completeId !== record?.maintenance_id :
+        actions.readyId !== record?.maintenance_id) return;
+
+    maintenanceInFlight.current = true;
+    setMaintenanceSaving(operation);
+    setMaintenanceMessage("");
+    setMaintenanceSuccess("");
+    try {
+      const token = sessionStorage.getItem("token");
+      if (!token) {
+        setMaintenanceMessage("Your session has expired. Please sign in again.");
+        return;
+      }
+      const base = `/vehicles/${vehicle.vehicle_id}/maintenance`;
+      const path = operation === "start" ? base : `${base}/${record.maintenance_id}${operation === "ready" ? "/confirm-ready" : ""}`;
+      const response = await apiFetch(path, {
+        method: operation === "start" ? "POST" : "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        ...(operation === "ready" ? {} : { body: JSON.stringify(operation === "start" ? payload : { status: "completed" }) }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const result = await readMaintenanceMutation(response, operation, vehicle.vehicle_id, record?.maintenance_id);
+      setVehicles((current) => current.map((item) => {
+        if (item.vehicle_id !== vehicle.vehicle_id) return item;
+        if (operation === "ready") return { ...item, ...result.vehicle };
+        if (operation === "start") return { ...item, status: "maintenance", assigned_driver_id: null, firstname: null, lastname: null, current_odometer: Math.max(item.current_odometer, result.maintenance.odometer_reading) };
+        return { ...item, current_odometer: Math.max(item.current_odometer, result.maintenance.odometer_reading) };
+      }));
+      setMaintenanceSuccess(operation === "start" ? "Maintenance started successfully." :
+        operation === "complete" ? "Maintenance completed. Confirm readiness before returning this vehicle to service." :
+        "Vehicle readiness confirmed. The vehicle is available again.");
+      if (operation === "start") clearMaintenanceForm();
+      await handleLoadMaintenanceHistory(vehicle.vehicle_id, true);
+    } catch {
+      // A timeout or invalid response does not prove that a write failed.
+      // Invalidate the old vehicle and history views and require reconciliation.
+      maintenanceHistoryVersion.current += 1;
+      setMaintenanceHistoryReady(false);
+      setMaintenanceRecords([]);
+      setMaintenanceVehicleId("");
+      setMaintenanceLoading(false);
+      setMaintenanceMessage("");
+      setVehicleLoadMessage("Unable to confirm the maintenance operation. Reload fleet records and inspect maintenance history before retrying.");
+      setVehicleLoadState("error");
+    } finally {
+      maintenanceInFlight.current = false;
+      setMaintenanceSaving("");
+    }
   }
 
   function handleStartMaintenance(event) {
     event.preventDefault();
-
+    if (maintenanceInFlight.current) return;
     setMaintenanceMessage("");
-
-    if (!maintenanceVehicleId) {
-      setMaintenanceMessage("Please select a vehicle.");
+    setMaintenanceSuccess("");
+    const vehicle = vehicles.find((item) => item.vehicle_id === Number(maintenanceVehicleId));
+    const result = validateMaintenanceStart({
+      type: maintenanceType, description: maintenanceDescription, date: maintenanceDate,
+      odometer: maintenanceOdometer, cost: maintenanceCost,
+    }, vehicle);
+    if (!result.ok) {
+      setMaintenanceMessage(result.message);
       return;
     }
-
-    setMaintenanceLoading(true);
-
-    const token = sessionStorage.getItem("token");
-
-    apiFetch(`/vehicles/${maintenanceVehicleId}/maintenance`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        maintenance_type: maintenanceType,
-        description: maintenanceDescription,
-        maintenance_date: maintenanceDate,
-        odometer_reading: Number(maintenanceOdometer),
-        cost: maintenanceCost === "" ? 0 : Number(maintenanceCost),
-      }),
-    })
-      .then(function (response) {
-        return response.json();
-      })
-      .then(function (data) {
-        if (!data.success) {
-          setMaintenanceMessage(data.message || "Failed to start maintenance.");
-          setMaintenanceLoading(false);
-          return;
-        }
-
-        setMaintenanceMessage(data.message);
-
-        // Update the vehicle status in React state.
-        setVehicles(function (currentVehicles) {
-          return currentVehicles.map(function (vehicle) {
-            if (vehicle.vehicle_id === Number(maintenanceVehicleId)) {
-              return {
-                ...vehicle,
-                status: "maintenance",
-                assigned_driver_id: null,
-                current_odometer: Number(maintenanceOdometer),
-              };
-            }
-
-            return vehicle;
-          });
-        });
-
-        // Clear the form after successful submission.
-        setMaintenanceType("");
-        setMaintenanceDescription("");
-        setMaintenanceDate("");
-        setMaintenanceOdometer("");
-        setMaintenanceCost("");
-
-        // Reload the history for the selected vehicle.
-        handleLoadMaintenanceHistory(maintenanceVehicleId);
-      })
-      .catch(function (error) {
-        console.error("Failed to start maintenance:", error);
-        setMaintenanceMessage("Unable to connect to the server.");
-        setMaintenanceLoading(false);
-      });
+    return runMaintenanceMutation("start", null, result.payload);
   }
 
   function handleCompleteMaintenance(record) {
-    setMaintenanceMessage("");
-
-    const token = sessionStorage.getItem("token");
-
-    apiFetch(
-      `/vehicles/${maintenanceVehicleId}/maintenance/${record.maintenance_id}`,
-      {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          status: "completed",
-        }),
-      },
-    )
-      .then(function (response) {
-        return response.json();
-      })
-      .then(function (data) {
-        if (!data.success) {
-          setMaintenanceMessage(
-            data.message || "Failed to complete maintenance.",
-          );
-
-          return;
-        }
-
-        setMaintenanceMessage(
-          data.message || "Maintenance completed successfully.",
-        );
-
-        handleLoadMaintenanceHistory(maintenanceVehicleId);
-      })
-      .catch(function (error) {
-        console.error("Failed to complete maintenance:", error);
-        setMaintenanceMessage("Unable to connect to the server.");
-      });
+    return runMaintenanceMutation("complete", record);
   }
 
   function handleConfirmVehicleReady(record) {
-    setMaintenanceMessage("");
-
-    const token = sessionStorage.getItem("token");
-
-    apiFetch(
-      `/vehicles/${maintenanceVehicleId}/maintenance/${record.maintenance_id}/confirm-ready`,
-      {
-        method: "PATCH",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      },
-    )
-      .then(function (response) {
-        return response.json();
-      })
-      .then(function (data) {
-        if (!data.success) {
-          setMaintenanceMessage(
-            data.message || "Failed to confirm vehicle readiness.",
-          );
-
-          return;
-        }
-
-        setMaintenanceMessage(
-          data.message || "Vehicle readiness confirmed successfully.",
-        );
-
-        handleLoadMaintenanceHistory(maintenanceVehicleId);
-
-        // Refresh the vehicle list to show its latest status.
-        apiFetch("/vehicles", {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        })
-          .then(function (response) {
-            return response.json();
-          })
-          .then(function (vehicleData) {
-            if (vehicleData.success) {
-              setVehicles(vehicleData.vehicles);
-            }
-          })
-          .catch(function (error) {
-            console.error("Failed to refresh vehicles:", error);
-          });
-      })
-      .catch(function (error) {
-        console.error("Failed to confirm vehicle readiness:", error);
-        setMaintenanceMessage("Unable to connect to the server.");
-      });
+    return runMaintenanceMutation("ready", record);
   }
 
   // =========================================================
@@ -881,7 +802,9 @@ function FleetManager() {
           {/* Dashboard navigation */}
           <FleetNavigation
             fleetView={fleetView}
-            setFleetView={setFleetView}
+            setFleetView={(view) => {
+              if (!maintenanceInFlight.current) setFleetView(view);
+            }}
           />
 
           {/* Main dashboard content */}
@@ -967,12 +890,13 @@ function FleetManager() {
               <MaintenancePanel
                 vehicles={vehicles}
                 maintenanceVehicleId={maintenanceVehicleId}
-                setMaintenanceVehicleId={setMaintenanceVehicleId}
                 maintenanceRecords={maintenanceRecords}
-                setMaintenanceRecords={setMaintenanceRecords}
                 maintenanceMessage={maintenanceMessage}
-                setMaintenanceMessage={setMaintenanceMessage}
                 maintenanceLoading={maintenanceLoading}
+                maintenanceHistoryReady={maintenanceHistoryReady}
+                maintenanceHistoryError={maintenanceHistoryError}
+                maintenanceSuccess={maintenanceSuccess}
+                maintenanceSaving={maintenanceSaving}
                 maintenanceType={maintenanceType}
                 setMaintenanceType={setMaintenanceType}
                 maintenanceDescription={maintenanceDescription}

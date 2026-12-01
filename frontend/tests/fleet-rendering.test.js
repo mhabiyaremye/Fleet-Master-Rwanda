@@ -14,6 +14,7 @@ let VehicleManagementPanel;
 let FleetLoadState;
 let VehicleRegistration;
 let VehicleDialogs;
+let MaintenancePanel;
 
 before(async () => {
   vite = await createServer({
@@ -34,6 +35,7 @@ before(async () => {
   ({ default: FleetLoadState } = await vite.ssrLoadModule("/src/features/fleet/components/FleetLoadState.jsx"));
   ({ default: VehicleRegistration } = await vite.ssrLoadModule("/src/features/fleet/vehicles/VehicleRegistration.jsx"));
   ({ default: VehicleDialogs } = await vite.ssrLoadModule("/src/features/fleet/vehicles/VehicleDialogs.jsx"));
+  ({ default: MaintenancePanel } = await vite.ssrLoadModule("/src/features/fleet/maintenance/MaintenancePanel.jsx"));
 }, { timeout: 30000 });
 
 after(async () => {
@@ -176,4 +178,20 @@ test("pending assignment disables close and submission", () => {
   assert.match(html, /aria-busy="true"/);
   assert.ok(html.includes("Assigning"));
   assert.equal((html.match(/disabled=""/g) || []).length, 4);
+});
+
+test("maintenance distinguishes loading, failed and genuinely empty history", () => {
+  const props = { vehicles: [{ vehicle_id: 1, plate_number: "TEST", status: "available", current_odometer: 10 }], maintenanceVehicleId: "1" };
+  const render = (state) => renderToStaticMarkup(createElement(MaintenancePanel, { ...props, ...state }));
+  assert.ok(render({ maintenanceLoading: true }).includes("Loading maintenance history"));
+  assert.ok(!render({ maintenanceLoading: true }).includes("No maintenance records"));
+  assert.ok(render({ maintenanceHistoryError: "History failed" }).includes("Retry history"));
+  assert.ok(render({ maintenanceHistoryReady: true }).includes("No maintenance records"));
+});
+
+test("maintenance shows readiness action only for latest completed record", () => {
+  const records = [1, 2].map((id) => ({ maintenance_id: id, vehicle_id: 1, status: "completed", created_at: `2026-12-0${id}T00:00:00Z`, odometer_reading: 10, cost: "0" }));
+  const html = renderToStaticMarkup(createElement(MaintenancePanel, { vehicles: [{ vehicle_id: 1, status: "maintenance", current_odometer: 10 }], maintenanceVehicleId: "1", maintenanceHistoryReady: true, maintenanceRecords: records }));
+  assert.equal((html.match(/>Confirm vehicle ready</g) || []).length, 1);
+  assert.ok(!html.includes(">Complete maintenance<"));
 });

@@ -1,0 +1,16 @@
+.fmr-maintenance { font-family: var(--fmr-font-family); }
+.fmr-maintenance__vehicle { display: flex; flex-wrap: wrap; align-items: center; gap: var(--fmr-space-3); margin-top: var(--fmr-space-3); color: var(--fmr-color-text-muted); }
+.fmr-maintenance__form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fmr-space-4); margin-top: var(--fmr-space-4); }
+.fmr-maintenance__description { grid-column: 1 / -1; }
+.fmr-maintenance__records { display: grid; gap: var(--fmr-space-3); }
+.fmr-maintenance__record { min-width: 0; padding: var(--fmr-space-4); border: 1px solid var(--fmr-color-border); border-radius: var(--fmr-radius-md); background: var(--fmr-color-surface-soft); }
+.fmr-maintenance__record-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--fmr-space-2); }
+.fmr-maintenance__record-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--fmr-space-3); margin: var(--fmr-space-3) 0; }
+.fmr-maintenance__record-details dt { color: var(--fmr-color-text-muted); font-size: 0.875rem; }
+.fmr-maintenance__record-details dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.fleet-manager-dashboard .fmr-maintenance .fmr-button { background: var(--button-bg); color: var(--button-fg); border-color: var(--button-border); }
+.fleet-manager-dashboard .fmr-maintenance .fmr-button:not(:disabled):hover { background: var(--button-hover-bg); color: var(--button-hover-fg); }
+.fleet-manager-dashboard .fmr-maintenance .fmr-button:disabled { background: var(--fmr-color-background); color: var(--fmr-color-text-muted); opacity: 1; }
+.fleet-manager-dashboard .fmr-maintenance .fmr-field__control { border-color: var(--fmr-color-control-border); }
+.fleet-manager-dashboard .fmr-maintenance :is(.fmr-button, .fmr-field__control):focus-visible { outline: 2px solid var(--fmr-color-focus); outline-offset: 2px; }
+@media (min-width: 720px) { .fmr-maintenance__form { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fmr-maintenance__form > button { justify-self: start; } }

@@ -1,278 +1,100 @@
+import Card from "../../../shared/components/Card.jsx";
+import Select from "../../../shared/components/Select.jsx";
+import Input from "../../../shared/components/Input.jsx";
+import Textarea from "../../../shared/components/Textarea.jsx";
+import Button from "../../../shared/components/Button.jsx";
+import Alert from "../../../shared/components/Alert.jsx";
+import StatusBadge from "../../../shared/components/StatusBadge.jsx";
+import EmptyState from "../../../shared/components/EmptyState.jsx";
+import { describeVehicleStatus } from "../vehicles/vehicle-status.js";
+import { maintenanceActions } from "./maintenance-workflow.js";
+import "./maintenance-panel.css";
+
+const types = ["Routine Service", "Oil Change", "Repair", "Tire Replacement", "Inspection", "Other"];
+const dateText = (value) => value ? String(value).slice(0, 10) : "Not recorded";
+
 export default function MaintenancePanel({
-  vehicles,
-  maintenanceVehicleId,
-  setMaintenanceVehicleId,
-  maintenanceRecords,
-  setMaintenanceRecords,
-  maintenanceMessage,
-  setMaintenanceMessage,
-  maintenanceLoading,
-  maintenanceType,
-  setMaintenanceType,
-  maintenanceDescription,
-  setMaintenanceDescription,
-  maintenanceDate,
-  setMaintenanceDate,
-  maintenanceOdometer,
-  setMaintenanceOdometer,
-  maintenanceCost,
-  setMaintenanceCost,
-  handleLoadMaintenanceHistory,
-  handleStartMaintenance,
-  handleCompleteMaintenance,
-  handleConfirmVehicleReady,
+  vehicles = [], maintenanceVehicleId = "", maintenanceRecords = [],
+  maintenanceMessage, maintenanceLoading, maintenanceHistoryReady, maintenanceHistoryError,
+  maintenanceSuccess, maintenanceSaving,
+  maintenanceType, setMaintenanceType, maintenanceDescription, setMaintenanceDescription,
+  maintenanceDate, setMaintenanceDate, maintenanceOdometer, setMaintenanceOdometer,
+  maintenanceCost, setMaintenanceCost, handleLoadMaintenanceHistory,
+  handleStartMaintenance, handleCompleteMaintenance, handleConfirmVehicleReady,
 }) {
+  const vehicle = vehicles.find((item) => item.vehicle_id === Number(maintenanceVehicleId));
+  const status = describeVehicleStatus(vehicle?.status);
+  const actions = maintenanceActions(vehicle, maintenanceRecords);
+  const busy = Boolean(maintenanceSaving);
+  const formDisabled = busy || maintenanceLoading || !maintenanceHistoryReady || !actions.canStart;
   return (
-    <section className="maintenance-section">
-      <div className="maintenance-header">
-        <h2>Vehicle Maintenance</h2>
-
-        <p>
-          Manage vehicle servicing, repairs, and maintenance history.
-        </p>
-      </div>
-
-      {/* Select maintenance vehicle */}
-      <div className="maintenance-panel">
-        <h3>Select Vehicle</h3>
-
-        <label htmlFor="maintenance-vehicle">Vehicle</label>
-
-        <select
-          id="maintenance-vehicle"
-          value={maintenanceVehicleId}
-          onChange={function (event) {
-            const vehicleId = event.target.value;
-
-            if (vehicleId) {
-              handleLoadMaintenanceHistory(vehicleId);
-            } else {
-              setMaintenanceVehicleId("");
-              setMaintenanceRecords([]);
-              setMaintenanceMessage("");
-            }
-          }}
-        >
+    <section className="maintenance-section fmr-maintenance" aria-label="Vehicle maintenance">
+      <header className="maintenance-header">
+        <h2>Vehicle maintenance</h2>
+        <p>Manage service records, repairs and return-to-service confirmations.</p>
+      </header>
+      <Card>
+        <Select label="Select vehicle" id="maintenance-vehicle" value={maintenanceVehicleId} disabled={busy}
+          onChange={(event) => handleLoadMaintenanceHistory(event.target.value)}>
           <option value="">Choose a vehicle</option>
-
-          {vehicles.map(function (vehicle) {
-            return (
-              <option
-                key={vehicle.vehicle_id}
-                value={vehicle.vehicle_id}
-              >
-                {vehicle.plate_number} — {vehicle.make}{" "}
-                {vehicle.model}
-              </option>
-            );
-          })}
-        </select>
-      </div>
-
-      {/* Start maintenance */}
-      <div className="maintenance-panel">
-        <h3>Start Maintenance</h3>
-
-        <form
-          className="maintenance-form"
-          onSubmit={handleStartMaintenance}
-        >
-          <label htmlFor="maintenance-type">Maintenance Type</label>
-
-          <select
-            id="maintenance-type"
-            value={maintenanceType}
-            onChange={function (event) {
-              setMaintenanceType(event.target.value);
-            }}
-            required
-          >
-            <option value="">Select maintenance type</option>
-            <option value="Routine Service">Routine Service</option>
-            <option value="Oil Change">Oil Change</option>
-            <option value="Repair">Repair</option>
-            <option value="Tire Replacement">Tire Replacement</option>
-            <option value="Inspection">Inspection</option>
-            <option value="Other">Other</option>
-          </select>
-
-          <label htmlFor="maintenance-date">Maintenance Date</label>
-
-          <input
-            id="maintenance-date"
-            type="date"
-            value={maintenanceDate}
-            onChange={function (event) {
-              setMaintenanceDate(event.target.value);
-            }}
-            required
-          />
-
-          <label htmlFor="maintenance-odometer">
-            Odometer Reading
-          </label>
-
-          <input
-            id="maintenance-odometer"
-            type="number"
-            min="0"
-            step="1"
-            value={maintenanceOdometer}
-            onChange={function (event) {
-              setMaintenanceOdometer(event.target.value);
-            }}
-            placeholder="Enter odometer reading"
-            required
-          />
-
-          <label htmlFor="maintenance-cost">
-            Maintenance Cost (RWF)
-          </label>
-
-          <input
-            id="maintenance-cost"
-            type="number"
-            min="0"
-            step="0.01"
-            value={maintenanceCost}
-            onChange={function (event) {
-              setMaintenanceCost(event.target.value);
-            }}
-            placeholder="Enter cost (optional)"
-          />
-
-          <label htmlFor="maintenance-description">Description</label>
-
-          <textarea
-            id="maintenance-description"
-            value={maintenanceDescription}
-            onChange={function (event) {
-              setMaintenanceDescription(event.target.value);
-            }}
-            placeholder="Describe the maintenance work..."
-            rows="4"
-            required
-          />
-
-          <button
-            type="submit"
-            disabled={!maintenanceVehicleId || maintenanceLoading}
-          >
-            {maintenanceLoading
-              ? "Processing..."
-              : "Start Maintenance"}
-          </button>
-        </form>
-      </div>
-
-      {/* Maintenance history */}
-      <div className="maintenance-history">
-        <h3>Maintenance History</h3>
-
-        {maintenanceLoading && <p>Loading maintenance history...</p>}
-
-        {maintenanceMessage && (
-          <p className="maintenance-message">{maintenanceMessage}</p>
-        )}
-
-        {!maintenanceLoading &&
-          maintenanceVehicleId &&
-          maintenanceRecords.length === 0 &&
-          !maintenanceMessage && (
-            <p>No maintenance records found for this vehicle.</p>
-          )}
-
-        {!maintenanceVehicleId && (
-          <p>Select a vehicle to view its maintenance history.</p>
-        )}
-
-        {maintenanceRecords.length > 0 && (
-          <div className="maintenance-record-list">
-            {maintenanceRecords.map(function (record) {
+          {vehicles.map((item) => <option key={item.vehicle_id} value={item.vehicle_id}>{item.plate_number} — {item.make} {item.model}</option>)}
+        </Select>
+        {vehicle && <div className="fmr-maintenance__vehicle"><StatusBadge variant={status.variant}>{status.label}</StatusBadge><span>Current odometer: {vehicle.current_odometer} km</span></div>}
+      </Card>
+      <Alert variant="error">{maintenanceMessage}</Alert>
+      <Alert variant="success">{maintenanceSuccess}</Alert>
+      {vehicle && (
+        <Card>
+          <h3>Start maintenance</h3>
+          {vehicle.status === "in use" && <Alert variant="warning">Starting maintenance will release the assigned driver and remove the vehicle from service.</Alert>}
+          {!actions.canStart && <Alert variant="info">This vehicle is not currently eligible to start another maintenance record.</Alert>}
+          <form className="fmr-maintenance__form" onSubmit={handleStartMaintenance}>
+            <Select label="Maintenance type" id="maintenance-type" required value={maintenanceType} disabled={formDisabled}
+              onChange={(event) => setMaintenanceType(event.target.value)}>
+              <option value="">Select maintenance type</option>
+              {types.map((type) => <option key={type} value={type}>{type}</option>)}
+            </Select>
+            <Input label="Maintenance date" id="maintenance-date" type="date" required value={maintenanceDate} disabled={formDisabled}
+              onChange={(event) => setMaintenanceDate(event.target.value)} />
+            <Input label="Odometer reading (km)" id="maintenance-odometer" type="number" required min={vehicle.current_odometer} max={2147483647} step={1} value={maintenanceOdometer} disabled={formDisabled}
+              onChange={(event) => setMaintenanceOdometer(event.target.value)} />
+            <Input label="Maintenance cost (RWF)" id="maintenance-cost" type="number" min={0} max={9999999999.99} step="0.01" value={maintenanceCost} disabled={formDisabled}
+              onChange={(event) => setMaintenanceCost(event.target.value)} hint="Optional; defaults to zero." />
+            <Textarea fieldClassName="fmr-maintenance__description" label="Description" id="maintenance-description" required value={maintenanceDescription} disabled={formDisabled}
+              onChange={(event) => setMaintenanceDescription(event.target.value)} />
+            <Button type="submit" disabled={formDisabled} loading={maintenanceSaving === "start"} loadingLabel="Starting maintenance…">Start maintenance</Button>
+          </form>
+        </Card>
+      )}
+      <Card>
+        <h3>Maintenance history</h3>
+        {!vehicle && <EmptyState title="Select a vehicle" description="Choose a vehicle to view its maintenance history." />}
+        {maintenanceLoading && <Alert variant="info">Loading maintenance history…</Alert>}
+        {maintenanceHistoryError && <><Alert variant="error">{maintenanceHistoryError}</Alert><Button variant="secondary" disabled={busy} onClick={() => handleLoadMaintenanceHistory(maintenanceVehicleId, true)}>Retry history</Button></>}
+        {vehicle && maintenanceHistoryReady && !maintenanceLoading && maintenanceRecords.length === 0 && <EmptyState title="No maintenance records" description="Service and repair records will appear here." />}
+        {maintenanceHistoryReady && maintenanceRecords.length > 0 && (
+          <div className="fmr-maintenance__records">
+            {maintenanceRecords.map((record) => {
+              const tone = record.status === "in progress" ? "warning" : record.status === "completed" ? "success" : "neutral";
               return (
-                <article
-                  className="maintenance-record"
-                  key={record.maintenance_id}
-                >
-                  <div className="maintenance-record-header">
-                    <h4>{record.maintenance_type}</h4>
-
-                    <span className="maintenance-status">
-                      {record.status}
-                    </span>
-                  </div>
-
-                  <div className="maintenance-record-actions">
-                    {record.status !== "completed" &&
-                      record.status !== "cancelled" &&
-                      !record.ready_confirmed_at && (
-                        <button
-                          type="button"
-                          onClick={function () {
-                            handleCompleteMaintenance(record);
-                          }}
-                        >
-                          Complete Maintenance
-                        </button>
-                      )}
-
-                    {record.status === "completed" &&
-                      !record.ready_confirmed_at && (
-                        <button
-                          type="button"
-                          onClick={function () {
-                            handleConfirmVehicleReady(record);
-                          }}
-                        >
-                          Confirm Vehicle Ready
-                        </button>
-                      )}
-
-                    {record.ready_confirmed_at && (
-                      <p>Vehicle readiness confirmed.</p>
-                    )}
-                  </div>
-
+                <article className="fmr-maintenance__record" key={record.maintenance_id}>
+                  <div className="fmr-maintenance__record-header"><h4>{record.maintenance_type}</h4><StatusBadge variant={tone}>{record.status === "completed" && !record.ready_confirmed_at ? "Completed — awaiting readiness" : record.status}</StatusBadge></div>
                   <p>{record.description}</p>
-
-                  <div className="maintenance-record-details">
-                    <p>
-                      <strong>Date:</strong>{" "}
-                      {record.maintenance_date
-                        ? String(record.maintenance_date).slice(0, 10)
-                        : "Not provided"}
-                    </p>
-
-                    <p>
-                      <strong>Odometer:</strong>{" "}
-                      {record.odometer_reading}
-                    </p>
-
-                    <p>
-                      <strong>Cost:</strong>{" "}
-                      {Number(record.cost || 0).toLocaleString()} RWF
-                    </p>
-
-                    <p>
-                      <strong>Completed:</strong>{" "}
-                      {record.completed_at
-                        ? String(record.completed_at).slice(0, 10)
-                        : "Not completed"}
-                    </p>
-
-                    <p>
-                      <strong>Readiness:</strong>{" "}
-                      {record.ready_confirmed_at
-                        ? "Confirmed"
-                        : "Awaiting confirmation"}
-                    </p>
-                  </div>
+                  <dl className="fmr-maintenance__record-details">
+                    <div><dt>Date</dt><dd>{dateText(record.maintenance_date)}</dd></div>
+                    <div><dt>Odometer</dt><dd>{record.odometer_reading} km</dd></div>
+                    <div><dt>Cost</dt><dd>{Number(record.cost).toLocaleString()} RWF</dd></div>
+                    <div><dt>Completed</dt><dd>{dateText(record.completed_at)}</dd></div>
+                    <div><dt>Readiness confirmed</dt><dd>{dateText(record.ready_confirmed_at)}</dd></div>
+                  </dl>
+                  {actions.completeId === record.maintenance_id && <Button disabled={busy || maintenanceLoading} loading={maintenanceSaving === "complete"} loadingLabel="Completing…" onClick={() => handleCompleteMaintenance(record)}>Complete maintenance</Button>}
+                  {actions.readyId === record.maintenance_id && <Button variant="success" disabled={busy || maintenanceLoading} loading={maintenanceSaving === "ready"} loadingLabel="Confirming…" onClick={() => handleConfirmVehicleReady(record)}>Confirm vehicle ready</Button>}
                 </article>
               );
             })}
           </div>
         )}
-      </div>
+      </Card>
     </section>
   );
 }
