@@ -1,6 +1,7 @@
 import { apiFetch } from "../../services/api.js";
 import DashboardLayout from "../../shared/layouts/DashboardLayout.jsx";
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { countFleetStatuses, filterFleetVehicles } from "./vehicles/fleet-selectors.js";
 import "./fleet-manager.css";
 import FleetNavigation from "./components/FleetNavigation.jsx";
 import FleetOverview from "./components/FleetOverview.jsx";
@@ -114,7 +115,12 @@ function FleetManager() {
   // FUEL PLANNING FUNCTIONS
   // =========================================================
 
-  const fuelPlan = buildFuelPlan(vehicles, fuelEntries, fuelEnergyTypes, fuelIncluded);
+  const fuelPlan = useMemo(
+    () => fleetView === "fuel-planning"
+      ? buildFuelPlan(vehicles, fuelEntries, fuelEnergyTypes, fuelIncluded)
+      : null,
+    [fleetView, vehicles, fuelEntries, fuelEnergyTypes, fuelIncluded],
+  );
 
   function handleFuelEntryChange(vehicleId, field, value) {
     setFuelEntries((current) => ({ ...current, [vehicleId]: { ...current[vehicleId], [field]: value } }));
@@ -158,7 +164,7 @@ function FleetManager() {
       setFuelMessage("Select a valid budget month and enter an operational justification.");
       return;
     }
-    if (!fuelPlan.valid || fuelPlan.includedCount === 0) {
+    if (!fuelPlan?.valid || fuelPlan.includedCount === 0) {
       setFuelMessage("Include at least one vehicle and correct invalid quantities or prices.");
       return;
     }
@@ -272,50 +278,15 @@ function FleetManager() {
   // VEHICLE STATUS COUNTS
   // =========================================================
 
-  const availableVehicles = vehicles.filter(function (vehicle) {
-    return vehicle.status === "available";
-  }).length;
+  const { availableVehicles, vehiclesInuse, vehiclesOutofService, vehiclesInmaintenance } =
+    useMemo(() => countFleetStatuses(vehicles), [vehicles]);
 
-  const vehiclesInuse = vehicles.filter(function (vehicle) {
-    return vehicle.status === "in use";
-  }).length;
-
-  const vehiclesOutofService = vehicles.filter(function (vehicle) {
-    return vehicle.status === "out of service";
-  }).length;
-
-  const vehiclesInmaintenance = vehicles.filter(function (vehicle) {
-    return vehicle.status === "maintenance";
-  }).length;
-  // =========================================================
-  // VEHICLE SEARCH AND FILTERING
-  // =========================================================
-
-  const filteredVehicles = vehicles.filter(function (vehicle) {
-    const searchTerm = vehicleSearch.trim().toLowerCase();
-
-    const vehicleInformation = [
-      vehicle.plate_number,
-      vehicle.make,
-      vehicle.model,
-      vehicle.year,
-      vehicle.firstname,
-      vehicle.lastname,
-      vehicle.driver_name,
-      vehicle.assigned_driver_name,
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-
-    const matchesSearch =
-      searchTerm === "" || vehicleInformation.includes(searchTerm);
-
-    const matchesStatus =
-      vehicleStatusFilter === "all" || vehicle.status === vehicleStatusFilter;
-
-    return matchesSearch && matchesStatus;
-  });
+  const filteredVehicles = useMemo(
+    () => fleetView === "vehicles"
+      ? filterFleetVehicles(vehicles, vehicleSearch, vehicleStatusFilter)
+      : [],
+    [fleetView, vehicles, vehicleSearch, vehicleStatusFilter],
+  );
 
   // =========================================================
   // VEHICLE CREATION
