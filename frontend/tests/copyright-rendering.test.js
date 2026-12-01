@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup, renderToPipeableStream } from "react-dom/server";
+import { PassThrough } from "node:stream";
 import { MemoryRouter } from "react-router-dom";
 import react from "@vitejs/plugin-react";
 import { createServer } from "vite";
@@ -10,6 +11,8 @@ import { PRODUCT_OWNERSHIP, COPYRIGHT_NOTICE } from "../src/shared/config/owners
 let vite;
 let App;
 let CopyrightFooter;
+let RouteLoading;
+let RouteErrorBoundary;
 
 before(async () => {
   vite = await createServer({
@@ -21,9 +24,28 @@ before(async () => {
   });
   ({ default: App } = await vite.ssrLoadModule("/src/App.jsx"));
   ({ default: CopyrightFooter } = await vite.ssrLoadModule("/src/shared/components/CopyrightFooter.jsx"));
+  ({ default: RouteLoading } = await vite.ssrLoadModule("/src/shared/components/RouteLoading.jsx"));
+  ({ default: RouteErrorBoundary } = await vite.ssrLoadModule("/src/shared/components/RouteErrorBoundary.jsx"));
 }, { timeout: 30000 });
 
 after(async () => { await vite?.close(); });
+
+// Wait for real lazy route imports instead of asserting against a Suspense placeholder.
+function renderResolved(element) {
+  return new Promise((resolve, reject) => {
+    const output = new PassThrough();
+    let html = "";
+    output.setEncoding("utf8");
+    output.on("data", chunk => { html += chunk; });
+    output.on("end", () => resolve(html));
+    output.on("error", reject);
+    const stream = renderToPipeableStream(element, {
+      onAllReady() { stream.pipe(output); },
+      onError(error) { reject(error); },
+      onShellError(error) { reject(error); },
+    });
+  });
+}
 
 const expected = "© 2026 Habiyaremye Mustakim. All rights reserved.";
 
@@ -49,14 +71,14 @@ for (const [path, role, heading] of [
   ["/admin", "admin", "Pending Account Requests"],
   ["/fleet-manager", "Fleet Manager", "Fleet Manager Dashboard"],
 ]) {
-  test(`application ownership footer is retained on ${path}`, () => {
+  test(`application ownership footer is retained on ${path}`, async () => {
     const original = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
     Object.defineProperty(globalThis, "sessionStorage", {
       configurable: true,
       value: { getItem: (key) => key === "role" ? role : key === "token" && role ? "test-only-token" : null },
     });
     try {
-      const html = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [path] }, createElement(App)));
+      const html = await renderResolved(createElement(MemoryRouter, { initialEntries: [path] }, createElement(App)));
       assert.ok(html.includes(heading));
       if (role) {
         assert.match(html, />Log out<\/span>/);
@@ -75,3 +97,25 @@ for (const [path, role, heading] of [
     }
   });
 }
+
+test("route loading feedback identifies a busy workspace", () => {
+  const html = renderToStaticMarkup(createElement(RouteLoading));
+  assert.match(html, /aria-busy="true"/);
+  assert.ok(html.includes("Loading workspace"));
+});
+test("route recovery boundary renders healthy children without an error screen", () => {
+  const html = renderToStaticMarkup(createElement(RouteErrorBoundary, null, createElement("p", null, "Healthy workspace")));
+  assert.equal(html, "<p>Healthy workspace</p>");
+});
+test("wrong-role requests do not render the protected workspace", async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: { getItem: key => key === "role" ? "admin" : key === "token" ? "test-token" : null } });
+  try {
+    const html = await renderResolved(createElement(MemoryRouter, { initialEntries: ["/fleet-manager"] }, createElement(App)));
+    assert.ok(!html.includes("Fleet Manager Dashboard"));
+    assert.ok(html.includes(expected));
+  } finally {
+    if (original) Object.defineProperty(globalThis, "sessionStorage", original);
+    else delete globalThis.sessionStorage;
+  }
+});

@@ -1,0 +1,3 @@
+.fmr-route-recovery { flex:1 0 auto; display:grid; place-items:center; min-width:0; padding:var(--fmr-page-gutter); font-family:var(--fmr-font-family); color:var(--fmr-color-text); }
+.fmr-route-recovery__card { display:grid; gap:var(--fmr-space-4); width:min(100%,32rem); }
+.fmr-route-recovery__card h1 { margin:0; color:var(--fmr-color-heading); font-size:1.5rem; }

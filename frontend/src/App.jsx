@@ -1,31 +1,41 @@
 import "./App.css";
 import CopyrightFooter from "./shared/components/CopyrightFooter.jsx";
-import { Routes, Route, Navigate } from "react-router-dom";
+import { lazy, Suspense } from "react";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
+import RouteErrorBoundary from "./shared/components/RouteErrorBoundary.jsx";
+import RouteLoading from "./shared/components/RouteLoading.jsx";
 import Login from "./features/auth/login/login";
 import CreateAccount from "./features/auth/registration/create-account";
-import AdminDashboard from "./features/administration/admin";
-import FleetManager from "./features/fleet/fleet-manager";
 import ProtectedRoute from "./routes/ProtectedRoute";
+
+const AdminDashboard = lazy(() => import("./features/administration/admin.jsx"));
+const FleetManager = lazy(() => import("./features/fleet/fleet-manager.jsx"));
+
 function App() {
+  const { pathname } = useLocation();
   return (
     <div className="fmr-app-shell">
       <div className="fmr-app-content">
-        <Routes>
-          {/* Public routes */}
-          <Route path="/login" element={<Login />} />
-          <Route path="/create-account" element={<CreateAccount />} />
+        <RouteErrorBoundary key={pathname}>
+          <Suspense fallback={<RouteLoading />}>
+            <Routes>
+              {/* Public routes */}
+              <Route path="/login" element={<Login />} />
+              <Route path="/create-account" element={<CreateAccount />} />
 
-          {/* Admin protected route */}
-          <Route element={<ProtectedRoute allowedRoles={["admin"]} />}>
-            <Route path="/admin" element={<AdminDashboard />} />
-          </Route>
+              {/* Admin protected route */}
+              <Route element={<ProtectedRoute allowedRoles={["admin"]} />}>
+                <Route path="/admin" element={<AdminDashboard />} />
+              </Route>
 
-          {/* Fleet Manager protected route */}
-          <Route element={<ProtectedRoute allowedRoles={["Fleet Manager"]} />}>
-            <Route path="/fleet-manager" element={<FleetManager />} />
-          </Route>
-          <Route path="/" element={<Navigate to="/login" replace />} />
-        </Routes>
+              {/* Fleet Manager protected route */}
+              <Route element={<ProtectedRoute allowedRoles={["Fleet Manager"]} />}>
+                <Route path="/fleet-manager" element={<FleetManager />} />
+              </Route>
+              <Route path="/" element={<Navigate to="/login" replace />} />
+            </Routes>
+          </Suspense>
+        </RouteErrorBoundary>
       </div>
       <CopyrightFooter />
     </div>
