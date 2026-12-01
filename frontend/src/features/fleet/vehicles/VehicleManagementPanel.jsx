@@ -1,11 +1,14 @@
+import StatusBadge from "../../../shared/components/StatusBadge.jsx";
+import EmptyState from "../../../shared/components/EmptyState.jsx";
+import Button from "../../../shared/components/Button.jsx";
+import { describeVehicleStatus } from "./vehicle-status.js";
+
 export default function VehicleManagementPanel({
   assignmentMessage,
   assignmentSuccess,
   availableVehicles,
   employees,
   filteredVehicles,
-  getVehicleStatusClass,
-  getVehicleStatusLabel,
   handleAssignFromDetails,
   handleSubmitAssignment,
   handleUnassignVehicle,
@@ -149,6 +152,7 @@ export default function VehicleManagementPanel({
 
       <div className="vehicle-records" role="list">
         {filteredVehicles.map(function (vehicle) {
+          const status = describeVehicleStatus(vehicle.status);
           return (
             <div
               className="vehicle-row"
@@ -158,13 +162,7 @@ export default function VehicleManagementPanel({
               <div className="vehicle-identity">
                 <strong>{vehicle.plate_number}</strong>
 
-                <span
-                  className={`vehicle-status-badge status-${getVehicleStatusClass(
-                    vehicle.status,
-                  )}`}
-                >
-                  {getVehicleStatusLabel(vehicle.status)}
-                </span>
+                <StatusBadge variant={status.variant}>{status.label}</StatusBadge>
               </div>
 
               <p className="vehicle-details-trigger">
@@ -183,25 +181,18 @@ export default function VehicleManagementPanel({
         })}
       </div>
       {filteredVehicles.length === 0 && (
-        <div className="vehicle-empty-state">
-          <h3>No vehicles found</h3>
-
-          <p>
-            {vehicleSearch
-              ? "Try another search term or clear your search."
-              : "There are no vehicles matching the selected status."}
-          </p>
-
-          <button
-            type="button"
-            onClick={function () {
+        <EmptyState
+          title={vehicles.length === 0 ? "No vehicles registered" : "No matching vehicles"}
+          description={vehicles.length === 0
+            ? "Use Add Vehicle to register your first vehicle."
+            : "Try another search term or adjust your status filter."}
+          action={vehicles.length > 0 ? (
+            <Button variant="secondary" onClick={() => {
               setVehicleSearch("");
               setVehicleStatusFilter("all");
-            }}
-          >
-            Clear Search and Filters
-          </button>
-        </div>
+            }}>Clear search and filters</Button>
+          ) : undefined}
+        />
       )}
 
       {/* VEHICLE DETAILS DIALOG */}
@@ -341,10 +332,7 @@ export default function VehicleManagementPanel({
                     setSelectedEmployee(event.target.value);
                     setAssignmentMessage("");
 
-                    console.log(
-                      "Selected employee:",
-                      event.target.value,
-                    );
+
                   }}
                 >
                   <option value="">Select Employee</option>

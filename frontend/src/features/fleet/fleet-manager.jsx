@@ -7,6 +7,8 @@ import VehicleRegistration from "./vehicles/VehicleRegistration.jsx";
 import MaintenancePanel from "./maintenance/MaintenancePanel.jsx";
 import FuelPlanningPanel from "./fuel-planning/FuelPlanningPanel.jsx";
 import VehicleManagementPanel from "./vehicles/VehicleManagementPanel.jsx";
+import FleetLoadState from "./components/FleetLoadState.jsx";
+import { readVehicleListResponse } from "./vehicles/vehicle-list-response.js";
 
 function FleetManager() {
   // Vehicle form state
@@ -20,11 +22,15 @@ function FleetManager() {
   const [vehicles, setVehicles] = useState([]);
   const [fleetView, setFleetView] = useState("overview");
   const [message, setMessage] = useState("");
-  const [vehicleLoadMessage, setVehicleLoadMessage] = useState(function () {
-    return sessionStorage.getItem("token")
-      ? ""
-      : "Your session has expired. Please log in again.";
-  });
+  const [vehicleLoadState, setVehicleLoadState] = useState("loading");
+  const [vehicleLoadMessage, setVehicleLoadMessage] = useState("");
+  const [vehicleLoadAttempt, setVehicleLoadAttempt] = useState(0);
+
+  function retryVehicleLoad() {
+    setVehicleLoadState("loading");
+    setVehicleLoadMessage("");
+    setVehicleLoadAttempt((attempt) => attempt + 1);
+  }
   // Vehicle search and filtering
   const [vehicleSearch, setVehicleSearch] = useState("");
   const [vehicleStatusFilter, setVehicleStatusFilter] = useState("all");
@@ -335,36 +341,51 @@ function FleetManager() {
   // =========================================================
 
   useEffect(function () {
-    const token = sessionStorage.getItem("token");
+    const controller = new AbortController();
+    let active = true;
+    const timeout = setTimeout(() => controller.abort(), 15000);
 
-    if (!token) {
-      return;
-    }
-
-    apiFetch("/vehicles", {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    })
-      .then(function (response) {
-        return response.json();
-      })
-      .then(function (data) {
-        if (!data.success) {
-          setVehicleLoadMessage(
-            data.message || "Unable to load vehicles. Please try again.",
-          );
+    async function loadVehicles() {
+      try {
+        const token = sessionStorage.getItem("token");
+        if (!token) {
+          if (active) {
+            setVehicleLoadMessage("Your session has expired. Please sign in again.");
+            setVehicleLoadState("error");
+          }
           return;
         }
-
+        const response = await apiFetch("/vehicles", {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        });
+        const result = await readVehicleListResponse(response);
+        if (!active) return;
+        if (!result.ok) {
+          setVehicleLoadMessage(result.message);
+          setVehicleLoadState("error");
+          return;
+        }
+        setVehicles(result.vehicles);
         setVehicleLoadMessage("");
-        setVehicles(data.vehicles);
-      })
-      .catch(function (error) {
-        console.error("Failed to load vehicles:", error);
-        setVehicleLoadMessage("Unable to load vehicles. Please try again.");
-      });
-  }, []);
+        setVehicleLoadState("ready");
+      } catch {
+        if (active) {
+          setVehicleLoadMessage("Unable to load vehicles. Please try again.");
+          setVehicleLoadState("error");
+        }
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    loadVehicles();
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [vehicleLoadAttempt]);
   // Automatically dismiss successful unassignment messages
   useEffect(() => {
     if (unassignMessage !== "Driver unassigned successfully.") {
@@ -380,11 +401,11 @@ function FleetManager() {
 
   useEffect(
     function () {
-      if (fleetView === "fuel-planning") {
+      if (vehicleLoadState === "ready" && fleetView === "fuel-planning") {
         loadFuelDrafts();
       }
     },
-    [fleetView, loadFuelDrafts],
+    [fleetView, loadFuelDrafts, vehicleLoadState],
   );
 
   // =========================================================
@@ -435,25 +456,6 @@ function FleetManager() {
 
     return matchesSearch && matchesStatus;
   });
-
-  // Normalize status for CSS styling.
-  function getVehicleStatusClass(status) {
-    return String(status || "")
-      .toLowerCase()
-      .replace(/\s+/g, "-");
-  }
-
-  // Display readable vehicle status.
-  function getVehicleStatusLabel(status) {
-    const statusLabels = {
-      available: "Available",
-      "in use": "In Use",
-      "out of service": "Out of Service",
-      maintenance: "Maintenance",
-    };
-
-    return statusLabels[status] || status || "Unknown";
-  }
 
   // =========================================================
   // VEHICLE CREATION
@@ -925,12 +927,6 @@ function FleetManager() {
           <p className="fleet-manager-page-title">Fleet Manager Dashboard</p>
         </header>
 
-        {vehicleLoadMessage && (
-          <p className="maintenance-message" role="alert">
-            {vehicleLoadMessage}
-          </p>
-        )}
-
         {/* Responsive dashboard layout */}
         <div className="fleet-manager-layout">
           {/* Dashboard navigation */}
@@ -941,10 +937,13 @@ function FleetManager() {
 
           {/* Main dashboard content */}
           <main className="fleet-manager-content">
+            {vehicleLoadState !== "ready" && (
+              <FleetLoadState state={vehicleLoadState} message={vehicleLoadMessage} onRetry={retryVehicleLoad} />
+            )}
             {/* =================================================
                 OVERVIEW
             ================================================= */}
-            {fleetView === "overview" && (
+            {vehicleLoadState === "ready" && fleetView === "overview" && (
               <FleetOverview
                 availableVehicles={availableVehicles}
                 vehiclesInuse={vehiclesInuse}
@@ -956,15 +955,13 @@ function FleetManager() {
             {/* =================================================
                 VEHICLES
             ================================================= */}
-            {fleetView === "vehicles" && (
+            {vehicleLoadState === "ready" && fleetView === "vehicles" && (
               <VehicleManagementPanel
                 assignmentMessage={assignmentMessage}
                 assignmentSuccess={assignmentSuccess}
                 availableVehicles={availableVehicles}
                 employees={employees}
                 filteredVehicles={filteredVehicles}
-                getVehicleStatusClass={getVehicleStatusClass}
-                getVehicleStatusLabel={getVehicleStatusLabel}
                 handleAssignFromDetails={handleAssignFromDetails}
                 handleSubmitAssignment={handleSubmitAssignment}
                 handleUnassignVehicle={handleUnassignVehicle}
@@ -993,7 +990,7 @@ function FleetManager() {
             {/* =================================================
                 ADD VEHICLE
             ================================================= */}
-            {fleetView === "add-vehicle" && (
+            {vehicleLoadState === "ready" && fleetView === "add-vehicle" && (
               <VehicleRegistration
                 plateNumber={plateNumber}
                 setPlateNumber={setPlateNumber}
@@ -1013,7 +1010,7 @@ function FleetManager() {
             {/* =================================================
                 VEHICLE MAINTENANCE
             ================================================= */}
-            {fleetView === "maintenance" && (
+            {vehicleLoadState === "ready" && fleetView === "maintenance" && (
               <MaintenancePanel
                 vehicles={vehicles}
                 maintenanceVehicleId={maintenanceVehicleId}
@@ -1043,7 +1040,7 @@ function FleetManager() {
             {/* =================================================
                 FUEL PLANNING
             ================================================= */}
-            {fleetView === "fuel-planning" && (
+            {vehicleLoadState === "ready" && fleetView === "fuel-planning" && (
               <FuelPlanningPanel
                 fuelBudgetMonth={fuelBudgetMonth}
                 fuelBudgetSummary={fuelBudgetSummary}

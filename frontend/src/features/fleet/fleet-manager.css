@@ -2621,3 +2621,10 @@
     width: 100%;
   }
 }
+
+/* Initial fleet data loading feedback. */
+.fleet-manager-dashboard .fmr-fleet-load-error {
+  display: grid;
+  gap: var(--fmr-space-4);
+  justify-items: start;
+}

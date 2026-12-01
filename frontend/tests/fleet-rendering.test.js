@@ -10,6 +10,8 @@ import { createServer } from "vite";
 let vite;
 let FleetOverview;
 let FleetNavigation;
+let VehicleManagementPanel;
+let FleetLoadState;
 
 before(async () => {
   vite = await createServer({
@@ -26,6 +28,8 @@ before(async () => {
   ({ default: FleetNavigation } = await vite.ssrLoadModule(
     "/src/features/fleet/components/FleetNavigation.jsx",
   ));
+  ({ default: VehicleManagementPanel } = await vite.ssrLoadModule("/src/features/fleet/vehicles/VehicleManagementPanel.jsx"));
+  ({ default: FleetLoadState } = await vite.ssrLoadModule("/src/features/fleet/components/FleetLoadState.jsx"));
 }, { timeout: 30000 });
 
 after(async () => {
@@ -83,4 +87,37 @@ test("fleet navigation renders exactly one active item for each valid view", () 
     assert.equal((html.match(/class="active"/g) || []).length, 1);
     assert.ok(html.includes(`class="active">${label}</button>`));
   }
+});
+
+test("vehicle list shows semantic status labels and a neutral fallback", () => {
+  const vehicles = [
+    { vehicle_id: 1, plate_number: "TEST-1", status: "available" },
+    { vehicle_id: 2, plate_number: "TEST-2", status: "maintenance" },
+    { vehicle_id: 3, plate_number: "TEST-3", status: "unrecognized" },
+  ];
+  const html = renderToStaticMarkup(createElement(VehicleManagementPanel, { vehicles, filteredVehicles: vehicles, vehicleStatusFilter: "all" }));
+  assert.match(html, /fmr-status-badge--success/);
+  assert.match(html, /fmr-status-badge--warning/);
+  assert.match(html, /fmr-status-badge--neutral/);
+  assert.ok(html.includes("Unknown"));
+  assert.doesNotMatch(html, /No vehicles registered|No matching vehicles/);
+});
+
+test("vehicle list distinguishes an empty fleet from unmatched filters", () => {
+  const empty = renderToStaticMarkup(createElement(VehicleManagementPanel, { vehicles: [], filteredVehicles: [], vehicleStatusFilter: "all" }));
+  assert.ok(empty.includes("No vehicles registered"));
+  assert.ok(!empty.includes("Clear search and filters"));
+  const filtered = renderToStaticMarkup(createElement(VehicleManagementPanel, { vehicles: [{ vehicle_id: 1 }], filteredVehicles: [], vehicleStatusFilter: "maintenance" }));
+  assert.ok(filtered.includes("No matching vehicles"));
+  assert.ok(filtered.includes("Clear search and filters"));
+});
+
+test("fleet loading and error states present different feedback", () => {
+  const loading = renderToStaticMarkup(createElement(FleetLoadState, { state: "loading" }));
+  assert.ok(loading.includes("Loading fleet"));
+  assert.ok(!loading.includes("Retry loading"));
+  const failure = renderToStaticMarkup(createElement(FleetLoadState, { state: "error", message: "Unable to load", onRetry: () => {} }));
+  assert.match(failure, /role="alert"/);
+  assert.ok(failure.includes("Retry loading"));
+  assert.equal(renderToStaticMarkup(createElement(FleetLoadState, { state: "ready" })), "");
 });
