@@ -252,14 +252,17 @@ function FleetManager() {
     return () => clearTimeout(timer);
   }, [unassignMessage]);
 
-  useEffect(
-    function () {
-      if (vehicleLoadState === "ready" && fleetView === "fuel-planning") {
-        loadFuelDrafts();
-      }
-    },
-    [fleetView, loadFuelDrafts, vehicleLoadState],
-  );
+  useEffect(() => {
+    if (vehicleLoadState !== "ready" || fleetView !== "fuel-planning") return;
+
+    // Defer the request so its initial state updates run outside the effect.
+    // Cleanup cancels a queued request and invalidates responses after leaving.
+    const timer = setTimeout(() => { void loadFuelDrafts(); }, 0);
+    return () => {
+      clearTimeout(timer);
+      fuelDraftLoadVersion.current += 1;
+    };
+  }, [fleetView, loadFuelDrafts, vehicleLoadState]);
 
   // =========================================================
   // VEHICLE STATUS COUNTS
