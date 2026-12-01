@@ -1,7 +1,7 @@
-import StatusBadge from "../../../shared/components/StatusBadge.jsx";
+import Icon from "../../../shared/components/Icon.jsx";
+import VehicleCard from "./VehicleCard.jsx";
 import EmptyState from "../../../shared/components/EmptyState.jsx";
 import Button from "../../../shared/components/Button.jsx";
-import { describeVehicleStatus } from "./vehicle-status.js";
 import VehicleDialogs from "./VehicleDialogs.jsx";
 
 export default function VehicleManagementPanel({
@@ -37,10 +37,11 @@ export default function VehicleManagementPanel({
 }) {
   return (
     <section className="vehicle-list" aria-label="Fleet vehicles">
-      <h2 className="fmr-vehicle-list-heading">Vehicles</h2>
+      <header className="fmr-vehicle-list-header"><h2 className="fmr-vehicle-list-heading">Vehicles</h2><p>Browse registered vehicles and manage their assignments.</p></header>
       {/* VEHICLE SEARCH AND STATUS FILTERS */}
       <div className="vehicle-list-toolbar">
         <div className="vehicle-search-wrapper">
+          <Icon name="search" />
           <input
             type="search"
             className="vehicle-search-input"
@@ -148,41 +149,8 @@ export default function VehicleManagementPanel({
           vehicles
         </p>
       </div>
-      {/* Keep the list concise; full vehicle information lives in View Details. */}
-      <div className="vehicle-header" aria-hidden="true">
-        <p>Vehicle</p>
-        <p>Details</p>
-      </div>
-
       <div className="vehicle-records" role="list">
-        {filteredVehicles.map(function (vehicle) {
-          const status = describeVehicleStatus(vehicle.status);
-          return (
-            <div
-              className="vehicle-row"
-              role="listitem"
-              key={vehicle.vehicle_id}
-            >
-              <div className="vehicle-identity">
-                <strong>{vehicle.plate_number}</strong>
-
-                <StatusBadge variant={status.variant}>{status.label}</StatusBadge>
-              </div>
-
-              <p className="vehicle-details-trigger">
-                <button
-                  type="button"
-                  onClick={function () {
-                    handleViewVehicle(vehicle);
-                  }}
-                  aria-label={`View details for ${vehicle.plate_number}`}
-                >
-                  View Details
-                </button>
-              </p>
-            </div>
-          );
-        })}
+        {filteredVehicles.map(vehicle => <VehicleCard key={vehicle.vehicle_id} vehicle={vehicle} onView={handleViewVehicle} />)}
       </div>
       {filteredVehicles.length === 0 && (
         <EmptyState

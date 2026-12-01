@@ -9,12 +9,12 @@ export default function FleetLoadState({ state, message, onRetry, busy = false }
     return (
       <div className="fmr-fleet-load-error">
         <Alert variant="error" title="Fleet unavailable">{message || "Unable to load vehicles."}</Alert>
-        <Button onClick={onRetry} variant="secondary" disabled={busy}>Retry loading</Button>
+        <Button icon="refresh" onClick={onRetry} variant="secondary" disabled={busy}>Retry loading</Button>
       </div>
     );
   }
   if (state === "ready") {
-    return <div className="fmr-fleet-refresh"><Button variant="secondary" disabled={busy} onClick={onRetry}>Refresh fleet records</Button></div>;
+    return <div className="fmr-fleet-refresh"><Button icon="refresh" variant="secondary" disabled={busy} onClick={onRetry}>Refresh fleet records</Button></div>;
   }
   return null;
 }

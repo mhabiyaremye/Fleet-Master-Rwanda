@@ -14,10 +14,13 @@ export default function FleetOverview({
   ];
 
   return (
-    <section className="fleet-status-overview" aria-label="Fleet overview statistics">
+    <section className="fmr-fleet-overview" aria-label="Fleet overview">
+      <header className="fmr-fleet-overview__header"><h2>Fleet overview</h2><p>Vehicle availability and operational status.</p></header>
+      <div className="fleet-status-overview">
       {statistics.map(({ label, value, variant, icon }) => (
         <StatCard key={label} label={label} value={value} variant={variant} icon={icon} />
       ))}
+      </div>
     </section>
   );
 }

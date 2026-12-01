@@ -243,3 +243,16 @@ test("fleet navigation and metrics use decorative inline icons without replacing
   assert.ok(overview.includes('data-icon="maintenance"'));
   assert.ok(overview.includes("Under Maintenance"));
 });
+
+test("vehicle cards present actual details, assigned driver and accessible actions", () => {
+  const vehicles = [
+    { vehicle_id: 1, plate_number: "TEST-1", make: "Toyota", model: "RAV4", year: 2022, current_odometer: 0, status: "in use", assigned_driver_id: "D-1", firstname: "Test", lastname: "Driver" },
+    { vehicle_id: 2, plate_number: "TEST-2", status: "available", assigned_driver_id: null }
+  ];
+  const html = renderToStaticMarkup(createElement(VehicleManagementPanel, { vehicles, filteredVehicles: vehicles, vehicleStatusFilter: "all" }));
+  assert.equal((html.match(/role="listitem"/g)||[]).length, 2);
+  for (const label of ["Toyota RAV4","2022","0 km","Test Driver","Unassigned","Not available"]) assert.ok(html.includes(label), label);
+  assert.ok(html.includes('aria-label="View details for TEST-1"'));
+  assert.ok(html.includes('data-icon="vehicle"'));
+  assert.doesNotMatch(html, /class="vehicle-header"|class="vehicle-row"/);
+});

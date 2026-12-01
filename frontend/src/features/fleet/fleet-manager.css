@@ -241,267 +241,73 @@
   line-height: 1.45;
 }
 
+/* Responsive fleet overview and vehicle directory. */
+.fmr-fleet-overview { display:grid; gap:var(--fmr-space-4); min-width:0; }
+.fleet-manager-dashboard .fmr-fleet-overview h2,
+.fleet-manager-dashboard .fmr-vehicle-list-heading { margin:0; font-size:1.35rem; }
+.fmr-fleet-overview__header p,.fmr-vehicle-list-header p { margin:4px 0 0; color:var(--fm-muted); font-size:.9rem; }
 .fleet-manager-dashboard .fleet-status-overview {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  width: 100%;
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--fmr-space-3); width:100%;
 }
-
-.fleet-manager-dashboard .vehicle-list {
-  width: 100%;
-  min-width: 0;
-  overflow: hidden;
-  border: 1px solid var(--fm-border);
-  border-radius: var(--fm-radius-lg);
-  background: var(--fm-surface);
-  box-shadow: var(--fm-shadow-sm);
-}
-
+.fleet-manager-dashboard .fleet-status-overview .fmr-stat-card { padding:clamp(12px,2vw,20px); }
+.fleet-manager-dashboard .fleet-status-overview .fmr-stat-card__label { font-size:.8125rem; }
+.fleet-manager-dashboard .vehicle-list { display:grid; gap:var(--fmr-space-4); min-width:0; width:100%; }
 .fleet-manager-dashboard .vehicle-list-toolbar {
-  display: grid;
-  gap: 14px;
-  min-width: 0;
-  padding: 18px;
-  border-bottom: 1px solid var(--fm-border);
-  background: var(--fm-surface);
+  display:grid; gap:var(--fmr-space-3); min-width:0; padding:var(--fmr-space-4);
+  border:1px solid var(--fm-border); border-radius:var(--fm-radius-md); background:var(--fm-surface);
 }
-
-.fleet-manager-dashboard .vehicle-search-wrapper {
-  position: relative;
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-width: 0;
-}
-
-.fleet-manager-dashboard .vehicle-search-input {
-  width: 100%;
-  min-width: 0;
-  min-height: 46px;
-  padding: 10px 76px 10px 42px;
-  border: 1px solid var(--fm-border-strong);
-  border-radius: var(--fm-radius-sm);
-  background: var(--fm-surface-soft);
-  color: var(--fm-text);
-  font-size: 0.9rem;
-}
-
-.fleet-manager-dashboard .vehicle-search-input {
-  padding-left: 14px;
-}
-
-.fleet-manager-dashboard .vehicle-search-input:focus {
-  border-color: var(--fm-blue-600);
-  background: #fff;
-  box-shadow: 0 0 0 2px rgb(49 93 146 / 12%);
-}
-
-.fleet-manager-dashboard .vehicle-search-clear {
-  position: absolute;
-  right: 6px;
-  min-height: 34px;
-  padding: 6px 10px;
-  border: 1px solid var(--fm-border);
-  border-radius: 6px;
-  background: #fff;
-  color: var(--fm-muted);
-  font-size: 0.78rem;
-  box-shadow: none;
-}
-
-.fleet-manager-dashboard .vehicle-search-clear:hover:not(:disabled) {
-  border-color: var(--fm-blue-600);
-  background: var(--fm-blue-50);
-  color: var(--fm-blue-700);
-  box-shadow: none;
-}
-
-.fleet-manager-dashboard .vehicle-status-filters,
-.fleet-manager-dashboard .vehicle-filter-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.fleet-manager-dashboard .vehicle-filter-button {
-  flex: 0 1 auto;
-  min-height: 36px;
-  padding: 7px 12px;
-  border: 1px solid var(--fm-border);
-  border-radius: 999px;
-  background: #fff;
-  color: var(--fm-muted);
-  font-size: 0.78rem;
-  font-weight: 650;
-  white-space: normal;
-  box-shadow: none;
-}
-
+.fleet-manager-dashboard .vehicle-search-wrapper { display:flex; align-items:center; gap:var(--fmr-space-2); min-width:0; }
+.fleet-manager-dashboard .vehicle-search-wrapper > .fmr-icon { color:var(--fm-muted); }
+.fleet-manager-dashboard .vehicle-search-input { flex:1 1 0; width:0; min-width:0; min-height:44px; padding:10px 12px; border:1px solid var(--fmr-color-control-border); border-radius:var(--fm-radius-sm); background:var(--fm-surface); color:var(--fm-text); }
+.fleet-manager-dashboard .vehicle-search-clear { flex:none; min-height:44px; padding:8px 12px; border:1px solid var(--fm-border); background:var(--fm-surface); color:var(--fm-text); }
+.fleet-manager-dashboard .vehicle-search-clear:hover:not(:disabled) { background:var(--fmr-workspace-hover-bg); color:var(--fmr-workspace-selection-text); border-color:var(--fmr-workspace-nav-border); }
+.fleet-manager-dashboard .vehicle-status-filters { display:flex; flex-wrap:wrap; gap:var(--fmr-space-2); }
+.fleet-manager-dashboard .vehicle-filter-button { flex:0 1 auto; min-height:44px; padding:8px 12px; border:1px solid var(--fm-border); border-radius:999px; background:var(--fm-surface); color:var(--fm-muted); font-size:.8125rem; font-weight:600; box-shadow:none; }
 .fleet-manager-dashboard .vehicle-filter-button:hover:not(:disabled),
 .fleet-manager-dashboard .vehicle-filter-button:active:not(:disabled) {
   border-color: var(--fmr-workspace-nav-border);
   background: var(--fmr-workspace-hover-bg);
   color: var(--fmr-workspace-selection-text);
-  box-shadow: none;
+  box-shadow:none;
 }
-
 .fleet-manager-dashboard .vehicle-filter-button[aria-pressed="true"] {
   border-color: var(--fmr-workspace-nav-border);
   background: var(--fmr-workspace-selection-bg);
   color: var(--fmr-workspace-selection-text);
-  font-weight: 700;
+  font-weight:700;
 }
-
 .fleet-manager-dashboard .vehicle-filter-button[aria-pressed="true"]:hover:not(:disabled),
 .fleet-manager-dashboard .vehicle-filter-button[aria-pressed="true"]:active:not(:disabled) {
-  background: var(--fmr-workspace-selection-bg);
-  color: var(--fmr-workspace-selection-text);
-  border-color: var(--fmr-workspace-primary-hover);
+  background:var(--fmr-workspace-selection-bg); color:var(--fmr-workspace-selection-text); border-color:var(--fmr-workspace-primary-hover);
 }
-
-.fleet-manager-dashboard .vehicle-search-results,
-.fleet-manager-dashboard .vehicle-results-count {
-  margin: 0;
-  color: var(--fm-muted);
-  font-size: 0.82rem;
-  font-weight: 550;
+.fleet-manager-dashboard .vehicle-search-results { margin:0; color:var(--fm-muted); font-size:.875rem; }
+.fleet-manager-dashboard .vehicle-records { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,19rem),1fr)); gap:var(--fmr-space-4); align-items:stretch; }
+.fleet-manager-dashboard .fmr-vehicle-card { display:flex; flex-direction:column; gap:var(--fmr-space-3); min-width:0; border-radius:var(--fmr-radius-lg); padding:clamp(14px,2vw,20px); }
+.fmr-vehicle-card__header { display:grid; grid-template-columns:44px minmax(0,1fr); gap:var(--fmr-space-3); align-items:start; }
+.fmr-vehicle-card__icon { display:grid; place-items:center; width:44px; height:44px; border-radius:var(--fmr-radius-md); background:var(--fmr-workspace-hover-bg); color:var(--fmr-workspace-selection-text); }
+.fleet-manager-dashboard .fmr-vehicle-card__identity h3 { margin:0; font-size:1.05rem; line-height:1.4; overflow-wrap:anywhere; }
+.fmr-vehicle-card__identity p { margin:4px 0 0; color:var(--fm-muted); font-size:.875rem; }
+.fmr-vehicle-card__status { display:flex; }
+.fmr-vehicle-card__details { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--fmr-space-3); margin:0; padding-top:var(--fmr-space-3); border-top:1px solid var(--fm-border); }
+.fmr-vehicle-card__details dt { color:var(--fm-muted); font-weight:600; font-size:.75rem; }
+.fmr-vehicle-card__details dd { margin:2px 0 0; color:var(--fm-text); font-size:.9rem; font-weight:550; overflow-wrap:anywhere; }
+.fmr-vehicle-card__driver { grid-column:1/-1; }
+.fmr-vehicle-card__driver dd { display:flex; align-items:center; gap:var(--fmr-space-2); }
+.fmr-vehicle-card__driver .fmr-icon { color:var(--fm-muted); width:1rem; height:1rem; }
+.fmr-vehicle-card__driver dd > span { min-width:0; }
+.fmr-vehicle-card__actions { margin-top:auto; border-top:1px solid var(--fm-border); padding-top:var(--fmr-space-3); }
+.fmr-vehicle-card__actions > .fmr-button { width:100%; }
+@media (max-width:359px) {
+  .fleet-manager-dashboard .fleet-status-overview { grid-template-columns:minmax(0,1fr); }
 }
-
-.fleet-manager-dashboard .vehicle-header,
-.fleet-manager-dashboard .vehicle-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(110px, 160px);
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  padding: 14px 18px;
+@media (min-width:768px) {
+  .fleet-manager-dashboard .fleet-status-overview { gap:var(--fmr-space-4); }
 }
-
-.fleet-manager-dashboard .vehicle-header {
-  background: var(--fm-navy-900);
+@media (min-width:1100px) {
+  .fleet-manager-dashboard .fleet-status-overview { grid-template-columns:repeat(4,minmax(0,1fr)); }
 }
-
-.fleet-manager-dashboard .vehicle-header p {
-  margin: 0;
-  color: #fff;
-  font-size: 0.78rem;
-  font-weight: 700;
-}
-
-.fleet-manager-dashboard .vehicle-row {
-  border-bottom: 1px solid var(--fm-border);
-  background: var(--fm-surface);
-}
-
-.fleet-manager-dashboard .vehicle-row:last-child {
-  border-bottom: 0;
-}
-
-.fleet-manager-dashboard .vehicle-row:hover {
-  background: var(--fm-surface-soft);
-}
-
-.fleet-manager-dashboard .vehicle-row > p {
-  min-width: 0;
-  margin: 0;
-}
-
-.fleet-manager-dashboard .vehicle-identity {
-  display: grid;
-  justify-items: start;
-  gap: 5px;
-  min-width: 0;
-}
-
-.fleet-manager-dashboard .vehicle-identity strong {
-  color: var(--fm-heading);
-  font-size: 0.92rem;
-  overflow-wrap: anywhere;
-}
-
-.fleet-manager-dashboard .vehicle-details-trigger {
-  min-width: 0;
-}
-
-.fleet-manager-dashboard .vehicle-details-trigger button {
-  width: 100%;
-  min-height: 40px;
-  padding: 8px 10px;
-  font-size: 0.82rem;
-}
-
-@media (max-width: 480px) {
-  .fleet-manager-dashboard .vehicle-list-toolbar {
-    gap: 12px;
-    padding: 14px 12px;
-  }
-
-  .fleet-manager-dashboard .vehicle-status-filters,
-  .fleet-manager-dashboard .vehicle-filter-group {
-    gap: 7px;
-  }
-
-  .fleet-manager-dashboard .vehicle-filter-button {
-    flex: 1 1 auto;
-    padding-inline: 9px;
-    font-size: 0.74rem;
-  }
-
-  .fleet-manager-dashboard .vehicle-header,
-  .fleet-manager-dashboard .vehicle-row {
-    grid-template-columns: minmax(0, 1fr) minmax(96px, 112px);
-    gap: 8px;
-    padding: 12px 10px;
-  }
-
-  .fleet-manager-dashboard .vehicle-header p {
-    font-size: 0.7rem;
-  }
-
-  .fleet-manager-dashboard .vehicle-details-trigger button {
-    min-height: 40px;
-    padding-inline: 6px;
-    font-size: 0.74rem;
-  }
-
-  .fleet-manager-dashboard .vehicle-search-results,
-  .fleet-manager-dashboard .vehicle-results-count {
-    font-size: 0.76rem;
-  }
-
-}
-
-.fleet-manager-dashboard .vehicle-list-toolbar {
-  display: grid;
-  gap: 16px;
-  padding: 18px;
-  border-bottom: 1px solid var(--fm-border);
-  background: var(--fm-surface);
-}
-
-.fleet-manager-dashboard .vehicle-search-wrapper {
-  position: relative;
-  width: 100%;
-  min-width: 0;
-}
-
-.fleet-manager-dashboard .vehicle-search-input {
-  width: 100%;
-  min-height: 46px;
-  padding: 11px 14px;
-  border: 1px solid var(--fm-border-strong);
-  border-radius: var(--fm-radius-sm);
-  background: var(--fm-surface-soft);
-  font-size: 0.9rem;
-}
-
-.fleet-manager-dashboard .vehicle-search-input:focus {
-  border-color: var(--fm-blue-600);
-  background: #fff;
-  box-shadow: 0 0 0 2px rgb(49 93 146 / 12%);
+@media (max-width:480px) {
+  .fleet-manager-dashboard .vehicle-filter-button { flex:1 1 auto; }
 }
 
 .fleet-manager-dashboard .maintenance-section {
@@ -557,50 +363,7 @@
   padding: 2px 0 0;
 }
 
-@media (min-width: 480px) {
-  .fleet-manager-dashboard .fleet-status-overview {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-}
-
-@media (min-width: 768px) {
-  .fleet-manager-dashboard .fleet-status-overview {
-    gap: 16px;
-  }
-
-}
-
-@media (min-width: 1024px) {
-  .fleet-manager-dashboard .vehicle-list {
-    overflow: hidden;
-  }
-
-  .fleet-manager-dashboard .vehicle-header,
-  .fleet-manager-dashboard .vehicle-row {
-    grid-template-columns: minmax(0, 1fr) minmax(140px, 180px);
-    gap: 16px;
-    padding-inline: 18px;
-  }
-
-}
-
-@media (min-width: 1400px) {
-  .fleet-manager-dashboard {
-    --fm-page-gutter: 32px;
-  }
-
-  .fleet-manager-dashboard .vehicle-header,
-  .fleet-manager-dashboard .vehicle-row {
-    gap: 14px;
-    padding-inline: 20px;
-  }
-
-  .fleet-manager-dashboard .vehicle-row > p {
-    font-size: 0.84rem;
-  }
-
-}
+@media (min-width: 1400px) { .fleet-manager-dashboard { --fm-page-gutter:32px; } }
 
 @media (prefers-reduced-motion: reduce) {
   .fleet-manager-dashboard *,
@@ -631,36 +394,6 @@
 
 }
 
-@media (max-width: 767px) {
-  .fleet-manager-dashboard .vehicle-header,
-  .fleet-manager-dashboard .vehicle-row {
-    grid-template-columns: minmax(0, 1fr) minmax(112px, 132px);
-    gap: 10px;
-    padding: 12px;
-  }
-
-  .fleet-manager-dashboard .vehicle-header p {
-    font-size: 0.72rem;
-  }
-
-  .fleet-manager-dashboard .vehicle-details-trigger button {
-    min-height: 42px;
-    padding-inline: 8px;
-    font-size: 0.78rem;
-  }
-
-  .fleet-manager-dashboard .vehicle-list-toolbar {
-    padding: 14px 12px;
-    gap: 13px;
-  }
-
-  .fleet-manager-dashboard .vehicle-filter-button {
-    flex: 1 1 auto;
-    padding-inline: 10px;
-  }
-
-}
-
 .fleet-manager-dashboard .fmr-fleet-load-error {
   display: grid;
   gap: var(--fmr-space-4);
@@ -683,18 +416,7 @@
   background:var(--fmr-color-background); color:var(--fmr-color-text-muted);
 }
 
-/* Visible keyboard focus and full-size targets for the remaining legacy vehicle controls. */
-.fleet-manager-dashboard .vehicle-search-input { border-color:var(--fmr-color-control-border); }
 .fleet-manager-dashboard .vehicle-search-input:focus-visible { outline:2px solid var(--fmr-color-focus); outline-offset:2px; }
-.fleet-manager-dashboard .vehicle-filter-button,
-.fleet-manager-dashboard .vehicle-details-trigger button { min-height:var(--fmr-control-height); }
-.fleet-manager-dashboard .vehicle-search-clear { position:static; flex:none; min-height:var(--fmr-control-height); }
-.fleet-manager-dashboard .vehicle-search-wrapper { gap:var(--fmr-space-2); }
-.fleet-manager-dashboard .vehicle-search-input { flex:1 1 0; width:auto; min-width:0; }
-@media (forced-colors:active) {
-  .fleet-manager-dashboard .vehicle-search-input:focus-visible { outline-color:Highlight; }
-}
-.fleet-manager-dashboard .fmr-vehicle-list-heading { margin:0; padding:var(--fmr-space-4); border-bottom:1px solid var(--fmr-color-border); }
 
 @media (forced-colors: active) {
   .fleet-manager-dashboard .vehicle-filter-button[aria-pressed="true"] {
