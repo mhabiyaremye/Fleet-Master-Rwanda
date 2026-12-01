@@ -1,0 +1,29 @@
+.fmr-status-badge {
+  --badge-fg: var(--fmr-color-text-muted);
+  --badge-bg: var(--fmr-color-background);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fmr-space-2);
+  max-width: 100%;
+  padding: var(--fmr-space-1) var(--fmr-space-3);
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
+  font: 600 0.8125rem / 1.5 var(--fmr-font-family);
+  overflow-wrap: anywhere;
+}
+.fmr-status-badge--info { --badge-fg: var(--fmr-color-primary-hover); --badge-bg: var(--fmr-color-primary-subtle); }
+.fmr-status-badge--success { --badge-fg: var(--fmr-color-success); --badge-bg: var(--fmr-color-success-bg); }
+.fmr-status-badge--warning { --badge-fg: var(--fmr-color-warning); --badge-bg: var(--fmr-color-warning-bg); }
+.fmr-status-badge--danger { --badge-fg: var(--fmr-color-danger); --badge-bg: var(--fmr-color-danger-bg); }
+.fmr-status-badge__dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+@media (forced-colors: active) {
+  .fmr-status-badge { color: CanvasText; background: Canvas; }
+}
