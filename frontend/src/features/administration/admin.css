@@ -1,27 +1,27 @@
 /* ==================================================
    General 
    ================================================= */
-.dashboard-heading {
+:where(.admin-dashboard) .dashboard-heading {
   margin-bottom: 1.5rem;
 }
-.dashboard-heading h2 {
+:where(.admin-dashboard) .dashboard-heading h2 {
   margin: 0;
   margin-bottom: 1rem;
   font-size: 1.6rem;
   font-weight: 700;
   color: #0f172a;
 }
-.dashboard-heading p {
+:where(.admin-dashboard) .dashboard-heading p {
   margin: 0;
   color: #64748b;
   font-size: 0.95rem;
 }
-.dashboard-cards {
+:where(.admin-dashboard) .dashboard-cards {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 1rem;
 }
-.dashboard-card {
+:where(.admin-dashboard) .dashboard-card {
   background-color: white;
   padding: 1.25rem;
   border-radius: 1rem;
@@ -29,13 +29,13 @@
   border: 0.0625rem solid #e2e8f0;
   box-shadow: 0 0.2rem 0.75rem rgba(15, 23, 42, 0.07);
 }
-.dashboard-card h3 {
+:where(.admin-dashboard) .dashboard-card h3 {
   margin: 0;
   font-size: 2rem;
   font-weight: 700;
   color: #0f172a;
 }
-.dashboard-card p {
+:where(.admin-dashboard) .dashboard-card p {
   margin: 0 0 0.75rem;
   font-size: 0.85rem;
   font-weight: 600;
@@ -138,7 +138,7 @@
    MESSAGE
 ========================= */
 
-.message {
+:where(.admin-dashboard) .message {
   width: 100%;
   max-width: 1100px;
   margin: 0 auto 1.5rem;
@@ -555,7 +555,7 @@ account-management-button
 ================================================== */
 
 @media (min-width: 768px) and (max-width: 999px) {
-  .dashboard-cards {
+  :where(.admin-dashboard) .dashboard-cards {
     grid-template-columns: repeat(2, 1fr);
   }
 
@@ -633,7 +633,7 @@ account-management-button
 ================================================== */
 
 @media (min-width: 481px) and (max-width: 767px) {
-  .dashboard-cards {
+  :where(.admin-dashboard) .dashboard-cards {
     grid-template-columns: repeat(2, 1fr);
   }
 
@@ -733,7 +733,7 @@ account-management-button
 ================================================== */
 
 @media (max-width: 480px) {
-  .dashboard-cards {
+  :where(.admin-dashboard) .dashboard-cards {
     grid-template-columns: 1fr;
   }
 
@@ -852,32 +852,7 @@ account-management-button
     width: 100%;
   }
 
-  .message {
+  :where(.admin-dashboard) .message {
     margin-bottom: 1rem;
-  }
-}
-
-/* ==================================================
-   BELOW 320PX
-================================================== */
-
-@media (max-width: 319px) {
-  .admin-dashboard {
-    display: none;
-  }
-
-  body::before {
-    content: "This application requires a screen width of at least 320px.";
-
-    display: block;
-
-    padding: 2rem 1rem;
-
-    color: #0f172a;
-
-    text-align: center;
-
-    font-size: 1rem;
-    font-weight: 600;
   }
 }

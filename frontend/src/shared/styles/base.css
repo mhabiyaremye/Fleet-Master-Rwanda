@@ -1,0 +1,23 @@
+/* Shared document defaults. Feature styles own their layouts. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  min-width: 320px;
+}
+
+/* Keep a visible keyboard focus indicator without resetting mouse focus. */
+:where(button, input, select, textarea, a[href]):focus-visible {
+  outline: 2px solid var(--fmr-color-focus);
+  outline-offset: 3px;
+}

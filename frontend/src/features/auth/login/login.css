@@ -1,4 +1,4 @@
-h1 {
+.log-in-page h1 {
   padding: 0;
   margin-bottom: 2rem;
   color: rgba(102, 107, 105, 0.38);
@@ -23,7 +23,7 @@ h1 {
   gap: 1rem;
 }
 .log-in-page input,
-button {
+.log-in-page button {
   width: 16rem;
   height: 2.5rem;
 }
@@ -35,14 +35,9 @@ button {
   border: none;
   margin-bottom: 1rem;
 }
-.log-in-page button:hover {
-  font-size: larger;
-  font-weight: 700;
-  opacity: 1rem;
-}
-.authlink:link {
+.log-in-page .authlink:link {
   color: white;
 }
-.authlink:visited {
+.log-in-page .authlink:visited {
   color: rgb(191, 222, 186);
 }
