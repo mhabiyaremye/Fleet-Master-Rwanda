@@ -1,0 +1,15 @@
+.fmr-vehicle-registration { max-width: 900px; }
+.fmr-vehicle-registration__intro { margin: 0 0 var(--fmr-space-5); color: var(--fmr-color-text-muted); }
+.fmr-vehicle-registration__form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fmr-space-4); align-items: start; }
+.fmr-vehicle-registration__feedback { grid-column: 1 / -1; display: grid; gap: var(--fmr-space-2); }
+.fleet-manager-dashboard .fmr-vehicle-registration input.fmr-field__control { border-color: var(--fmr-color-control-border); }
+.fleet-manager-dashboard .fmr-vehicle-registration input.fmr-field__control:focus-visible,
+.fleet-manager-dashboard .fmr-vehicle-registration button.fmr-button:focus-visible {
+  outline: 2px solid var(--fmr-color-focus);
+  outline-offset: 2px;
+}
+.fleet-manager-dashboard .fmr-vehicle-registration input.fmr-field__control:disabled { background: var(--fmr-color-background); }
+@media (min-width: 720px) {
+  .fmr-vehicle-registration__form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fmr-vehicle-registration__form > .fmr-button { justify-self: start; }
+}

@@ -1,9 +1,10 @@
 import { apiFetch } from "../../services/api.js";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import "./fleet-manager.css";
 import FleetNavigation from "./components/FleetNavigation.jsx";
 import FleetOverview from "./components/FleetOverview.jsx";
 import VehicleRegistration from "./vehicles/VehicleRegistration.jsx";
+import { validateVehicleRegistration, readVehicleCreationResponse } from "./vehicles/vehicle-registration.js";
 import MaintenancePanel from "./maintenance/MaintenancePanel.jsx";
 import FuelPlanningPanel from "./fuel-planning/FuelPlanningPanel.jsx";
 import VehicleManagementPanel from "./vehicles/VehicleManagementPanel.jsx";
@@ -21,7 +22,10 @@ function FleetManager() {
   // Vehicle records and dashboard navigation
   const [vehicles, setVehicles] = useState([]);
   const [fleetView, setFleetView] = useState("overview");
-  const [message, setMessage] = useState("");
+  const [vehicleSaving, setVehicleSaving] = useState(false);
+  const [vehicleSaveError, setVehicleSaveError] = useState("");
+  const [vehicleSaveSuccess, setVehicleSaveSuccess] = useState("");
+  const vehicleSaveInFlight = useRef(false);
   const [vehicleLoadState, setVehicleLoadState] = useState("loading");
   const [vehicleLoadMessage, setVehicleLoadMessage] = useState("");
   const [vehicleLoadAttempt, setVehicleLoadAttempt] = useState(0);
@@ -461,71 +465,61 @@ function FleetManager() {
   // VEHICLE CREATION
   // =========================================================
 
-  function handleAddVehicle(event) {
-    setMessage("");
+  async function handleAddVehicle(event) {
     event.preventDefault();
+    if (vehicleSaveInFlight.current) return;
+    setVehicleSaveError("");
+    setVehicleSaveSuccess("");
 
-    const token = sessionStorage.getItem("token");
-
-    if (!token) {
-      setMessage("Your session has expired. Please log in again.");
+    const validation = validateVehicleRegistration({
+      plateNumber, make, model, year, currentOdometer,
+    });
+    if (!validation.ok) {
+      setVehicleSaveError(validation.message);
       return;
     }
 
-    apiFetch("/vehicles", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        plate_number: plateNumber,
-        make: make,
-        model: model,
-        year: year,
-        current_odometer: currentOdometer,
-      }),
-    })
-      .then(function (response) {
-        return response.json();
-      })
-      .then(function (data) {
-        console.log(data);
-
-        if (!data.success) {
-          setMessage(data.message);
-
-          setTimeout(function () {
-            setMessage("");
-          }, 3000);
-
-          return;
-        }
-
-        setVehicles(function (currentVehicles) {
-          return [...currentVehicles, data.vehicle];
-        });
-
-        setMessage(data.message);
-
-        setTimeout(function () {
-          setMessage("");
-        }, 3000);
-
-        setPlateNumber("");
-        setMake("");
-        setModel("");
-        setYear("");
-        setCurrentOdometer("");
-      })
-      .catch(function (error) {
-        console.log(error);
-        setMessage("Unable to connect to the server");
-
-        setTimeout(function () {
-          setMessage("");
-        }, 5000);
+    vehicleSaveInFlight.current = true;
+    setVehicleSaving(true);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    try {
+      const token = sessionStorage.getItem("token");
+      if (!token) {
+        setVehicleSaveError("Your session has expired. Please sign in again.");
+        return;
+      }
+      const response = await apiFetch("/vehicles", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        signal: controller.signal,
+        body: JSON.stringify(validation.payload),
       });
+      const result = await readVehicleCreationResponse(response);
+      if (!result.ok) {
+        setVehicleSaveError(result.message);
+        return;
+      }
+
+      setVehicles((current) => current.some((vehicle) => vehicle.vehicle_id === result.vehicle.vehicle_id)
+        ? current
+        : [...current, result.vehicle]);
+      setVehicleSaveSuccess("Vehicle registered successfully.");
+      setPlateNumber("");
+      setMake("");
+      setModel("");
+      setYear("");
+      setCurrentOdometer("");
+    } catch {
+      setVehicleSaveError("Unable to confirm registration. Check the vehicle list after refreshing before trying again.");
+    } finally {
+      clearTimeout(timeout);
+      vehicleSaveInFlight.current = false;
+      setVehicleSaving(false);
+    }
   }
 
   // =========================================================
@@ -1003,7 +997,9 @@ function FleetManager() {
                 currentOdometer={currentOdometer}
                 setCurrentOdometer={setCurrentOdometer}
                 handleAddVehicle={handleAddVehicle}
-                message={message}
+                saving={vehicleSaving}
+                error={vehicleSaveError}
+                success={vehicleSaveSuccess}
               />
             )}
 

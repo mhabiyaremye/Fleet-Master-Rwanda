@@ -12,6 +12,7 @@ let FleetOverview;
 let FleetNavigation;
 let VehicleManagementPanel;
 let FleetLoadState;
+let VehicleRegistration;
 
 before(async () => {
   vite = await createServer({
@@ -30,6 +31,7 @@ before(async () => {
   ));
   ({ default: VehicleManagementPanel } = await vite.ssrLoadModule("/src/features/fleet/vehicles/VehicleManagementPanel.jsx"));
   ({ default: FleetLoadState } = await vite.ssrLoadModule("/src/features/fleet/components/FleetLoadState.jsx"));
+  ({ default: VehicleRegistration } = await vite.ssrLoadModule("/src/features/fleet/vehicles/VehicleRegistration.jsx"));
 }, { timeout: 30000 });
 
 after(async () => {
@@ -120,4 +122,32 @@ test("fleet loading and error states present different feedback", () => {
   assert.match(failure, /role="alert"/);
   assert.ok(failure.includes("Retry loading"));
   assert.equal(renderToStaticMarkup(createElement(FleetLoadState, { state: "ready" })), "");
+});
+
+test("vehicle registration exposes labeled required fields and numeric constraints", () => {
+  const html = renderToStaticMarkup(createElement(VehicleRegistration));
+  for (const id of ["plate-number", "vehicle-make", "vehicle-model", "vehicle-year", "current-odometer"]) {
+    assert.ok(html.includes(`for="${id}"`));
+    assert.ok(html.includes(`id="${id}"`));
+  }
+  assert.equal((html.match(/required=""/g) || []).length, 5);
+  assert.match(html, /min="1980"/);
+  assert.match(html, /max="2147483647"/);
+  assert.match(html, /type="submit"/);
+});
+
+test("vehicle registration loading state disables submission and fields", () => {
+  const html = renderToStaticMarkup(createElement(VehicleRegistration, { saving: true }));
+  assert.equal((html.match(/disabled=""/g) || []).length, 6);
+  assert.match(html, /aria-busy="true"/);
+  assert.ok(html.includes("Registering"));
+});
+
+test("vehicle registration distinguishes errors from success", () => {
+  const failure = renderToStaticMarkup(createElement(VehicleRegistration, { error: "Registration rejected" }));
+  assert.match(failure, /role="alert"/);
+  assert.ok(failure.includes("Registration rejected"));
+  const success = renderToStaticMarkup(createElement(VehicleRegistration, { success: "Vehicle registered" }));
+  assert.match(success, /role="status"/);
+  assert.ok(success.includes("Vehicle registered"));
 });
