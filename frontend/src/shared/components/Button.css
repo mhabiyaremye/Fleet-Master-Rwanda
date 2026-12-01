@@ -1,0 +1,122 @@
+/* Shared buttons; opt in through Button.jsx. No global element rules. */
+.fmr-button {
+  --button-bg: var(--fmr-color-primary);
+  --button-fg: var(--fmr-color-on-primary);
+  --button-border: transparent;
+  --button-hover-bg: var(--fmr-color-primary-hover);
+  --button-hover-fg: var(--button-fg);
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--fmr-space-2);
+  min-width: 0;
+  max-width: 100%;
+  width: auto;
+  min-height: var(--fmr-control-height);
+  height: auto;
+  padding: var(--fmr-space-2) var(--fmr-space-4);
+  margin: 0;
+  border: 1px solid var(--button-border);
+  border-radius: var(--fmr-radius-sm);
+  background: var(--button-bg);
+  color: var(--button-fg);
+  font: 600 0.9375rem / 1.4 var(--fmr-font-family);
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.fmr-button--secondary {
+  --button-bg: var(--fmr-color-surface);
+  --button-fg: var(--fmr-color-text);
+  --button-border: var(--fmr-color-border-strong);
+  --button-hover-bg: var(--fmr-color-background);
+}
+
+.fmr-button--success {
+  --button-bg: var(--fmr-color-success);
+  --button-hover-bg: #166534;
+}
+
+.fmr-button--danger {
+  --button-bg: var(--fmr-color-danger);
+  --button-hover-bg: #912018;
+}
+
+.fmr-button--outline {
+  --button-bg: var(--fmr-color-surface);
+  --button-fg: var(--fmr-color-primary);
+  --button-border: var(--fmr-color-primary);
+  --button-hover-bg: var(--fmr-color-primary-subtle);
+}
+
+.fmr-button--ghost {
+  --button-bg: transparent;
+  --button-fg: var(--fmr-color-primary);
+  --button-hover-bg: var(--fmr-color-primary-subtle);
+}
+
+.fmr-button--sm {
+  padding-inline: var(--fmr-space-3);
+  font-size: 0.875rem;
+}
+
+.fmr-button--lg {
+  min-height: 48px;
+  padding-inline: var(--fmr-space-6);
+  font-size: 1rem;
+}
+
+.fmr-button__label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) {
+  .fmr-button:not(:disabled):hover {
+    background: var(--button-hover-bg);
+    color: var(--button-hover-fg);
+  }
+}
+
+.fmr-button:focus-visible {
+  outline: 2px solid var(--fmr-color-focus);
+  outline-offset: 3px;
+}
+
+.fmr-button:disabled {
+  background: var(--fmr-color-background);
+  color: var(--fmr-color-text-muted);
+  border-color: var(--fmr-color-border);
+  cursor: not-allowed;
+}
+
+.fmr-button[aria-busy="true"] {
+  cursor: progress;
+}
+
+.fmr-button__spinner {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: fmr-button-spin 700ms linear infinite;
+}
+
+@keyframes fmr-button-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fmr-button { transition: none; }
+  .fmr-button__spinner { animation: none; }
+}
+
+@media (forced-colors: active) {
+  .fmr-button { border-color: ButtonText; }
+  .fmr-button:focus-visible { outline-color: Highlight; }
+  .fmr-button:disabled { border-color: GrayText; color: GrayText; }
+}
