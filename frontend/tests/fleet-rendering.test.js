@@ -226,3 +226,9 @@ test("fleet refresh and retry controls cannot interrupt pending operations", () 
     assert.match(html, /<button[^>]*disabled=""/);
   }
 });
+
+test("vehicle list provides a section heading and announces filtered record counts", () => {
+  const html = renderToStaticMarkup(createElement(VehicleManagementPanel, { vehicles: [], filteredVehicles: [], vehicleStatusFilter: "all" }));
+  assert.match(html, /<h2[^>]*>Vehicles<\/h2>/);
+  assert.match(html, /class="vehicle-search-results" role="status"/);
+});

@@ -37,6 +37,7 @@ export default function VehicleManagementPanel({
 }) {
   return (
     <section className="vehicle-list" aria-label="Fleet vehicles">
+      <h2 className="fmr-vehicle-list-heading">Vehicles</h2>
       {/* VEHICLE SEARCH AND STATUS FILTERS */}
       <div className="vehicle-list-toolbar">
         <div className="vehicle-search-wrapper">
@@ -142,7 +143,7 @@ export default function VehicleManagementPanel({
           </button>
         </div>
 
-        <p className="vehicle-search-results">
+        <p className="vehicle-search-results" role="status">
           Showing {filteredVehicles.length} of {vehicles.length}{" "}
           vehicles
         </p>

@@ -14,7 +14,11 @@ export default function Dialog({ title, children, busy = false, onClose }) {
     dialog.showModal();
     return () => {
       if (dialog.open) dialog.close();
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+      if (previous instanceof HTMLElement && previous.isConnected && !previous.matches(":disabled")) {
+        previous.focus();
+      } else if (document.getElementById("dashboard-main")) {
+        document.getElementById("dashboard-main").focus();
+      }
     };
   }, []);
 

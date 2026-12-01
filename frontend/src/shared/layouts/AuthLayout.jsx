@@ -9,7 +9,7 @@ export default function AuthLayout({ title, description, children, footer }) {
     <main className="fmr-auth-layout" aria-labelledby={titleId}>
       <aside className="fmr-auth-brand" aria-label="About Fleet Master Rwanda">
         <div className="fmr-auth-brand__identity">
-          <span className="fmr-auth-brand__mark" aria-hidden="true">FM</span>
+          <span className="fmr-auth-brand__mark" aria-hidden="true">FMR</span>
           <span>Fleet Master Rwanda</span>
         </div>
         <div className="fmr-auth-brand__content">
