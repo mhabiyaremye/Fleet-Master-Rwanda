@@ -2,10 +2,16 @@ import StatusBadge from "../../../shared/components/StatusBadge.jsx";
 import EmptyState from "../../../shared/components/EmptyState.jsx";
 import Button from "../../../shared/components/Button.jsx";
 import { describeVehicleStatus } from "./vehicle-status.js";
+import VehicleDialogs from "./VehicleDialogs.jsx";
 
 export default function VehicleManagementPanel({
   assignmentMessage,
   assignmentSuccess,
+  assignmentSaving,
+  driversLoading,
+  driversLoaded,
+  onRetryDrivers,
+  onCloseDialog,
   availableVehicles,
   employees,
   filteredVehicles,
@@ -16,10 +22,7 @@ export default function VehicleManagementPanel({
   selectedEmployee,
   selectedVehicle,
   setAssignmentMessage,
-  setAssignmentSuccess,
   setSelectedEmployee,
-  setSelectedVehicle,
-  setVehicleDetails,
   setVehicleSearch,
   setVehicleStatusFilter,
   unassignMessage,
@@ -195,207 +198,26 @@ export default function VehicleManagementPanel({
         />
       )}
 
-      {/* VEHICLE DETAILS DIALOG */}
-      {vehicleDetails && (
-        <div className="vehicle-details-modal-overlay">
-          <section
-            className="vehicle-details-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="vehicle-details-title"
-          >
-            <div className="vehicle-details-header">
-              <div>
-                <h2 id="vehicle-details-title">Vehicle Details</h2>
-
-                <p>
-                  Complete information for{" "}
-                  {vehicleDetails.plate_number}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                className="vehicle-details-close"
-                aria-label="Close vehicle details"
-                onClick={function () {
-                  setVehicleDetails(null);
-                }}
-              >
-                Close
-              </button>
-            </div>
-
-            {/* Vehicle information */}
-            <div className="vehicle-details-grid">
-              <div className="vehicle-details-item">
-                <span>Plate Number</span>
-                <strong>{vehicleDetails.plate_number}</strong>
-              </div>
-
-              <div className="vehicle-details-item">
-                <span>Make</span>
-                <strong>{vehicleDetails.make}</strong>
-              </div>
-
-              <div className="vehicle-details-item">
-                <span>Model</span>
-                <strong>{vehicleDetails.model}</strong>
-              </div>
-
-              <div className="vehicle-details-item">
-                <span>Year</span>
-                <strong>{vehicleDetails.year}</strong>
-              </div>
-
-              <div className="vehicle-details-item">
-                <span>Odometer</span>
-                <strong>{vehicleDetails.current_odometer}</strong>
-              </div>
-
-              <div className="vehicle-details-item">
-                <span>Status</span>
-                <strong>{vehicleDetails.status}</strong>
-              </div>
-
-              <div className="vehicle-details-item">
-                <span>Assigned Driver</span>
-                <strong>
-                  {vehicleDetails.assigned_driver_id
-                    ? `${vehicleDetails.firstname} ${vehicleDetails.lastname}`
-                    : "Unassigned"}
-                </strong>
-              </div>
-            </div>
-
-            {/* Vehicle management actions */}
-            <div className="vehicle-details-actions">
-              {!vehicleDetails.assigned_driver_id &&
-                vehicleDetails.status === "available" && (
-                  <button
-                    type="button"
-                    onClick={handleAssignFromDetails}
-                  >
-                    Assign Driver
-                  </button>
-                )}
-              {vehicleDetails.assigned_driver_id &&
-                vehicleDetails.status === "in use" && (
-                  <button
-                    type="button"
-                    disabled={unassigningVehicleId !== null}
-                    onClick={() =>
-                      handleUnassignVehicle(vehicleDetails)
-                    }
-                  >
-                    {unassigningVehicleId ===
-                    vehicleDetails.vehicle_id
-                      ? "Unassigning..."
-                      : "Unassign Driver"}
-                  </button>
-                )}
-              {unassignMessage && (
-                <p className="message" role="status">
-                  {unassignMessage}
-                </p>
-              )}
-            </div>
-          </section>
-        </div>
-      )}
-
-      {/* DRIVER ASSIGNMENT MODAL */}
-      {selectedVehicle && (
-        <div className="assignment-modal-overlay">
-          <section
-            className="assignment-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="assignment-modal-title"
-          >
-            {!assignmentSuccess ? (
-              <>
-                <h2 id="assignment-modal-title">Assign Vehicle</h2>
-
-                <p>Vehicle: {selectedVehicle.plate_number}</p>
-
-                <label
-                  className="assignment-select-label"
-                  htmlFor="assignment-employee"
-                >
-                  Select an approved employee
-                </label>
-                <select
-                  id="assignment-employee"
-                  value={selectedEmployee}
-                  onChange={function (event) {
-                    setSelectedEmployee(event.target.value);
-                    setAssignmentMessage("");
-
-
-                  }}
-                >
-                  <option value="">Select Employee</option>
-
-                  {employees.map(function (employee) {
-                    return (
-                      <option
-                        key={employee.employee_id}
-                        value={employee.employee_id}
-                      >
-                        {employee.firstname} {employee.lastname} (
-                        {employee.employee_id})
-                      </option>
-                    );
-                  })}
-                </select>
-
-                <p className="assignment-message">
-                  {assignmentMessage}
-                </p>
-
-                <button
-                  type="button"
-                  onClick={handleSubmitAssignment}
-                >
-                  Assign
-                </button>
-
-                <button
-                  type="button"
-                  onClick={function () {
-                    setSelectedVehicle(null);
-                    setSelectedEmployee("");
-                    setAssignmentMessage("");
-                    setAssignmentSuccess(false);
-                  }}
-                >
-                  Cancel
-                </button>
-              </>
-            ) : (
-              <div className="assignment-success">
-                <h2 id="assignment-modal-title">
-                  Vehicle Assigned Successfully
-                </h2>
-
-                <p>The vehicle has been assigned successfully.</p>
-
-                <button
-                  type="button"
-                  onClick={function () {
-                    setAssignmentSuccess(false);
-                    setSelectedVehicle(null);
-                    setSelectedEmployee("");
-                    setAssignmentMessage("");
-                  }}
-                >
-                  Done
-                </button>
-              </div>
-            )}
-          </section>
-        </div>
+      {(vehicleDetails || selectedVehicle) && (
+        <VehicleDialogs
+          vehicleDetails={vehicleDetails}
+          selectedVehicle={selectedVehicle}
+          employees={employees}
+          selectedEmployee={selectedEmployee}
+          assignmentMessage={assignmentMessage}
+          assignmentSuccess={assignmentSuccess}
+          assignmentSaving={assignmentSaving}
+          driversLoading={driversLoading}
+          driversLoaded={driversLoaded}
+          unassignMessage={unassignMessage}
+          unassigningVehicleId={unassigningVehicleId}
+          onClose={onCloseDialog}
+          onRetryDrivers={onRetryDrivers}
+          onAssign={handleAssignFromDetails}
+          onSubmitAssignment={handleSubmitAssignment}
+          onUnassign={handleUnassignVehicle}
+          onSelectDriver={(value) => { setSelectedEmployee(value); setAssignmentMessage(""); }}
+        />
       )}
     </section>
   );

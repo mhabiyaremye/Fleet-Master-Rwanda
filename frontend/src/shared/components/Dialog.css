@@ -1,0 +1,29 @@
+.fmr-dialog {
+  width: min(620px, calc(100% - 2rem));
+  max-width: none;
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: clamp(1rem, 4vw, 1.75rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--fmr-color-border);
+  border-radius: var(--fmr-radius-lg);
+  background: var(--fmr-color-surface);
+  color: var(--fmr-color-text);
+  box-shadow: var(--fmr-shadow-lg);
+  font-family: var(--fmr-font-family);
+}
+.fmr-dialog::backdrop { background: rgb(16 26 44 / 68%); }
+.fmr-dialog__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fmr-space-3);
+  padding-bottom: var(--fmr-space-4);
+  border-bottom: 1px solid var(--fmr-color-border);
+}
+.fmr-dialog__header h2 { margin: 0; font-size: 1.25rem; overflow-wrap: anywhere; }
+.fmr-dialog__body { display: grid; gap: var(--fmr-space-4); padding-top: var(--fmr-space-4); }
+@media (forced-colors: active) { .fmr-dialog { border-color: CanvasText; } }

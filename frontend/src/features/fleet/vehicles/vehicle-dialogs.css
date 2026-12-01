@@ -1,0 +1,13 @@
+.fmr-vehicle-dialog__subtitle { margin: 0; color: var(--fmr-color-text-muted); font-weight: 600; }
+.fmr-vehicle-dialog__form { display: grid; gap: var(--fmr-space-4); }
+.fmr-vehicle-dialog__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--fmr-space-3); margin: 0; }
+.fmr-vehicle-dialog__grid > div { min-width: 0; padding: var(--fmr-space-3); background: var(--fmr-color-surface-soft); border: 1px solid var(--fmr-color-border); border-radius: var(--fmr-radius-sm); }
+.fmr-vehicle-dialog__grid dt { color: var(--fmr-color-text-muted); font-size: 0.875rem; }
+.fmr-vehicle-dialog__grid dd { margin: var(--fmr-space-1) 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.fmr-vehicle-dialog__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--fmr-space-3); }
+/* Legacy fleet selectors have higher specificity than the shared primitives. */
+.fleet-manager-dashboard .fmr-dialog .fmr-button { background: var(--button-bg); color: var(--button-fg); border-color: var(--button-border); }
+.fleet-manager-dashboard .fmr-dialog .fmr-button:disabled { background: var(--fmr-color-background); color: var(--fmr-color-text-muted); opacity: 1; }
+.fleet-manager-dashboard .fmr-dialog .fmr-button:not(:disabled):hover { background: var(--button-hover-bg); color: var(--button-hover-fg); }
+.fleet-manager-dashboard .fmr-dialog :is(.fmr-button, .fmr-field__control):focus-visible { outline: 2px solid var(--fmr-color-focus); outline-offset: 2px; }
+@media (max-width: 480px) { .fmr-vehicle-dialog__grid { grid-template-columns: minmax(0, 1fr); } .fmr-vehicle-dialog__actions > button { width: 100%; } }

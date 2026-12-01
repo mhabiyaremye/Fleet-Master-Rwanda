@@ -13,6 +13,7 @@ let FleetNavigation;
 let VehicleManagementPanel;
 let FleetLoadState;
 let VehicleRegistration;
+let VehicleDialogs;
 
 before(async () => {
   vite = await createServer({
@@ -32,6 +33,7 @@ before(async () => {
   ({ default: VehicleManagementPanel } = await vite.ssrLoadModule("/src/features/fleet/vehicles/VehicleManagementPanel.jsx"));
   ({ default: FleetLoadState } = await vite.ssrLoadModule("/src/features/fleet/components/FleetLoadState.jsx"));
   ({ default: VehicleRegistration } = await vite.ssrLoadModule("/src/features/fleet/vehicles/VehicleRegistration.jsx"));
+  ({ default: VehicleDialogs } = await vite.ssrLoadModule("/src/features/fleet/vehicles/VehicleDialogs.jsx"));
 }, { timeout: 30000 });
 
 after(async () => {
@@ -150,4 +152,28 @@ test("vehicle registration distinguishes errors from success", () => {
   const success = renderToStaticMarkup(createElement(VehicleRegistration, { success: "Vehicle registered" }));
   assert.match(success, /role="status"/);
   assert.ok(success.includes("Vehicle registered"));
+});
+
+test("vehicle details use native dialog and only expose eligible assignment actions", () => {
+  const vehicle = { vehicle_id: 1, plate_number: "TEST-1", status: "available", assigned_driver_id: null, current_odometer: 0 };
+  const html = renderToStaticMarkup(createElement(VehicleDialogs, { vehicleDetails: vehicle }));
+  assert.match(html, /<dialog[^>]*aria-labelledby=/);
+  assert.ok(html.includes("Assign driver"));
+  assert.ok(!html.includes("Unassign driver"));
+  const maintenance = renderToStaticMarkup(createElement(VehicleDialogs, { vehicleDetails: { ...vehicle, status: "maintenance" } }));
+  assert.ok(!maintenance.includes("Assign driver"));
+});
+test("assignment displays distinct driver loading and empty states", () => {
+  const selectedVehicle = { vehicle_id: 1, plate_number: "TEST-1", status: "available" };
+  const loading = renderToStaticMarkup(createElement(VehicleDialogs, { selectedVehicle, driversLoading: true }));
+  assert.ok(loading.includes("Loading approved drivers"));
+  assert.ok(!loading.includes("No approved drivers found"));
+  const empty = renderToStaticMarkup(createElement(VehicleDialogs, { selectedVehicle, driversLoaded: true }));
+  assert.ok(empty.includes("No approved drivers found"));
+});
+test("pending assignment disables close and submission", () => {
+  const html = renderToStaticMarkup(createElement(VehicleDialogs, { selectedVehicle: { plate_number: "TEST-1", status: "available" }, assignmentSaving: true, driversLoaded: true, selectedEmployee: "D-1", employees: [{ employee_id: "D-1", firstname: "Test", lastname: "Driver" }] }));
+  assert.match(html, /aria-busy="true"/);
+  assert.ok(html.includes("Assigning"));
+  assert.equal((html.match(/disabled=""/g) || []).length, 4);
 });

@@ -8,6 +8,7 @@ import { validateVehicleRegistration, readVehicleCreationResponse } from "./vehi
 import MaintenancePanel from "./maintenance/MaintenancePanel.jsx";
 import FuelPlanningPanel from "./fuel-planning/FuelPlanningPanel.jsx";
 import VehicleManagementPanel from "./vehicles/VehicleManagementPanel.jsx";
+import { readAssignmentResponse, readApprovedDrivers } from "./vehicles/assignment-response.js";
 import FleetLoadState from "./components/FleetLoadState.jsx";
 import { readVehicleListResponse } from "./vehicles/vehicle-list-response.js";
 
@@ -45,6 +46,12 @@ function FleetManager() {
   const [selectedEmployee, setSelectedEmployee] = useState("");
   const [assignmentSuccess, setAssignmentSuccess] = useState(false);
   const [assignmentMessage, setAssignmentMessage] = useState("");
+  const [driversLoading, setDriversLoading] = useState(false);
+  const [driversLoaded, setDriversLoaded] = useState(false);
+  const [assignmentSaving, setAssignmentSaving] = useState(false);
+  const assignmentInFlight = useRef(false);
+  const driverLoadVersion = useRef(0);
+  const unassignmentInFlight = useRef(false);
   const [unassigningVehicleId, setUnassigningVehicleId] = useState(null);
   const [unassignMessage, setUnassignMessage] = useState("");
 
@@ -531,168 +538,116 @@ function FleetManager() {
     setVehicleDetails(vehicle);
   }
 
-  function handleAssignFromDetails() {
-    if (!vehicleDetails) {
-      return;
-    }
-
-    const vehicleToAssign = vehicleDetails;
-
-    // Close vehicle details before opening assignment.
+  function closeVehicleDialog() {
+    if (assignmentInFlight.current || unassignmentInFlight.current) return;
+    driverLoadVersion.current += 1;
     setVehicleDetails(null);
-
-    // Reuse the existing assignment workflow.
-    handleAssignVehicle(vehicleToAssign);
-  }
-
-  function handleAssignVehicle(vehicle) {
-    // Reset the previous assignment state.
-    setAssignmentSuccess(false);
-    setAssignmentMessage("");
+    setSelectedVehicle("");
     setSelectedEmployee("");
-
-    // Select the vehicle for assignment.
-    setSelectedVehicle(vehicle);
-
-    const token = sessionStorage.getItem("token");
-
-    if (!token) {
-      setAssignmentMessage("Your session has expired. Please log in again.");
-      return;
-    }
-
-    // Load employees who are approved for assignment.
-    apiFetch("/vehicles/approved-employees", {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    })
-      .then(function (response) {
-        return response.json();
-      })
-      .then(function (data) {
-        if (!data.success) {
-          setAssignmentMessage(
-            data.message || "Unable to load approved employees.",
-          );
-          return;
-        }
-
-        setEmployees(data.employees);
-      })
-      .catch(function (error) {
-        console.log(error);
-        setAssignmentMessage("Unable to load employees. Please try again.");
-      });
+    setEmployees([]);
+    setDriversLoaded(false);
+    setDriversLoading(false);
+    setAssignmentMessage("");
+    setAssignmentSuccess(false);
+    setUnassignMessage("");
   }
 
-  function handleSubmitAssignment() {
-    if (!selectedVehicle || !selectedEmployee) {
-      setAssignmentMessage("Please select an employee.");
-      return;
-    }
-
-    const token = sessionStorage.getItem("token");
-
-    if (!token) {
-      setAssignmentMessage("Your session has expired. Please log in again.");
-      return;
-    }
-
-    apiFetch(`/vehicles/${selectedVehicle.vehicle_id}/assign`, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        employee_id: selectedEmployee,
-      }),
-    })
-      .then(function (response) {
-        return response.json();
-      })
-      .then(function (data) {
-        console.log(data);
-
-        if (data.success === false) {
-          setAssignmentSuccess(false);
-          setAssignmentMessage(data.message);
-          return;
-        }
-
-        const assignedVehicle = data.vehicle;
-
-        setAssignmentSuccess(true);
-        setAssignmentMessage("");
-
-        // Update the vehicle record in React state.
-        setVehicles(function (currentVehicles) {
-          return currentVehicles.map(function (currentVehicle) {
-            if (currentVehicle.vehicle_id === assignedVehicle.vehicle_id) {
-              return assignedVehicle;
-            }
-
-            return currentVehicle;
-          });
-        });
-      })
-      .catch(function (error) {
-        console.log(error);
-        setAssignmentMessage("Unable to connect to the server.");
+  async function loadApprovedDrivers() {
+    const version = ++driverLoadVersion.current;
+    setEmployees([]);
+    setSelectedEmployee("");
+    setDriversLoaded(false);
+    setDriversLoading(true);
+    setAssignmentMessage("");
+    try {
+      const token = sessionStorage.getItem("token");
+      if (!token) throw new Error("Session unavailable");
+      const response = await apiFetch("/vehicles/approved-employees", {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(15000),
       });
+      const drivers = await readApprovedDrivers(response);
+      if (version !== driverLoadVersion.current) return;
+      setEmployees(drivers);
+      setDriversLoaded(true);
+    } catch {
+      if (version === driverLoadVersion.current) {
+        setAssignmentMessage("Unable to load approved drivers. Please retry or sign in again.");
+      }
+    } finally {
+      if (version === driverLoadVersion.current) setDriversLoading(false);
+    }
+  }
+
+  function handleAssignFromDetails() {
+    if (!vehicleDetails || vehicleDetails.status !== "available" || vehicleDetails.assigned_driver_id || assignmentInFlight.current) return;
+    setAssignmentSuccess(false);
+    setSelectedVehicle(vehicleDetails);
+    setVehicleDetails(null);
+    loadApprovedDrivers();
+  }
+
+  async function handleSubmitAssignment(event) {
+    event.preventDefault();
+    if (assignmentInFlight.current || driversLoading || !driversLoaded || assignmentSuccess) return;
+    if (!selectedVehicle || !employees.some((employee) => employee.employee_id === selectedEmployee)) {
+      setAssignmentMessage("Select an approved driver.");
+      return;
+    }
+    assignmentInFlight.current = true;
+    setAssignmentSaving(true);
+    setAssignmentMessage("");
+    try {
+      const token = sessionStorage.getItem("token");
+      if (!token) {
+        setAssignmentMessage("Your session has expired. Please sign in again.");
+        return;
+      }
+      const response = await apiFetch(`/vehicles/${selectedVehicle.vehicle_id}/assign`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ employee_id: selectedEmployee }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const updatedVehicle = await readAssignmentResponse(response, selectedVehicle.vehicle_id, selectedEmployee);
+      setVehicles((current) => current.map((vehicle) =>
+        vehicle.vehicle_id === updatedVehicle.vehicle_id ? updatedVehicle : vehicle));
+      setAssignmentSuccess(true);
+    } catch {
+      setAssignmentMessage("Unable to confirm assignment. Close this dialog and refresh the vehicle list before trying again.");
+      setDriversLoaded(false);
+    } finally {
+      assignmentInFlight.current = false;
+      setAssignmentSaving(false);
+    }
   }
 
   async function handleUnassignVehicle(vehicle) {
-    if (unassigningVehicleId !== null) return;
-
+    if (unassignmentInFlight.current || !vehicle?.assigned_driver_id || vehicle.status !== "in use") return;
+    unassignmentInFlight.current = true;
     setUnassignMessage("");
-
-    const token = sessionStorage.getItem("token");
-
-    if (!token) {
-      setUnassignMessage("Session expired. Please log in again.");
-      return;
-    }
-
     setUnassigningVehicleId(vehicle.vehicle_id);
-
     try {
-      const response = await apiFetch(`/vehicles/${vehicle.vehicle_id}/unassign`, {
-        method: "PATCH",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-      const data = await response.json();
-
-      if (!response.ok || data.success === false) {
-        setUnassignMessage(data.message || "Unable to unassign vehicle.");
+      const token = sessionStorage.getItem("token");
+      if (!token) {
+        setUnassignMessage("Your session has expired. Please sign in again.");
         return;
       }
-
-      const updatedVehicle = {
-  ...vehicle,
-  ...data.vehicle,
-  firstname: null,
-  lastname: null,
-};
-
-      setVehicles(function (currentVehicles) {
-        return currentVehicles.map(function (currentVehicle) {
-          return currentVehicle.vehicle_id === vehicle.vehicle_id
-            ? updatedVehicle
-            : currentVehicle;
-        });
+      const response = await apiFetch(`/vehicles/${vehicle.vehicle_id}/unassign`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(20000),
       });
-
+      const result = await readAssignmentResponse(response, vehicle.vehicle_id, null);
+      const updatedVehicle = { ...vehicle, ...result, firstname: null, lastname: null };
+      setVehicles((current) => current.map((item) =>
+        item.vehicle_id === updatedVehicle.vehicle_id ? updatedVehicle : item));
       setVehicleDetails(updatedVehicle);
       setUnassignMessage("Driver unassigned successfully.");
-    } catch (error) {
-      console.error("Vehicle unassignment failed:", error);
-      setUnassignMessage("Unable to connect to the backend.");
+    } catch {
+      setUnassignMessage("Unable to confirm unassignment. Refresh the vehicle list before trying again.");
     } finally {
+      unassignmentInFlight.current = false;
       setUnassigningVehicleId(null);
     }
   }
@@ -953,6 +908,11 @@ function FleetManager() {
               <VehicleManagementPanel
                 assignmentMessage={assignmentMessage}
                 assignmentSuccess={assignmentSuccess}
+                assignmentSaving={assignmentSaving}
+                driversLoading={driversLoading}
+                driversLoaded={driversLoaded}
+                onRetryDrivers={loadApprovedDrivers}
+                onCloseDialog={closeVehicleDialog}
                 availableVehicles={availableVehicles}
                 employees={employees}
                 filteredVehicles={filteredVehicles}
@@ -963,10 +923,7 @@ function FleetManager() {
                 selectedEmployee={selectedEmployee}
                 selectedVehicle={selectedVehicle}
                 setAssignmentMessage={setAssignmentMessage}
-                setAssignmentSuccess={setAssignmentSuccess}
                 setSelectedEmployee={setSelectedEmployee}
-                setSelectedVehicle={setSelectedVehicle}
-                setVehicleDetails={setVehicleDetails}
                 setVehicleSearch={setVehicleSearch}
                 setVehicleStatusFilter={setVehicleStatusFilter}
                 unassignMessage={unassignMessage}
