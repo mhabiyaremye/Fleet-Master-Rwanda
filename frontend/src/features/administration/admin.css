@@ -31,3 +31,12 @@
 .fmr-admin__deactivate { --button-fg:var(--fmr-color-danger); --button-border:var(--fmr-color-danger); --button-hover-bg:var(--fmr-color-danger-bg); }
 .fmr-admin__section > h2 { font-size:1.25rem; letter-spacing:-.02em; }
 .fmr-admin__muted { margin:0; font-size:.875rem; }
+
+/* Keep headings and filters consistent with fleet workspace density. */
+.fmr-admin__toolbar { gap:var(--fmr-space-3); }
+.fmr-admin__toolbar p { font-size:.9rem; }
+.fmr-admin__section > h2 { font-size:1.35rem; line-height:1.3; }
+.fmr-admin__stats { grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:var(--fmr-space-4); }
+.fmr-admin__stats .fmr-stat-card { padding:clamp(14px,2vw,20px); }
+.fmr-admin__filters { padding:var(--fmr-space-4); background:var(--fmr-color-surface); border:1px solid var(--fmr-color-border); border-radius:var(--fmr-radius-md); }
+.fmr-admin__account .fmr-admin__actions { justify-content:flex-start; }

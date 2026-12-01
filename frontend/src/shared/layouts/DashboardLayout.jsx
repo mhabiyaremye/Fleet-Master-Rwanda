@@ -21,7 +21,10 @@ export default function DashboardLayout({ title, navigation, children, className
       </div>
     </header>
     <div className="fmr-dashboard__layout">
-      {navigation}
+      <aside className="fmr-dashboard__sidebar" aria-label="Workspace sections">
+        <p className="fmr-dashboard__sidebar-label" aria-hidden="true">Workspace</p>
+        {navigation}
+      </aside>
       <main id="dashboard-main" className="fmr-dashboard__main" tabIndex={-1}>{children}</main>
     </div>
   </div>;

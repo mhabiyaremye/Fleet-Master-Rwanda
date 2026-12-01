@@ -27,3 +27,6 @@
 @media (forced-colors: active) {
   .fmr-status-badge { color: CanvasText; background: Canvas; }
 }
+
+/* Long statuses wrap without distorting the surrounding card. */
+.fmr-status-badge { max-width:100%; white-space:normal; overflow-wrap:anywhere; }

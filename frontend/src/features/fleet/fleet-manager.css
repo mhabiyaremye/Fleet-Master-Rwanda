@@ -35,12 +35,6 @@
   --fm-content-max: var(--fmr-content-max);
   --fm-control-height: var(--fmr-control-height);
   box-sizing: border-box;
-  width: 100%;
-  max-width: var(--fm-content-max);
-  min-height: 100vh;
-  min-height: 100dvh;
-  margin-inline: auto;
-  padding: var(--fm-page-gutter);
   background: var(--fm-page);
   color: var(--fm-text);
   font-family: var(--fm-font);
@@ -52,8 +46,7 @@
   text-size-adjust: 100%;
   width: 100%;
   max-width: none;
-  min-height: 100vh;
-  min-height: 100dvh;
+  min-height: 0;
   margin: 0;
   padding: 0;
 }
@@ -400,9 +393,7 @@
   justify-items: start;
 }
 
-.fleet-manager-dashboard .fmr-fleet-refresh {
-  display:flex; justify-content:flex-end; margin-bottom:var(--fmr-space-4);
-}
+.fleet-manager-dashboard .fmr-fleet-refresh { display:flex; justify-content:flex-end; }
 
 .fleet-manager-dashboard :is(.fmr-fleet-refresh,.fmr-fleet-load-error) .fmr-button {
   background:var(--button-bg); color:var(--button-fg); border-color:var(--button-border);
