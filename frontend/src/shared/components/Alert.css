@@ -1,0 +1,76 @@
+/* Shared feedback. Scope every rule to the opt-in component. */
+.fmr-alert-region {
+  min-width: 0;
+}
+
+.fmr-alert {
+  --alert-color: var(--fmr-color-primary-hover);
+  --alert-background: var(--fmr-color-primary-subtle);
+
+  display: flex;
+  align-items: flex-start;
+  gap: var(--fmr-space-3);
+  padding: var(--fmr-space-4);
+  border: 1px solid currentColor;
+  border-inline-start-width: 4px;
+  border-radius: var(--fmr-radius-sm);
+  background: var(--alert-background);
+  color: var(--alert-color);
+  font: 400 0.875rem / 1.55 var(--fmr-font-family);
+}
+
+.fmr-alert--success {
+  --alert-color: var(--fmr-color-success);
+  --alert-background: var(--fmr-color-success-bg);
+}
+
+.fmr-alert--warning {
+  --alert-color: var(--fmr-color-warning);
+  --alert-background: var(--fmr-color-warning-bg);
+}
+
+.fmr-alert--error {
+  --alert-color: var(--fmr-color-danger);
+  --alert-background: var(--fmr-color-danger-bg);
+}
+
+.fmr-alert__marker {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.fmr-alert__body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fmr-alert__title {
+  margin-bottom: var(--fmr-space-1);
+  font-weight: 700;
+}
+
+.fmr-alert__message > :first-child { margin-top: 0; }
+.fmr-alert__message > :last-child { margin-bottom: 0; }
+
+.fmr-alert__message a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+@media (forced-colors: active) {
+  .fmr-alert {
+    border-color: CanvasText;
+    color: CanvasText;
+    background: Canvas;
+  }
+}
