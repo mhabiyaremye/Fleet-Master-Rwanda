@@ -147,7 +147,7 @@ function FleetManager() {
     } finally {
       if (version === fuelDraftLoadVersion.current) setFuelDraftsLoading(false);
     }
-  }, []);
+  }, [setSelectedFuelDraft]);
 
   async function handleSaveFuelDraft(event) {
     event.preventDefault();
