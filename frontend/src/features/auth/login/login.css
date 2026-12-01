@@ -1,43 +1,7 @@
-.log-in-page h1 {
-  padding: 0;
-  margin-bottom: 2rem;
-  color: rgba(102, 107, 105, 0.38);
-}
-
-.log-in-container {
-  font-size: 1rem;
-  color: rgb(251, 247, 247);
-  background-image: url("../../../assets/images/login.jpg");
-  background-size: cover;
-  background-repeat: no-repeat;
-  background-position: center;
-  width: 100%;
-  min-height: 100vh;
-}
-.log-in-page form {
-  padding-top: 3rem;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  gap: 1rem;
-}
-.log-in-page input,
-.log-in-page button {
-  width: 16rem;
-  height: 2.5rem;
-}
-.log-in-page button {
-  font-size: large;
-  font-weight: 600;
-  cursor: pointer;
-  border-radius: 0.3rem;
-  border: none;
-  margin-bottom: 1rem;
-}
-.log-in-page .authlink:link {
-  color: white;
-}
-.log-in-page .authlink:visited {
-  color: rgb(191, 222, 186);
-}
+.fmr-login-form { display: grid; gap: var(--fmr-space-4); }
+.fmr-login-form > .fmr-button { width: 100%; }
+.fmr-login-options { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--fmr-space-2); }
+.fmr-login-options a { color: var(--fmr-color-primary-hover); font-weight: 600; text-decoration: underline; padding-block: var(--fmr-space-2); }
+.fmr-login-recovery { margin-top: var(--fmr-space-5); padding: var(--fmr-space-3); border: 1px solid var(--fmr-color-border); border-radius: var(--fmr-radius-sm); }
+.fmr-login-recovery h2 { margin: 0; color: var(--fmr-color-heading); font-size: 1rem; }
+.fmr-login-recovery p { margin: var(--fmr-space-2) 0 0; color: var(--fmr-color-text-muted); font-size: 0.875rem; }

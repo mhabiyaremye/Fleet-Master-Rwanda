@@ -1,74 +1,88 @@
-import { apiFetch } from "../../../services/api.js";
-import { useState } from "react";
-import "./login.css";
+import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-function Login() {
+import { apiFetch } from "../../../services/api.js";
+import AuthLayout from "../../../shared/layouts/AuthLayout.jsx";
+import Input from "../../../shared/components/Input.jsx";
+import Button from "../../../shared/components/Button.jsx";
+import Alert from "../../../shared/components/Alert.jsx";
+import { resolveLoginDestination } from "./login-response.js";
+import "./login.css";
+
+export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [visible, setVisible] = useState(false);
+  const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
+  const inFlight = useRef(false);
   const navigate = useNavigate();
-  function handleLogin(event) {
+
+  async function handleLogin(event) {
     event.preventDefault();
-    apiFetch("/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: email,
-        password: password,
-      }),
-    })
-      .then(function (response) {
-        return response.json();
-      })
-      .then(function (data) {
-        if (!data.success) {
-          setMessage(data.message);
-          return;
-        }
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setPending(true);
+    setMessage("");
+    try {
+      sessionStorage.removeItem("token");
+      sessionStorage.removeItem("role");
+      const response = await apiFetch("/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await response.json();
+      if (!response.ok || data?.success !== true) {
+        setMessage(response.status === 401
+          ? "Unable to sign in. Check your credentials and account access."
+          : "Unable to sign in right now. Please try again.");
+        return;
+      }
+      const destination = resolveLoginDestination(data);
+      if (!destination) {
+        setMessage("No supported workspace is available for this account. Contact your administrator.");
+        return;
+      }
+      try {
         sessionStorage.setItem("token", data.token);
         sessionStorage.setItem("role", data.role);
-        setMessage(data.message);
-        if (data.role === "admin") {
-          navigate("/admin");
-        }
-        if (data.role === "Driver") {
-          navigate("/driver");
-        }
-        if (data.role === "Fleet Manager") {
-          console.log("Redirecting to Fleet Manager dashboard");
-          navigate("/fleet-manager");
-        }
-      })
-      .catch(function (error) {
-        console.log(error);
-        setMessage("Unable to connect to the sever");
-      });
+      } catch {
+        sessionStorage.removeItem("token");
+        sessionStorage.removeItem("role");
+        throw new Error("Session storage unavailable");
+      }
+      navigate(destination, { replace: true });
+    } catch {
+      setMessage("Unable to complete sign in. Please try again.");
+    } finally {
+      setPassword("");
+      setVisible(false);
+      inFlight.current = false;
+      setPending(false);
+    }
   }
+
   return (
-    <div className="log-in-container">
-      <div className="log-in-page">
-        <form onSubmit={handleLogin}>
-          <h1>Fleet Master Ops</h1>
-          <input
-            type="email"
-            placeholder="Email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-          />
-          <input
-            type="password"
-            placeholder="Password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-          <button type="submit">Log In</button>
-          <p>{message}</p>
-          <Link className="authlink" to="/create-account">
-            Don't have an account ? signup
-          </Link>
-        </form>
-      </div>
-    </div>
+    <AuthLayout title="Welcome back" description="Sign in to your workspace."
+      footer={<>Don't have an account? <Link to="/create-account">Create an account</Link></>}>
+      <form className="fmr-login-form" onSubmit={handleLogin}>
+        <Input label="Email address" name="email" type="email" autoComplete="username"
+          required value={email} disabled={pending} onChange={(event) => setEmail(event.target.value)} />
+        <Input label="Password" name="password" type={visible ? "text" : "password"}
+          autoComplete="current-password" required value={password} disabled={pending}
+          onChange={(event) => setPassword(event.target.value)} />
+        <div className="fmr-login-options">
+          <Button variant="ghost" size="sm" onClick={() => setVisible((value) => !value)}
+            disabled={pending}>{visible ? "Hide password" : "Show password"}</Button>
+          <a href="#password-recovery">Forgot password?</a>
+        </div>
+        <Alert variant="error">{message}</Alert>
+        <Button type="submit" loading={pending} loadingLabel="Signing in…">Sign in</Button>
+      </form>
+      <section id="password-recovery" className="fmr-login-recovery" tabIndex={-1}>
+        <h2>Password recovery</h2>
+        <p>Self-service password reset is not available yet. Contact your administrator for account assistance.</p>
+      </section>
+    </AuthLayout>
   );
 }
-export default Login;
