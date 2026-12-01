@@ -1,0 +1,134 @@
+/* Shared authentication layout; no feature-specific form logic. */
+.fmr-auth-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--fmr-color-background);
+  color: var(--fmr-color-text);
+  font-family: var(--fmr-font-family);
+  line-height: 1.6;
+}
+
+.fmr-auth-brand {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--fmr-space-8);
+  min-width: 0;
+  padding: clamp(2rem, 5vw, 5rem);
+  background: linear-gradient(145deg, var(--fmr-color-brand), var(--fmr-color-navigation-hover));
+  color: var(--fmr-color-on-primary);
+}
+
+.fmr-auth-brand__identity {
+  display: flex;
+  align-items: center;
+  gap: var(--fmr-space-3);
+  font-weight: 700;
+}
+
+.fmr-auth-brand__mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: var(--fmr-radius-md);
+  background: var(--fmr-color-primary);
+  color: var(--fmr-color-on-primary);
+  font-size: 0.875rem;
+  letter-spacing: 0.06em;
+}
+
+.fmr-auth-brand__content { max-width: 32rem; }
+.fmr-auth-brand__eyebrow {
+  margin: 0 0 var(--fmr-space-3);
+  color: var(--fmr-color-primary-soft);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.fmr-auth-brand__headline {
+  margin: 0;
+  font-size: clamp(2rem, 4vw, 3.75rem);
+  line-height: 1.12;
+  font-weight: 750;
+  letter-spacing: -0.045em;
+  overflow-wrap: anywhere;
+}
+.fmr-auth-brand__description {
+  margin: var(--fmr-space-5) 0;
+  color: var(--fmr-color-primary-soft);
+  max-width: 38ch;
+}
+.fmr-auth-brand__features {
+  display: grid;
+  gap: var(--fmr-space-3);
+  margin: var(--fmr-space-6) 0 0;
+  padding-inline-start: var(--fmr-space-5);
+  color: var(--fmr-color-primary-soft);
+}
+.fmr-auth-brand__footer {
+  margin: 0;
+  color: var(--fmr-color-primary-soft);
+  font-size: 0.875rem;
+}
+
+.fmr-auth-main {
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  min-width: 0;
+  padding: clamp(1rem, 4vw, 3rem);
+}
+.fmr-auth-panel {
+  width: 100%;
+  max-width: 32rem;
+  min-width: 0;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  background: var(--fmr-color-surface);
+  border: 1px solid var(--fmr-color-border);
+  border-radius: var(--fmr-radius-lg);
+  box-shadow: var(--fmr-shadow-md);
+  overflow-wrap: anywhere;
+}
+.fmr-auth-panel__header {
+  margin-bottom: var(--fmr-space-6);
+}
+.fmr-auth-panel__header h1 {
+  margin: 0 0 var(--fmr-space-2);
+  color: var(--fmr-color-heading);
+  font-size: clamp(1.75rem, 3vw, 2.25rem);
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+}
+.fmr-auth-panel__header p {
+  margin: 0;
+  color: var(--fmr-color-text-muted);
+}
+.fmr-auth-panel__footer {
+  margin-top: var(--fmr-space-6);
+  padding-top: var(--fmr-space-4);
+  border-top: 1px solid var(--fmr-color-border);
+  color: var(--fmr-color-text-muted);
+  font-size: 0.9375rem;
+}
+.fmr-auth-panel__footer a {
+  color: var(--fmr-color-primary-hover);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+@media (max-width: 760px) {
+  .fmr-auth-layout { grid-template-columns: minmax(0, 1fr); }
+  .fmr-auth-brand { padding: var(--fmr-space-5); }
+  .fmr-auth-brand__content,
+  .fmr-auth-brand__footer { display: none; }
+  .fmr-auth-main { align-items: start; }
+}
+@media (forced-colors: active) {
+  .fmr-auth-brand, .fmr-auth-panel { border: 1px solid CanvasText; }
+  .fmr-auth-panel { box-shadow: none; }
+}
