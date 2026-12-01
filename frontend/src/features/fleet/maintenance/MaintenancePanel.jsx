@@ -1,4 +1,5 @@
 import Card from "../../../shared/components/Card.jsx";
+import Icon from "../../../shared/components/Icon.jsx";
 import Select from "../../../shared/components/Select.jsx";
 import Input from "../../../shared/components/Input.jsx";
 import Textarea from "../../../shared/components/Textarea.jsx";
@@ -33,19 +34,20 @@ export default function MaintenancePanel({
         <h2>Vehicle maintenance</h2>
         <p>Manage service records, repairs and return-to-service confirmations.</p>
       </header>
-      <Card>
+      <Card className="fmr-maintenance__selector">
+        <div className="fmr-maintenance__section-heading"><span className="fmr-maintenance__icon"><Icon name="vehicle" /></span><h3>Vehicle selection</h3></div>
         <Select label="Select vehicle" id="maintenance-vehicle" value={maintenanceVehicleId} disabled={busy}
           onChange={(event) => handleLoadMaintenanceHistory(event.target.value)}>
           <option value="">Choose a vehicle</option>
           {vehicles.map((item) => <option key={item.vehicle_id} value={item.vehicle_id}>{item.plate_number} — {item.make} {item.model}</option>)}
         </Select>
-        {vehicle && <div className="fmr-maintenance__vehicle"><StatusBadge variant={status.variant}>{status.label}</StatusBadge><span>Current odometer: {vehicle.current_odometer} km</span></div>}
+        {vehicle && <div className="fmr-maintenance__vehicle"><div><strong>{vehicle.plate_number}</strong><p>{vehicle.make} {vehicle.model}</p></div><StatusBadge variant={status.variant}>{status.label}</StatusBadge><dl><dt>Current odometer</dt><dd>{vehicle.current_odometer ?? "Not available"}{vehicle.current_odometer != null ? " km" : ""}</dd></dl></div>}
       </Card>
       <Alert variant="error">{maintenanceMessage}</Alert>
       <Alert variant="success">{maintenanceSuccess}</Alert>
       {vehicle && (
-        <Card>
-          <h3>Start maintenance</h3>
+        <Card className="fmr-maintenance__start">
+          <div className="fmr-maintenance__section-heading"><span className="fmr-maintenance__icon"><Icon name="maintenance" /></span><h3>Start maintenance</h3></div>
           {vehicle.status === "in use" && <Alert variant="warning">Starting maintenance will release the assigned driver and remove the vehicle from service.</Alert>}
           {!actions.canStart && <Alert variant="info">This vehicle is not currently eligible to start another maintenance record.</Alert>}
           <form className="fmr-maintenance__form" onSubmit={handleStartMaintenance}>
@@ -62,15 +64,15 @@ export default function MaintenancePanel({
               onChange={(event) => setMaintenanceCost(event.target.value)} hint="Optional; defaults to zero." />
             <Textarea fieldClassName="fmr-maintenance__description" label="Description" id="maintenance-description" required value={maintenanceDescription} disabled={formDisabled}
               onChange={(event) => setMaintenanceDescription(event.target.value)} />
-            <Button type="submit" disabled={formDisabled} loading={maintenanceSaving === "start"} loadingLabel="Starting maintenance…">Start maintenance</Button>
+            <Button icon="maintenance" type="submit" disabled={formDisabled} loading={maintenanceSaving === "start"} loadingLabel="Starting maintenance…">Start maintenance</Button>
           </form>
         </Card>
       )}
-      <Card>
-        <h3>Maintenance history</h3>
+      <Card className="fmr-maintenance__history">
+        <div className="fmr-maintenance__section-heading"><span className="fmr-maintenance__icon"><Icon name="clock" /></span><h3>Maintenance history</h3></div>
         {!vehicle && <EmptyState title="Select a vehicle" description="Choose a vehicle to view its maintenance history." />}
         {maintenanceLoading && <Alert variant="info">Loading maintenance history…</Alert>}
-        {maintenanceHistoryError && <><Alert variant="error">{maintenanceHistoryError}</Alert><Button variant="secondary" disabled={busy} onClick={() => handleLoadMaintenanceHistory(maintenanceVehicleId, true)}>Retry history</Button></>}
+        {maintenanceHistoryError && <><Alert variant="error">{maintenanceHistoryError}</Alert><Button icon="refresh" variant="secondary" disabled={busy} onClick={() => handleLoadMaintenanceHistory(maintenanceVehicleId, true)}>Retry history</Button></>}
         {vehicle && maintenanceHistoryReady && !maintenanceLoading && maintenanceRecords.length === 0 && <EmptyState title="No maintenance records" description="Service and repair records will appear here." />}
         {maintenanceHistoryReady && maintenanceRecords.length > 0 && (
           <div className="fmr-maintenance__records">
@@ -78,17 +80,18 @@ export default function MaintenancePanel({
               const tone = record.status === "in progress" ? "warning" : record.status === "completed" ? "success" : "neutral";
               return (
                 <article className="fmr-maintenance__record" key={record.maintenance_id}>
-                  <div className="fmr-maintenance__record-header"><h4>{record.maintenance_type}</h4><StatusBadge variant={tone}>{record.status === "completed" && !record.ready_confirmed_at ? "Completed — awaiting readiness" : record.status}</StatusBadge></div>
-                  <p>{record.description}</p>
+                  <div className="fmr-maintenance__record-header"><span className="fmr-maintenance__icon"><Icon name="maintenance" /></span><h4>{record.maintenance_type}</h4></div>
+                  <div className="fmr-maintenance__record-status"><StatusBadge variant={record.status === "completed" && !record.ready_confirmed_at ? "warning" : tone}>{record.status === "completed" && !record.ready_confirmed_at ? "Awaiting readiness" : record.status === "completed" ? "Completed" : record.status === "in progress" ? "In progress" : "Unknown"}</StatusBadge></div>
+                  <p className="fmr-maintenance__record-description">{record.description}</p>
                   <dl className="fmr-maintenance__record-details">
                     <div><dt>Date</dt><dd>{dateText(record.maintenance_date)}</dd></div>
                     <div><dt>Odometer</dt><dd>{record.odometer_reading} km</dd></div>
-                    <div><dt>Cost</dt><dd>{Number(record.cost).toLocaleString()} RWF</dd></div>
+                    <div><dt>Cost</dt><dd>{record.cost != null && record.cost !== "" && Number.isFinite(Number(record.cost)) ? Number(record.cost).toLocaleString("en-RW", { maximumFractionDigits: 2 }) + " RWF" : "Not recorded"}</dd></div>
                     <div><dt>Completed</dt><dd>{dateText(record.completed_at)}</dd></div>
                     <div><dt>Readiness confirmed</dt><dd>{dateText(record.ready_confirmed_at)}</dd></div>
                   </dl>
-                  {actions.completeId === record.maintenance_id && <Button disabled={busy || maintenanceLoading} loading={maintenanceSaving === "complete"} loadingLabel="Completing…" onClick={() => handleCompleteMaintenance(record)}>Complete maintenance</Button>}
-                  {actions.readyId === record.maintenance_id && <Button variant="success" disabled={busy || maintenanceLoading} loading={maintenanceSaving === "ready"} loadingLabel="Confirming…" onClick={() => handleConfirmVehicleReady(record)}>Confirm vehicle ready</Button>}
+                  {actions.completeId === record.maintenance_id && <Button icon="check" disabled={busy || maintenanceLoading} loading={maintenanceSaving === "complete"} loadingLabel="Completing…" onClick={() => handleCompleteMaintenance(record)}>Complete maintenance</Button>}
+                  {actions.readyId === record.maintenance_id && <Button icon="shield" variant="success" disabled={busy || maintenanceLoading} loading={maintenanceSaving === "ready"} loadingLabel="Confirming…" onClick={() => handleConfirmVehicleReady(record)}>Confirm vehicle ready</Button>}
                 </article>
               );
             })}

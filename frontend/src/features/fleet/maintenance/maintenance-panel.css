@@ -14,3 +14,28 @@
 .fleet-manager-dashboard .fmr-maintenance .fmr-field__control { border-color: var(--fmr-color-control-border); }
 .fleet-manager-dashboard .fmr-maintenance :is(.fmr-button, .fmr-field__control):focus-visible { outline: 2px solid var(--fmr-color-focus); outline-offset: 2px; }
 @media (min-width: 720px) { .fmr-maintenance__form { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fmr-maintenance__form > button { justify-self: start; } }
+
+/* Distinct headings, compact status badges and responsive history cards. */
+.fmr-maintenance__section-heading { display:flex; align-items:center; gap:var(--fmr-space-3); margin-bottom:var(--fmr-space-4); min-width:0; }
+.fleet-manager-dashboard .fmr-maintenance__section-heading h3 { margin:0; font-size:1.1rem; }
+.fmr-maintenance__icon { display:grid; place-items:center; flex:none; width:40px; height:40px; border-radius:var(--fmr-radius-md); color:var(--fmr-workspace-selection-text); background:var(--fmr-workspace-hover-bg); }
+.fmr-maintenance__selector,.fmr-maintenance__start,.fmr-maintenance__history { border-radius:var(--fmr-radius-lg); }
+.fmr-maintenance__vehicle { padding:var(--fmr-space-3); border:1px solid var(--fmr-color-border); border-radius:var(--fmr-radius-md); background:var(--fmr-color-surface-soft); }
+.fmr-maintenance__vehicle > div { flex:1 1 140px; min-width:0; color:var(--fmr-color-heading); }
+.fmr-maintenance__vehicle p { margin:2px 0 0; color:var(--fmr-color-text-muted); font-size:.875rem; }
+.fmr-maintenance__vehicle dl { flex:1 1 100%; margin:0; }
+.fmr-maintenance__vehicle dt { font-size:.75rem; }
+.fmr-maintenance__vehicle dd { margin:0; font-weight:600; color:var(--fmr-color-heading); }
+.fmr-maintenance__records { grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr)); gap:var(--fmr-space-4); align-items:stretch; }
+.fmr-maintenance__record { display:flex; flex-direction:column; gap:var(--fmr-space-3); background:var(--fmr-color-surface); border-radius:var(--fmr-radius-md); }
+.fmr-maintenance__record-header { display:grid; grid-template-columns:40px minmax(0,1fr); justify-content:start; align-items:center; }
+.fmr-maintenance__record-status { display:flex; align-items:center; }
+.fmr-maintenance__record-description { margin:0; color:var(--fmr-color-text-muted); font-size:.9rem; }
+.fmr-maintenance__record-details { grid-template-columns:repeat(2,minmax(0,1fr)); margin:0; padding-top:var(--fmr-space-3); border-top:1px solid var(--fmr-color-border); }
+.fmr-maintenance__record-details dt { font-size:.75rem; }
+.fmr-maintenance__record-details dd { font-size:.875rem; }
+.fmr-maintenance__record > .fmr-button { margin-top:auto; width:100%; }
+@media (max-width:480px) {
+  .fmr-maintenance__selector,.fmr-maintenance__start,.fmr-maintenance__history { padding:var(--fmr-space-4); }
+  .fmr-maintenance__form > .fmr-button { width:100%; }
+}

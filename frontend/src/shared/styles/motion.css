@@ -3,7 +3,7 @@
   .fmr-auth-panel { animation:fmr-enter 280ms cubic-bezier(.2,.7,.3,1) both; }
   .fmr-auth-hero__photo { animation:fmr-photo-enter 950ms cubic-bezier(.2,.7,.3,1) both; }
   .fmr-auth-features__detail p,.fmr-dialog[open] { animation:fmr-enter 180ms ease-out both; }
-  .fmr-dashboard .fmr-stat-card,.fmr-dashboard .fmr-admin__account,.fmr-dashboard .fmr-vehicle-card {
+  .fmr-dashboard .fmr-stat-card,.fmr-dashboard .fmr-admin__account,.fmr-dashboard .fmr-vehicle-card,.fmr-dashboard .fmr-maintenance__record,.fmr-dashboard .fmr-fuel__vehicle {
     transition:transform 180ms ease,box-shadow 180ms ease,border-color 180ms ease;
   }
   .fmr-auth-brand__identity,.fmr-auth-brand__content { animation:fmr-enter 300ms ease-out both; }
@@ -14,7 +14,7 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) and (hover:hover) and (pointer:fine) {
-  .fmr-dashboard .fmr-stat-card:hover,.fmr-dashboard .fmr-admin__account:hover,.fmr-dashboard .fmr-vehicle-card:hover {
+  .fmr-dashboard .fmr-stat-card:hover,.fmr-dashboard .fmr-admin__account:hover,.fmr-dashboard .fmr-vehicle-card:hover,.fmr-dashboard .fmr-maintenance__record:hover,.fmr-dashboard .fmr-fuel__vehicle:hover {
     transform:translateY(-2px); box-shadow:var(--fmr-shadow-md); border-color:var(--fmr-color-border-strong);
   }
 }
@@ -23,7 +23,7 @@
 @media (prefers-reduced-motion:reduce) {
   .fmr-auth-panel,.fmr-auth-hero__photo,.fmr-auth-brand__identity,.fmr-auth-brand__content,
   .fmr-auth-features__detail p,.fmr-dialog[open],.fmr-auth-features__controls button,
-  .fmr-dashboard .fmr-stat-card,.fmr-dashboard .fmr-admin__account,.fmr-dashboard .fmr-vehicle-card {
+  .fmr-dashboard .fmr-stat-card,.fmr-dashboard .fmr-admin__account,.fmr-dashboard .fmr-vehicle-card,.fmr-dashboard .fmr-maintenance__record,.fmr-dashboard .fmr-fuel__vehicle {
     animation:none; transition:none; transform:none;
   }
 }

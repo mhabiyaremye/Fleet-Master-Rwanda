@@ -256,3 +256,22 @@ test("vehicle cards present actual details, assigned driver and accessible actio
   assert.ok(html.includes('data-icon="vehicle"'));
   assert.doesNotMatch(html, /class="vehicle-header"|class="vehicle-row"/);
 });
+
+test("maintenance cards separate status and record identity without changing readiness action", () => {
+  const records = [{ maintenance_id: 1, vehicle_id: 1, maintenance_type: "Routine Service", status: "completed", created_at:"2026-12-01", odometer_reading:0, cost:"0", description:"Inspection completed" }];
+  const html = renderToStaticMarkup(createElement(MaintenancePanel, { vehicles:[{vehicle_id:1,plate_number:"TEST-1",status:"maintenance",current_odometer:0}], maintenanceVehicleId:"1", maintenanceHistoryReady:true, maintenanceRecords:records }));
+  assert.ok(html.includes("Routine Service"));
+  assert.ok(html.includes("Awaiting readiness"));
+  assert.ok(html.includes("0 RWF"));
+  assert.ok(html.includes("Confirm vehicle ready"));
+  assert.match(html,/class="fmr-maintenance__record-status"/);
+});
+test("fuel budget overview includes semantic icons and explicit vehicle inclusion labels", () => {
+  const vehicles=[{vehicle_id:1,plate_number:"TEST-1",status:"available",make:"Toyota",model:"Rush"}];
+  const html=renderToStaticMarkup(createElement(FuelPlanningPanel,{vehicles,fuelPlan:buildFuelPlan(vehicles),savedFuelDrafts:[]}));
+  assert.ok(html.includes('data-icon="wallet"'));
+  assert.ok(html.includes('data-icon="electricity"'));
+  assert.ok(html.includes("Include TEST-1"));
+  assert.ok(html.includes("Save fuel budget draft"));
+  assert.ok(html.includes("Saving does not submit a proposal to Finance"));
+});

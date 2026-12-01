@@ -13,3 +13,34 @@
 .fleet-manager-dashboard .fmr-fuel .fmr-button:disabled { background:var(--fmr-color-background); color:var(--fmr-color-text-muted); opacity:1; }
 .fleet-manager-dashboard .fmr-fuel .fmr-field__control { border-color:var(--fmr-color-control-border); }
 .fleet-manager-dashboard .fmr-fuel :is(.fmr-button,.fmr-field__control):focus-visible { outline:2px solid var(--fmr-color-focus); outline-offset:2px; }
+
+/* Keep all inputs and totals intact; align cards to the available workspace width. */
+.fmr-fuel__section-heading { display:flex; align-items:center; gap:var(--fmr-space-3); min-width:0; }
+.fleet-manager-dashboard .fmr-fuel__section-heading h3 { margin:0; font-size:1.1rem; }
+.fmr-fuel__icon { display:grid; place-items:center; flex:none; width:40px; height:40px; border-radius:var(--fmr-radius-md); background:var(--fmr-workspace-hover-bg); color:var(--fmr-workspace-selection-text); }
+.fmr-fuel__fields,.fmr-fuel__saved,.fmr-fuel__vehicle { border-radius:var(--fmr-radius-lg); }
+.fmr-fuel__summary { grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); }
+.fmr-fuel__summary .fmr-stat-card__metric { min-width:0; max-width:100%; }
+.fmr-fuel__summary .fmr-stat-card__value { font-size:clamp(1.1rem,2vw,1.8rem); overflow-wrap:anywhere; }
+.fmr-fuel__vehicles { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,24rem),1fr)); align-items:stretch; gap:var(--fmr-space-4); }
+.fmr-fuel__vehicle { display:flex; flex-direction:column; min-width:0; }
+.fmr-fuel__vehicle-identity { display:grid; grid-template-columns:40px minmax(0,1fr); gap:var(--fmr-space-3); align-items:center; }
+.fmr-fuel__vehicle-identity p { margin:2px 0 0; font-size:.875rem; }
+.fleet-manager-dashboard .fmr-fuel__vehicle-heading label { display:flex; align-items:center; gap:var(--fmr-space-2); margin:0; min-height:44px; font-size:.875rem; }
+.fmr-fuel__vehicle[data-included="false"] { background:var(--fmr-color-surface-soft); }
+.fmr-fuel__inputs { grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); }
+.fmr-fuel__estimate { margin-top:auto; background:var(--fmr-workspace-hover-bg); }
+.fmr-fuel__estimate strong { overflow-wrap:anywhere; min-width:0; }
+.fmr-fuel__draft > div { min-width:0; flex:1 1 180px; }
+.fmr-fuel__draft h4 { margin-bottom:4px; }
+.fmr-fuel__draft .fmr-status-badge { margin-top:var(--fmr-space-2); }
+.fmr-fuel__draft > .fmr-button { flex:0 1 auto; }
+@media (min-width:720px) {
+  .fmr-fuel__fields { grid-template-columns:minmax(0,1fr) minmax(0,2fr); align-items:start; }
+  .fmr-fuel__fields .fmr-fuel__section-heading { grid-column:1/-1; }
+  .fmr-fuel__form > .fmr-button { justify-self:start; }
+}
+@media (max-width:480px) {
+  .fmr-fuel__fields,.fmr-fuel__vehicle,.fmr-fuel__saved { padding:var(--fmr-space-4); }
+  .fmr-fuel__draft > .fmr-button { width:100%; }
+}
