@@ -1,0 +1,65 @@
+/*
+ * Fleet Master Rwanda — application-wide design tokens.
+ * Based on the existing Fleet Manager palette.
+ * Declarations only: importing this file does not style HTML elements.
+ */
+:root {
+  /* Typography */
+  --fmr-font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+
+  /* Brand and navigation */
+  --fmr-color-brand: #101a2c;
+  --fmr-color-navigation: #17243a;
+  --fmr-color-navigation-hover: #213653;
+
+  /* Actions */
+  --fmr-color-primary: #2563eb;
+  --fmr-color-primary-hover: #1d4ed8;
+  --fmr-color-primary-soft: #dbeafe;
+  --fmr-color-primary-subtle: #eff6ff;
+  --fmr-color-on-primary: #ffffff;
+
+  /* Text */
+  --fmr-color-text: #243247;
+  --fmr-color-heading: #142238;
+  --fmr-color-text-muted: #617087;
+  --fmr-color-label: #394b63;
+
+  /* Surfaces and borders */
+  --fmr-color-background: #f3f6fb;
+  --fmr-color-surface: #ffffff;
+  --fmr-color-surface-soft: #f8faff;
+  --fmr-color-border: #dce4ef;
+  --fmr-color-border-strong: #c6d2e1;
+
+  /* Feedback */
+  --fmr-color-success: #15803d;
+  --fmr-color-success-bg: #ecfdf3;
+  --fmr-color-warning: #a16207;
+  --fmr-color-warning-bg: #fffbeb;
+  --fmr-color-danger: #b42318;
+  --fmr-color-danger-bg: #fef3f2;
+
+  /* Spacing */
+  --fmr-space-1: 0.25rem;
+  --fmr-space-2: 0.5rem;
+  --fmr-space-3: 0.75rem;
+  --fmr-space-4: 1rem;
+  --fmr-space-5: 1.25rem;
+  --fmr-space-6: 1.5rem;
+  --fmr-space-8: 2rem;
+
+  /* Shape and elevation */
+  --fmr-radius-sm: 8px;
+  --fmr-radius-md: 12px;
+  --fmr-radius-lg: 18px;
+  --fmr-shadow-sm: 0 2px 8px rgb(20 34 56 / 5%);
+  --fmr-shadow-md: 0 8px 24px rgb(20 34 56 / 8%);
+  --fmr-shadow-lg: 0 18px 48px rgb(16 26 44 / 18%);
+
+  /* Layout and interaction */
+  --fmr-page-gutter: clamp(12px, 2.5vw, 32px);
+  --fmr-content-max: 1440px;
+  --fmr-control-height: 44px;
+  --fmr-color-focus: var(--fmr-color-primary);
+}
