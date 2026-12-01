@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { apiFetch } from "../../../services/api.js";
 import AuthLayout from "../../../shared/layouts/AuthLayout.jsx";
@@ -15,8 +15,11 @@ export default function Login() {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const inFlight = useRef(false);
+  const requestRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
+
+  useEffect(() => () => { requestRef.current?.abort(); }, []);
 
   async function handleLogin(event) {
     event.preventDefault();
@@ -24,15 +27,20 @@ export default function Login() {
     inFlight.current = true;
     setPending(true);
     setMessage("");
+    const controller = new AbortController();
+    requestRef.current = controller;
+    const timer = setTimeout(() => controller.abort(), 20000);
     try {
       sessionStorage.removeItem("token");
       sessionStorage.removeItem("role");
       const response = await apiFetch("/login", {
         method: "POST",
+        signal: controller.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
       const data = await response.json();
+      if (controller.signal.aborted) return;
       if (!response.ok || data?.success !== true) {
         setMessage(response.status === 401
           ? "Unable to sign in. Check your credentials and account access."
@@ -54,8 +62,12 @@ export default function Login() {
       }
       navigate(destination, { replace: true });
     } catch {
-      setMessage("Unable to complete sign in. Please try again.");
+      setMessage(controller.signal.aborted
+        ? "The sign-in request was interrupted or timed out. Please try again."
+        : "Unable to complete sign in. Please try again.");
     } finally {
+      clearTimeout(timer);
+      if (requestRef.current === controller) requestRef.current = null;
       setPassword("");
       setVisible(false);
       inFlight.current = false;
@@ -66,6 +78,9 @@ export default function Login() {
   return (
     <AuthLayout title="Welcome back" description="Sign in to your workspace."
       footer={<>Don't have an account? <Link to="/create-account">Create an account</Link></>}>
+      {new URLSearchParams(location.search).get("session") === "expired" && (
+        <Alert variant="warning" title="Session no longer available">Please sign in again. If you were saving changes, check the relevant records before repeating the operation.</Alert>
+      )}
       {location.state?.logoutUnconfirmed === true && (
         <Alert variant="warning" title="Signed out of this browser">Server session revocation could not be confirmed. If you suspect another person has your session token, contact your administrator.</Alert>
       )}
