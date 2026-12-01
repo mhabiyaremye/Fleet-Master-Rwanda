@@ -48,4 +48,6 @@ jobs:
         run: npm run build
 
       - name: Check responsive layouts in real Chromium
+        env:
+          FMR_LAYOUT_SCREENSHOT_LOG: '1'
         run: python3 tests/browser/responsive.py

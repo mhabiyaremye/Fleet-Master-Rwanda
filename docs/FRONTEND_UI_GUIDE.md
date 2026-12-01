@@ -111,3 +111,7 @@ FormField accepts an optional decorative labelIcon from the shared Icon registry
 ## Browser responsive regression gate
 
 Frontend CI now runs tests/browser/responsive.py after the production build using the hosted runner's Chrome and matching ChromeDriver, with no new npm dependencies. The script serves dist on loopback and uses synthetic read-only API responses. It checks public authentication views and existing admin/fleet navigation at phone, tablet and desktop CSS widths, form ordering, control dimensions, label icons, reduced motion, GPS disclosure, footer position and horizontal overflow. These are Chromium layout and interaction tests, not a substitute for visual review on physical iOS/Android devices, production backend authorization, or assistive-technology testing.
+
+## Phone-first authentication composition
+
+On widths up to 880 CSS pixels, only compact branding appears before the form. The product explorer is a user-controlled disclosure below the form; its desktop presentation remains expanded. At phone widths the form is edge-to-edge within consistent gutters rather than nested in a second card. Password assistance is also disclosed on demand and remains explicit about the unavailable reset service. Browser checks now enforce the introduction height, first form position, initial collapsed explorer, and first-screen sign-in button on portrait phones, in addition to overflow and interaction checks. No login, registration, session or authorization business logic is changed.

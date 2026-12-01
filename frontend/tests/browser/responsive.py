@@ -125,6 +125,11 @@ def run():
             for path in ("/login","/create-account"):
                 page(path,".fmr-auth-panel form")
                 measure(path,w)
+                if w==390 and os.environ.get("FMR_LAYOUT_SCREENSHOT_LOG")=="1":
+                    js("window.scrollTo(0,0)")
+                    shot=cdp("Page.captureScreenshot",{"format":"jpeg","quality":70,"captureBeyondViewport":False})["data"]
+                    for index in range(0,len(shot),1000):
+                        print("FMR_SCREENSHOT="+path[1:]+":"+str(index//1000)+":"+shot[index:index+1000],flush=True)
                 checks=js("""
                 const form=document.querySelector('.fmr-auth-panel form'), panel=document.querySelector('.fmr-auth-panel'), explorer=document.querySelector('.fmr-auth-explore');
                 const controls=[...form.querySelectorAll('input:not([type=radio]),button')];
@@ -133,12 +138,21 @@ def run():
                   order:panel.getBoundingClientRect().bottom<=explorer.getBoundingClientRect().top+1,
                   icons:form.querySelectorAll('.fmr-field__label-icon svg').length,
                   motion:getComputedStyle(panel).animationName,
+                  brandHeight:document.querySelector('.fmr-auth-brand').getBoundingClientRect().height,
+                  formTop:form.getBoundingClientRect().top,
+                  submitBottom:form.querySelector('button[type=submit]').getBoundingClientRect().bottom,
+                  explorerClosed:getComputedStyle(document.querySelector('.fmr-auth-explore__content')).display==='none',
                   names:document.querySelector('.fmr-registration-names')?getComputedStyle(document.querySelector('.fmr-registration-names')).gridTemplateColumns:null};
                 """)
                 assert checks["minHeight"]>=44 and checks["minFont"]>=16 and checks["motion"]=="none",(path,w,checks)
                 assert checks["icons"] >= (6 if path=="/create-account" else 2),(path,w,checks)
                 if w<=880:
                     assert checks["order"],(path,w,"form not before explorer")
+                    assert checks["brandHeight"]<=85 and checks["formTop"]<=240 and checks["explorerClosed"],(path,w,"mobile composition",checks)
+                    if path=="/login" and h>=568:
+                        assert checks["submitBottom"]<=h,(path,w,"primary action below first viewport",checks)
+                    click_label(".fmr-auth-explore__toggle","Explore Fleet Master Rwanda")
+                    until(lambda:js("return getComputedStyle(document.querySelector('.fmr-auth-explore__content')).display!=='none'"),"mobile explorer opened")
                 if path=="/create-account" and w<=430:
                     assert len(checks["names"].split())==1,(path,w,"name columns",checks)
                 for label in ("Drivers","Maintenance","Live GPS tracking","Fuel budgets","Vehicles"):
@@ -148,6 +162,10 @@ def run():
                     if label=="Live GPS tracking":
                         assert js("return document.querySelector('.fmr-auth-features__detail').textContent.includes('Not yet available')"),"Missing GPS disclosure"
                 if path=="/login":
+                    click_label(".fmr-login-options button","Forgot password?")
+                    until(lambda:js("return !document.querySelector('#password-recovery').hidden"),"recovery expanded")
+                    click_label(".fmr-login-options button","Forgot password?")
+                    until(lambda:js("return document.querySelector('#password-recovery').hidden"),"recovery collapsed")
                     click_label(".fmr-login-options button","Show password")
                     until(lambda:js("return document.querySelector('input[name=password]').type==='text'"),"show password")
                     click_label(".fmr-login-options button","Hide password")

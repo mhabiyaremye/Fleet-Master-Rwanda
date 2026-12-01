@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import Icon from "../components/Icon.jsx";
 import AuthFeaturePreview from "./AuthFeaturePreview.jsx";
 import "./AuthLayout.css";
@@ -6,6 +6,8 @@ import "./AuthLayout.css";
 /** Shared public authentication shell. All forms and account logic remain in their features. */
 export default function AuthLayout({ title, description, children, footer, mode = "login" }) {
   const titleId = useId();
+  const exploreId = useId();
+  const [exploreOpen, setExploreOpen] = useState(false);
   return (
     <main className="fmr-auth-layout" aria-labelledby={titleId}>
       <header className="fmr-auth-brand">
@@ -31,8 +33,13 @@ export default function AuthLayout({ title, description, children, footer, mode 
         </section>
       </div>
       <aside className="fmr-auth-explore" aria-label="About Fleet Master Rwanda">
-        <AuthFeaturePreview />
-        <div className="fmr-auth-access-note"><Icon name="shield" /><p>Employee accounts require administrator approval. Workspace access depends on your assigned role.</p></div>
+        <button className="fmr-auth-explore__toggle" type="button" aria-expanded={exploreOpen} aria-controls={exploreId} onClick={() => setExploreOpen(open => !open)}>
+          <Icon name="overview" /><span><strong>Explore Fleet Master Rwanda</strong><small>Fleet tools and planned GPS tracking</small></span><span className="fmr-auth-explore__indicator" aria-hidden="true">{exploreOpen ? "−" : "+"}</span>
+        </button>
+        <div id={exploreId} className="fmr-auth-explore__content" data-expanded={exploreOpen}>
+          <AuthFeaturePreview />
+          <div className="fmr-auth-access-note"><Icon name="shield" /><p>Employee accounts require administrator approval. Workspace access depends on your assigned role.</p></div>
+        </div>
       </aside>
     </main>
   );

@@ -12,6 +12,7 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [visible, setVisible] = useState(false);
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const inFlight = useRef(false);
@@ -93,12 +94,12 @@ export default function Login() {
         <div className="fmr-login-options">
           <Button variant="ghost" size="sm" icon={visible ? "eye-off" : "eye"} aria-pressed={visible} onClick={() => setVisible((value) => !value)}
             disabled={pending}>{visible ? "Hide password" : "Show password"}</Button>
-          <a href="#password-recovery">Forgot password?</a>
+          <Button variant="ghost" size="sm" aria-controls="password-recovery" aria-expanded={recoveryOpen} onClick={() => setRecoveryOpen(open => !open)}>Forgot password?</Button>
         </div>
         <Alert variant="error">{message}</Alert>
         <Button icon="shield" type="submit" size="lg" loading={pending} loadingLabel="Signing in…">Sign in</Button>
       </form>
-      <section id="password-recovery" className="fmr-login-recovery" tabIndex={-1}>
+      <section id="password-recovery" className="fmr-login-recovery" hidden={!recoveryOpen}>
         <h2>Password recovery</h2>
         <p>Self-service password reset is not available yet. Contact your administrator for account assistance.</p>
       </section>

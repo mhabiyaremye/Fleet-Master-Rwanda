@@ -2,8 +2,14 @@
 .fmr-login-form > .fmr-button { width:100%; min-height:50px; border-radius:10px; }
 .fmr-login-options { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--fmr-space-2); }
 .fmr-login-options .fmr-button { padding-inline:6px; }
-.fmr-login-options a { display:inline-flex; align-items:center; min-height:44px; color:var(--fmr-color-primary-hover); font-size:.875rem; font-weight:600; text-decoration:underline; text-underline-offset:3px; }
+.fmr-login-options .fmr-button[aria-controls="password-recovery"] { text-decoration:underline; text-underline-offset:3px; }
 .fmr-login-recovery { margin-top:20px; padding:14px; border:1px solid var(--fmr-color-border); border-radius:12px; background:#f5f8fc; }
-.fmr-login-recovery:target { outline:2px solid var(--fmr-color-focus); outline-offset:2px; }
 .fmr-login-recovery h2 { margin:0; color:var(--fmr-color-heading); font-size:.875rem; }
 .fmr-login-recovery p { margin:6px 0 0; color:var(--fmr-color-text-muted); font-size:.8125rem; }
+
+@media (max-width:480px) {
+  .fmr-login-form { gap:12px; }
+  .fmr-login-options { gap:4px; }
+  .fmr-login-options .fmr-button { padding-inline:4px; font-size:.8125rem; }
+  .fmr-login-recovery { margin-top:12px; padding:12px; }
+}

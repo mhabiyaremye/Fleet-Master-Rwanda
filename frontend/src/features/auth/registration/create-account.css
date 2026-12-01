@@ -12,3 +12,8 @@
 .fmr-registration-section-title--credentials { border-top:1px solid var(--fmr-color-border); padding-top:var(--fmr-space-4); }
 .fmr-registration-form > .fmr-button { width:100%; border-radius:10px; min-height:50px; }
 .fmr-registration-gender { border-radius:10px; background:#fafbfd; }
+
+@media (max-width:480px) {
+  .fmr-registration-form { gap:12px; }
+  .fmr-registration-gender { padding:8px 12px; }
+}
