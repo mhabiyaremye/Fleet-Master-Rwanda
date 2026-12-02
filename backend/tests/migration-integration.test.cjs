@@ -302,6 +302,21 @@ test("ownership inventory uses a read-only snapshot and reports unresolved owner
  }finally{client.release();await pool.end();}
 });
 
+
+test("ownership dry run reads real database without creating organizations or memberships",async()=>{
+ const database="fleet_master_assignment_test",pool=new Pool({...databaseConfig,database});
+ const client=await pool.connect();
+ try{
+  const {dryRun}=require("../scripts/validate-ownership-mapping.cjs");
+  const before=(await client.query("SELECT count(*)::int AS n FROM public.organization_memberships")).rows[0].n;
+  const report=await dryRun(client,database,{version:1,reviewReference:"synthetic",users:[],vehicles:[]});
+  assert.equal(report.writeAuthorized,false);
+  assert.equal(report.ownershipVerified,false);
+  assert.equal((await client.query("SELECT count(*)::int AS n FROM public.organization_memberships")).rows[0].n,before);
+  await assert.rejects(dryRun(client,"fleet_master_staging",{}),/Target not permitted/);
+ }finally{client.release();await pool.end();}
+});
+
 // Close both database pools after all tests finish.
 test.after(async () => {
   await Promise.all([baselinePool.end(), runnerPool.end()]);

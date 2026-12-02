@@ -1,0 +1,10 @@
+"use strict";
+const {test}=require("node:test");
+const assert=require("node:assert/strict");
+const {validateMapping}=require("../database/ownership-mapping.cjs");
+const snapshot={organizations:[{organization_id:"1"},{organization_id:"2"}],users:[{id:1,employee_id:"D1"},{id:2,employee_id:"D2"}],vehicles:[{vehicle_id:1,assigned_driver_id:"D1"},{vehicle_id:2,assigned_driver_id:"D2"}],assignments:[{vehicle_id:1,driver_employee_id:"D1"}],maintenance:[{vehicle_id:1}],proposals:[{proposal_id:1,created_by:1}],items:[{proposal_id:1,vehicle_id:1}]};
+const mapping={version:1,reviewReference:"synthetic-review",users:[{id:"1",organizationId:"1"},{id:"2",organizationId:"2"}],vehicles:[{id:"1",organizationId:"1"},{id:"2",organizationId:"2"}]};
+test("complete same-tenant mapping is structurally valid but never grants writes",()=>{const r=validateMapping(snapshot,mapping);assert.equal(r.valid,true);assert.equal(r.ownershipVerified,false);assert.equal(r.writeAuthorized,false);});
+test("missing review, unknown targets, duplicates and unmapped records are rejected",()=>{for(const m of [{...mapping,reviewReference:""},{...mapping,users:[]},{...mapping,users:[...mapping.users,mapping.users[0]]},{...mapping,vehicles:[{id:"1",organizationId:"3"},mapping.vehicles[1]]},{...mapping,users:[...mapping.users,{id:"3",organizationId:"1"}]}])assert.equal(validateMapping(snapshot,m).valid,false);});
+test("cross-tenant driver, assignment and fuel relationships are rejected",()=>{const r=validateMapping(snapshot,{...mapping,vehicles:[{id:"1",organizationId:"2"},mapping.vehicles[1]]});assert.equal(r.valid,false);assert.equal(r.issues.vehicleDriverConflict,1);assert.equal(r.issues.assignmentConflict,1);assert.equal(r.issues.fuelItemConflict,1);});
+test("unresolved historical relationships block mapping",()=>{const r=validateMapping({...snapshot,maintenance:[{vehicle_id:9}],proposals:[{proposal_id:1,created_by:9}]},mapping);assert.equal(r.valid,false);assert.equal(r.issues.maintenanceVehicleUnresolved,1);assert.equal(r.issues.proposalCreatorUnresolved,1);});
