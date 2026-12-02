@@ -15,6 +15,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[2] / "dist"
 VEHICLES = [
     {"vehicle_id": 1, "plate_number": "TEST-001", "make": "Toyota", "model": "RAV4", "year": 2022, "current_odometer": 48250, "status": "available", "assigned_driver_id": None},
     {"vehicle_id": 2, "plate_number": "TEST-002", "make": "Toyota", "model": "Land Cruiser", "year": 2023, "current_odometer": 123456, "status": "in use", "assigned_driver_id": "D-2", "firstname": "Sample", "lastname": "Driver"},
+    {"vehicle_id": 3, "plate_number": "TEST-003", "make": "Nissan", "model": "Pickup", "year": 2021, "current_odometer": 60000, "status": "maintenance", "assigned_driver_id": None},
+    {"vehicle_id": 4, "plate_number": "TEST-004", "make": "Toyota", "model": "Hilux", "year": 2020, "current_odometer": 90000, "status": "out of service", "assigned_driver_id": None},
+    {"vehicle_id": 5, "plate_number": "TEST-005", "make": "Test", "model": "Unknown status example", "year": 2020, "current_odometer": 12000, "status": "unrecognized", "assigned_driver_id": None},
 ]
 def accounts(status):
     return [{"employee_id": "TEST-" + status, "firstname": "Sample Employee", "lastname": "Long Name For Wrapping", "email": "sample.long.employee.address@example.test", "gender": "Female", "role": None if status == "pending" else "Driver", "status": status}]
@@ -186,6 +189,34 @@ def run():
                 until(lambda:js("return document.querySelector('.fmr-dashboard__profile-name')?.textContent.includes('Sample Employee')"),"profile")
                 if path=="/fleet-manager":
                     until(lambda:js("return !!document.querySelector('.fleet-status-overview')"),"fleet data")
+                    assert js("return [...document.querySelectorAll('.fleet-status-overview .fmr-stat-card__value')].map(e=>e.textContent.trim()).join(',')==='5,1,1,1,1,20%'"),"overview metrics"
+                    measure(path+" / command centre",w)
+                    if w==390 and os.environ.get("FMR_LAYOUT_SCREENSHOT_LOG")=="1":
+                        js("window.scrollTo(0,0)")
+                        shot=cdp("Page.captureScreenshot",{"format":"jpeg","quality":70,"captureBeyondViewport":False})["data"]
+                        for index in range(0,len(shot),1000):
+                            print("FMR_SCREENSHOT=fleet-overview:"+str(index//1000)+":"+shot[index:index+1000],flush=True)
+                    js("document.querySelector('[aria-label=\"View available\"]').click()")
+                    until(lambda:js("return document.querySelector('.vehicle-search-results')?.textContent.includes('Showing 1 of 5') && document.querySelector('.vehicle-filter-button[aria-pressed=true]')?.textContent.includes('Available')"),"overview status drill-down")
+                    measure(path+" / overview filter",w)
+                    if w<1024:
+                        click_label(".fmr-dashboard__menu-toggle","Menu")
+                        until(lambda:js("return !!document.querySelector('.fmr-workspace-drawer[open]')"),"drawer opened")
+                    click_label(".fmr-dashboard__navigation button","Overview")
+                    until(lambda:js("return !!document.querySelector('.fmr-operations')"),"overview restored")
+                    js("document.querySelector('[aria-label=\"View TEST-004\"]').click()")
+                    until(lambda:js("return document.querySelector('dialog[open]')?.textContent.includes('TEST-004')"),"attention vehicle opened")
+                    assert js("return !document.querySelector('dialog[open]').textContent.includes('TEST-001')"),"vehicle scope"
+                    js("document.querySelector('dialog[open] [aria-label=\"Close dialog\"]').click()")
+                    until(lambda:js("return !document.querySelector('dialog[open]')"),"vehicle detail closed")
+                    if w<1024:
+                        click_label(".fmr-dashboard__menu-toggle","Menu")
+                        until(lambda:js("return !!document.querySelector('.fmr-workspace-drawer[open]')"),"drawer opened")
+                    click_label(".fmr-dashboard__navigation button","Overview")
+                    until(lambda:js("return !!document.querySelector('.fmr-operations')"),"overview restored")
+                    click_label(".fmr-operations__action-grid button","Prepare fuel budget")
+                    until(lambda:js("return !!document.querySelector('.fmr-fuel__vehicle')"),"quick action")
+                    measure(path+" / quick action",w)
                 else:
                     until(lambda:js("return !!document.querySelector('.fmr-admin__account')"),"account data")
                 if path=="/fleet-manager" and w>=1024:

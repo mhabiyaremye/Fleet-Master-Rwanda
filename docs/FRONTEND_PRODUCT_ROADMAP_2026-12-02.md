@@ -21,3 +21,7 @@ Vehicles own registration, technical/emissions inspection, insurance, maintenanc
 Financial approval controls paid work, never delays removal of an unsafe vehicle from service. Maintenance initiation must ultimately be server-authorized against the approved amount and request version. Approval is distinct from payment. Current backend supports fuel drafts and direct maintenance; the new financial approval enforcement must be implemented separately before pilot use. No new storage, database, routes or security bypasses in Phase A.
 
 Backend learning sequence: tenant isolation and authorization, entity schema/relationships, API validation, private files and audit, state transitions and transactions, financial precision, notifications, end-to-end testing. Use synthetic fixtures only, never real private documents in GitHub. Existing January pilot target remains conditional.
+
+## Phase B implementation
+
+Operational command centre uses the loaded vehicle snapshot, status breakdown, availability share, attention records and current driver references. Status drill-down and quick actions connect to the existing modules; unknown statuses are explicitly counted and filterable. Financial approvals, document reviews, compliance renewals and messages remain not connected. No backend/API or database changes.

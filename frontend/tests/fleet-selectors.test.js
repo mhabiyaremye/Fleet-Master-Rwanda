@@ -25,3 +25,27 @@ test("fleet search preserves order and combines case insensitive query with exac
   assert.deepEqual(filterFleetVehicles(fleet, "missing", "all"), []);
   assert.deepEqual(filterFleetVehicles(fleet, "", "maintenance").map(v => v.vehicle_id), [3]);
 });
+
+import { buildFleetOverview } from "../src/features/fleet/components/fleet-overview.js";
+
+test("overview accounts for every vehicle, including unknown status and empty fleets", () => {
+  const snapshot = buildFleetOverview(fleet);
+  assert.equal(snapshot.total,5);
+  assert.equal(snapshot.availability,20);
+  assert.equal(snapshot.unknownVehicles,1);
+  assert.equal(snapshot.distribution.reduce((sum,item)=>sum+item.count,0),5);
+  assert.deepEqual(snapshot.attention.map(v=>v.vehicle_id),[4,3,5]);
+  assert.equal(buildFleetOverview([]).availability,null);
+  assert.equal(buildFleetOverview([]).attention.length,0);
+});
+
+test("unknown status filter includes all unrecognized status values and composes with search", () => {
+  const records=[...fleet,{vehicle_id:6,status:"unrecognized",plate_number:"RAD 006 A"}];
+  assert.deepEqual(filterFleetVehicles(records,"","unknown").map(v=>v.vehicle_id),[5,6]);
+  assert.deepEqual(filterFleetVehicles(records,"006","unknown").map(v=>v.vehicle_id),[6]);
+});
+
+test("assignment overview uses recorded driver references without inferring eligibility or status", () => {
+  const records=[{vehicle_id:1,status:"in use",assigned_driver_id:"D-1"},{vehicle_id:2,status:"available",firstname:"Unrelated"},{vehicle_id:3,status:"maintenance",assigned_driver_id:"D-2"}];
+  assert.deepEqual(buildFleetOverview(records).assigned.map(v=>v.vehicle_id),[1,3]);
+});

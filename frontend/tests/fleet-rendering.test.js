@@ -46,26 +46,33 @@ after(async () => {
   await vite?.close();
 });
 
-test("fleet overview renders all four statistics, including zero", () => {
-  const html = renderToStaticMarkup(createElement(FleetOverview, {
-    availableVehicles: 0,
-    vehiclesInuse: 12,
-    vehiclesOutofService: 3,
-    vehiclesInmaintenance: 5,
-  }));
-
-  assert.equal((html.match(/class="fmr-stat-card__metric"/g) || []).length, 4);
-  for (const [label, value, variant] of [
-    ["Available Vehicles", 0, "success"],
-    ["Vehicles In Use", 12, "info"],
-    ["Out of Service", 3, "danger"],
-    ["Under Maintenance", 5, "warning"],
-  ]) {
-    assert.ok(html.includes(
-      `<dt class="fmr-stat-card__label">${label}</dt><dd class="fmr-stat-card__value">${value}</dd>`,
-    ), `Expected ${label} to display ${value}`);
-    assert.ok(html.includes(`fmr-stat-card--${variant}`));
+test("fleet overview derives six metrics and actionable controls from real vehicle records", () => {
+  const html = renderToStaticMarkup(createElement(FleetOverview, { vehicles:[
+    {vehicle_id:1, plate_number:"TEST-001",status:"available"},
+    {vehicle_id:2, plate_number:"TEST-002",status:"in use",assigned_driver_id:"D-1",firstname:"Test",lastname:"Driver"},
+    {vehicle_id:3, plate_number:"TEST-003",status:"maintenance"},
+    {vehicle_id:4, plate_number:"TEST-004",status:"unrecognized"},
+  ] }));
+  assert.equal((html.match(/class="fmr-stat-card__metric"/g) || []).length, 6);
+  for (const [label,value] of [["Total vehicles",4],["Available",1],["In use",1],["Under maintenance",1],["Out of service",0],["Fleet availability","25%"]]) {
+    assert.ok(html.includes(`<dt class="fmr-stat-card__label">${label}</dt><dd class="fmr-stat-card__value">${value}</dd>`), label);
   }
+  assert.ok(html.includes("TEST-003"));
+  assert.ok(html.includes("TEST-004"));
+  assert.ok(html.includes("Test Driver"));
+  assert.ok(html.includes("Not connected"));
+  assert.ok(html.includes('aria-label="View TEST-003"'));
+  assert.ok(html.includes('aria-label="View available"'));
+  assert.doesNotMatch(html,/historical utilization|Driving licence/);
+});
+
+test("empty fleet availability is undefined, not zero percent, and unconnected services are not represented as zero", () => {
+  const html=renderToStaticMarkup(createElement(FleetOverview,{vehicles:[]}));
+  assert.ok(html.includes("Not applicable"));
+  assert.ok(html.includes("No vehicles registered yet."));
+  assert.ok(html.includes("No driver references in the loaded vehicle records."));
+  assert.equal((html.match(/Not connected/g)||[]).length,4);
+  assert.doesNotMatch(html,/>0%<|No pending approvals/);
 });
 
 test("fleet navigation exposes five explicitly typed buttons", () => {

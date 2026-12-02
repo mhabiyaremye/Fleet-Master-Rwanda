@@ -3,6 +3,7 @@ import VehicleCard from "./VehicleCard.jsx";
 import EmptyState from "../../../shared/components/EmptyState.jsx";
 import Button from "../../../shared/components/Button.jsx";
 import VehicleDialogs from "./VehicleDialogs.jsx";
+import { hasKnownFleetStatus } from "./fleet-selectors.js";
 
 export default function VehicleManagementPanel({
   assignmentMessage,
@@ -141,6 +142,10 @@ export default function VehicleManagementPanel({
             }}
           >
             Out of Service ({vehiclesOutofService})
+          </button>
+          <button type="button" className={vehicleStatusFilter === "unknown" ? "vehicle-filter-button active" : "vehicle-filter-button"}
+            aria-pressed={vehicleStatusFilter === "unknown"} onClick={() => setVehicleStatusFilter("unknown")}>
+            Unknown status ({vehicles.filter(vehicle => !hasKnownFleetStatus(vehicle)).length})
           </button>
         </div>
 

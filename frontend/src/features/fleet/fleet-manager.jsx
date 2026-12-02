@@ -630,16 +630,35 @@ function FleetManager() {
 
   const operationPending = vehicleSaving || assignmentSaving || unassigningVehicleId !== null || Boolean(maintenanceSaving) || fuelSaving;
 
+  function navigateFleet(view) {
+    if (vehicleSaveInFlight.current || assignmentInFlight.current || unassignmentInFlight.current ||
+        maintenanceInFlight.current || fuelSaveInFlight.current) return false;
+    setFleetView(view);
+    return true;
+  }
+
+  function openVehicleFilter(status) {
+    if (!navigateFleet("vehicles")) return;
+    closeVehicleDialog();
+    setVehicleSearch("");
+    setVehicleStatusFilter(status);
+  }
+
+  function openOverviewVehicle(id) {
+    const vehicle = vehicles.find(item => item.vehicle_id === id);
+    if (!vehicle || !navigateFleet("vehicles")) return;
+    closeVehicleDialog();
+    setVehicleSearch("");
+    setVehicleStatusFilter("all");
+    handleViewVehicle(vehicle);
+  }
+
   return (
     <DashboardLayout title="Fleet Manager Dashboard" className="fleet-manager-dashboard"
       busy={operationPending} currentSection={fleetSectionLabel(fleetView)}
       navigation={(closeMenu) => <FleetNavigation fleetView={fleetView} disabled={operationPending}
         setFleetView={(view) => {
-          if (!vehicleSaveInFlight.current && !assignmentInFlight.current && !unassignmentInFlight.current &&
-              !maintenanceInFlight.current && !fuelSaveInFlight.current) {
-            setFleetView(view);
-            closeMenu();
-          }
+          if (navigateFleet(view)) closeMenu();
         }} />}>
             <FleetLoadState state={vehicleLoadState} message={vehicleLoadMessage} onRetry={retryVehicleLoad} busy={operationPending} />
             {/* =================================================
@@ -647,10 +666,11 @@ function FleetManager() {
             ================================================= */}
             {vehicleLoadState === "ready" && fleetView === "overview" && (
               <FleetOverview
-                availableVehicles={availableVehicles}
-                vehiclesInuse={vehiclesInuse}
-                vehiclesOutofService={vehiclesOutofService}
-                vehiclesInmaintenance={vehiclesInmaintenance}
+                vehicles={vehicles}
+                busy={operationPending}
+                onNavigate={navigateFleet}
+                onFilter={openVehicleFilter}
+                onOpenVehicle={openOverviewVehicle}
               />
             )}
 

@@ -1,0 +1,40 @@
+/* Operational overview uses container width, not device type, for its grid. */
+.fleet-manager-dashboard .fmr-operations { container-type:inline-size; gap:20px; }
+.fleet-manager-dashboard .fmr-operations .fleet-status-overview { grid-template-columns:repeat(auto-fit,minmax(min(100%,10.5rem),1fr)); gap:12px; }
+.fleet-manager-dashboard .fmr-operations .fmr-stat-card { gap:10px; min-width:0; padding:14px; }
+.fmr-operations .fmr-stat-card__label { margin-bottom:6px; }
+.fmr-operations .fmr-stat-card__value { font-size:clamp(1.35rem,3.3vw,2.1rem); }
+.fmr-operations .fmr-stat-card__detail { margin-top:auto; width:100%; font-size:.75rem; }
+.fmr-operations .fmr-stat-card__detail .fmr-button { width:100%; padding-inline:4px; justify-content:flex-start; min-height:44px; text-align:left; }
+.fleet-manager-dashboard .fmr-operations h3 { font-size:1rem; margin:0 0 4px; letter-spacing:0; }
+.fleet-manager-dashboard .fmr-operations :is(.fmr-operations__panel,.fmr-operations__distribution,.fmr-operations__pending) > p { margin:0; color:var(--fm-muted); font-size:.875rem; }
+.fmr-operations__actions { display:grid; gap:8px; }
+.fmr-operations__action-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr)); gap:8px; }
+.fmr-operations__action-grid .fmr-button { justify-content:flex-start; min-width:0; white-space:normal; text-align:left; min-height:48px; }
+.fmr-operations__distribution,.fmr-operations__panel,.fmr-operations__pending { display:grid; gap:12px; min-width:0; }
+.fmr-operations__bar { display:flex; height:14px; border-radius:8px; overflow:hidden; background:var(--fm-surface-soft); }
+.fmr-operations [data-tone="success"] { background:var(--fm-success); }
+.fmr-operations [data-tone="info"] { background:var(--fm-blue-600); }
+.fmr-operations [data-tone="warning"] { background:#a16b15; }
+.fmr-operations [data-tone="danger"] { background:var(--fm-danger); }
+.fmr-operations [data-tone="neutral"] { background:var(--fm-muted); }
+.fmr-operations__legend { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:4px; }
+.fmr-operations__legend .fmr-operations__legend-item { padding-inline:6px; justify-content:stretch; text-align:left; min-height:44px; }
+.fmr-operations__legend-item .fmr-button__label { width:100%; display:flex; gap:8px; align-items:center; white-space:normal; }
+.fmr-operations__legend-item strong { margin-inline-start:auto; font-variant-numeric:tabular-nums; }
+.fmr-operations__dot { width:10px; height:10px; border-radius:50%; flex:none; }
+.fmr-operations__panels { display:grid; gap:12px; grid-template-columns:minmax(0,1fr); align-items:start; }
+@container (min-width:48rem) { .fmr-operations__panels { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+.fmr-operations__records { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+.fmr-operations__record { display:flex; flex-wrap:wrap; align-items:center; gap:10px; min-width:0; padding:12px 0; border-top:1px solid var(--fm-border); }
+.fmr-operations__record-icon { display:grid; place-items:center; width:38px; height:38px; flex:none; background:var(--fm-blue-50); color:var(--fm-blue-700); border-radius:10px; }
+.fmr-operations__record-main { flex:1 1 9rem; min-width:0; overflow-wrap:anywhere; }
+.fmr-operations__record-main strong { color:var(--fm-heading); }
+.fleet-manager-dashboard .fmr-operations__record-main p { font-size:.8125rem; margin:2px 0 4px; color:var(--fm-muted); }
+.fmr-operations__record > .fmr-button { min-height:44px; }
+.fleet-manager-dashboard .fmr-operations__panel > .fmr-operations__empty { padding:12px; background:var(--fm-surface-soft); border-radius:8px; }
+.fmr-operations__pending-grid { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); }
+.fmr-operations__pending-grid > div { display:flex; align-items:flex-start; gap:10px; padding:12px; background:var(--fm-surface-soft); border-radius:8px; font-size:.875rem; min-width:0; }
+.fmr-operations__pending-grid .fmr-icon { color:var(--fm-muted); }
+.fmr-operations__pending-grid small { display:block; color:var(--fm-muted); font-size:.75rem; }
+@media (forced-colors:active) { .fmr-operations__bar { display:none; } .fmr-operations__dot { border:1px solid CanvasText; } }
