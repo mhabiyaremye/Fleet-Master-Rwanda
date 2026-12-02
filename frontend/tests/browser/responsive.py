@@ -381,6 +381,15 @@ def run():
         for target in ("/admin","/fleet-manager","/driver","/finance-manager"):
             page(target,".fmr-login-form")
             assert js("return location.pathname==='/login'"),"anonymous route denied"
+        viewport(1440,900,False)
+        typography=[]
+        for role,token,target,selector in [("admin","layout-admin","/admin",".fmr-admin__section"),("Fleet Manager","layout-fleet","/fleet-manager",".fmr-operations"),("Driver","layout-driver","/driver",".fmr-driver-own-workspace"),("Finance Manager","layout-finance","/finance-manager",".fmr-finance-workspace")]:
+            page("/login",".fmr-login-form")
+            js("sessionStorage.setItem('role',arguments[0]);sessionStorage.setItem('token',arguments[1]);",role,token)
+            page(target,selector)
+            typography.append(js("const s=getComputedStyle(document.querySelector('.fmr-dashboard'));return [s.fontFamily,s.fontSize,s.lineHeight];"))
+            js("sessionStorage.clear()")
+        assert all(t==typography[0] for t in typography),("inconsistent workspace typography",typography)
         print("RESPONSIVE_BROWSER_CHECKS_PASSED",flush=True)
     finally:
         if session:
