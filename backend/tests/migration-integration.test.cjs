@@ -391,6 +391,42 @@ test("ownership backfill rehearsal applies scoped links and always rolls back",a
  }
 });
 
+test("organization context binds session, user, company and live membership without legacy fallback",async()=>{
+ const database="fleet_master_assignment_test",pool=new Pool({...databaseConfig,database});
+ const client=await pool.connect();
+ try{
+  assert.equal((await client.query("SELECT current_database() AS name")).rows[0].name,database);
+  await client.query("BEGIN");
+  const tag=require("node:crypto").randomUUID();
+  const {resolveOrganizationContext}=require("../src/middleware/organization-context.js");
+  const u=(await client.query("INSERT INTO public.users(email,password,role,status) VALUES ($1,'synthetic-only','admin','approved') RETURNING id",[tag+"@example.invalid"])).rows[0].id;
+  const other=(await client.query("INSERT INTO public.users(email,password,status) VALUES ($1,'synthetic-only','approved') RETURNING id",["other-"+tag+"@example.invalid"])).rows[0].id;
+  const a=(await client.query("INSERT INTO public.organizations(display_name,slug,status) VALUES ('Context A',$1,'active') RETURNING organization_id",[tag+"-a"])).rows[0].organization_id;
+  const b=(await client.query("INSERT INTO public.organizations(display_name,slug,status) VALUES ('Context B',$1,'active') RETURNING organization_id",[tag+"-b"])).rows[0].organization_id;
+  const ma=(await client.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,'EMP-001','Driver','approved') RETURNING membership_id",[a,u])).rows[0].membership_id;
+  await client.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,'EMP-001','Finance Manager','approved')",[b,u]);
+  const sid=require("node:crypto").randomUUID(),identity={userId:u,sid,role:"admin"};
+  await client.query("INSERT INTO public.user_sessions(id,user_id,expires_at) VALUES ($1,$2,now()+interval '1 hour')",[sid,u]);
+  const resolve=()=>resolveOrganizationContext(client,identity,a);
+  assert.equal(await resolve(),null);
+  await client.query("UPDATE public.user_sessions SET organization_id=$1,membership_id=$2 WHERE id=$3",[a,ma,sid]);
+  assert.deepEqual(await resolve(),{organizationId:a,membershipId:ma,userId:u,employeeId:"EMP-001",role:"Driver"});
+  assert.equal(await resolveOrganizationContext(client,identity,b),null);
+  assert.equal(await resolveOrganizationContext(client,{...identity,userId:other},a),null);
+  await client.query("UPDATE public.organization_memberships SET role='Finance Manager' WHERE membership_id=$1",[ma]);
+  assert.equal((await resolve()).role,"Finance Manager");
+  await client.query("UPDATE public.organization_memberships SET status='deactivated' WHERE membership_id=$1",[ma]);assert.equal(await resolve(),null);
+  await client.query("UPDATE public.organization_memberships SET status='approved' WHERE membership_id=$1",[ma]);
+  await client.query("UPDATE public.organizations SET status='suspended' WHERE organization_id=$1",[a]);assert.equal(await resolve(),null);
+  await client.query("UPDATE public.organizations SET status='active' WHERE organization_id=$1",[a]);
+  await client.query("UPDATE public.users SET status='deactivated' WHERE id=$1",[u]);assert.equal(await resolve(),null);
+  await client.query("UPDATE public.users SET status='approved' WHERE id=$1",[u]);
+  await client.query("UPDATE public.user_sessions SET last_activity_at=now()-interval '11 minutes' WHERE id=$1",[sid]);assert.equal(await resolve(),null);
+  await client.query("UPDATE public.user_sessions SET last_activity_at=now(),expires_at=now()-interval '1 second' WHERE id=$1",[sid]);assert.equal(await resolve(),null);
+  await client.query("UPDATE public.user_sessions SET expires_at=now()+interval '1 hour',revoked_at=now() WHERE id=$1",[sid]);assert.equal(await resolve(),null);
+ }finally{try{await client.query("ROLLBACK");}finally{client.release();await pool.end();}}
+});
+
 // Close both database pools after all tests finish.
 test.after(async () => {
   await Promise.all([baselinePool.end(), runnerPool.end()]);
