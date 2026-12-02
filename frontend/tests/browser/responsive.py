@@ -383,12 +383,17 @@ def run():
             page(target,".fmr-login-form")
             assert js("return location.pathname==='/login'"),"anonymous route denied"
         viewport(1440,900,False)
+        # Headless Chromium may default to no hover capability. Explicitly emulate
+        # a desktop mouse for this test rather than changing touch-safe CSS.
+        cdp("Emulation.setTouchEmulationEnabled",{"enabled":False})
+        cdp("Emulation.setEmulatedMedia",{"features":[{"name":"prefers-reduced-motion","value":"reduce"},{"name":"hover","value":"hover"},{"name":"pointer","value":"fine"}]})
         typography=[]
         for role,token,target,selector in [("admin","layout-admin","/admin",".fmr-admin__section"),("Fleet Manager","layout-fleet","/fleet-manager",".fmr-operations"),("Driver","layout-driver","/driver",".fmr-driver-own-workspace"),("Finance Manager","layout-finance","/finance-manager",".fmr-finance-workspace")]:
             page("/login",".fmr-login-form")
             js("sessionStorage.setItem('role',arguments[0]);sessionStorage.setItem('token',arguments[1]);",role,token)
             page(target,selector)
             typography.append(js("const s=getComputedStyle(document.querySelector('.fmr-dashboard'));const h=getComputedStyle(document.querySelector('main h2'));return [s.fontFamily,s.fontSize,s.lineHeight,h.fontSize,h.fontWeight];"))
+            assert js("return matchMedia('(hover:hover)').matches"),"desktop hover capability required"
             # Exercise actual desktop pointer hover on a non-selected navigation control.
             target_rect=js("""
               const e=document.querySelector('.fmr-dashboard__navigation button:not([aria-current]):not(:disabled)');
