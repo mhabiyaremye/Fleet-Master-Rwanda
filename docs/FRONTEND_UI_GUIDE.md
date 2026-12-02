@@ -169,3 +169,7 @@ Recorded fuel proposals use searchable, status-filtered, paginated tables. Metri
 ## Trip operations and driver expenses
 
 Trip register is explicitly unavailable until persisted trip retrieval exists; no invented schedules or counts. The existing trip planner is preserved. Lifecycle details are compact. Driver expense preview supports accommodation, individual meals, fuel, parking/tolls, emergency and other expenses with a sample unverified trip reference, date, exact decimal amount and justification. No submission or assignment ownership is inferred. Future service must enforce organization, driver assignment, expense lifecycle, operational review, Finance authorization, evidence access and reconciliation. Development changes use a feature branch and PR checks before master promotion.
+
+## Document and communication consolidation
+
+Document owners use a searchable, paginated directory with explicit vehicle/driver selection. Existing owner-scoped upload preparation and review interfaces remain independent. No file records, verification status or expiry metrics are invented. Communication preparation retains existing recipient checks and disabled sending; topic choices include trip expense approvals and accommodation/meals. No invented inbox counts. Private evidence and conversation persistence remain backend work.

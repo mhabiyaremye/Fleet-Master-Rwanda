@@ -1,6 +1,6 @@
 export const messageTopics=Object.freeze({
-  driver:Object.freeze(["Document request","Licence renewal","Trip instructions","Vehicle assignment","Incident follow-up","General operations"]),
-  finance:Object.freeze(["Budget follow-up","Maintenance budget","Fuel budget","Trip budget","Expense reconciliation","General finance"]),
+  driver:Object.freeze(["Document request","Licence renewal","Trip instructions","Vehicle assignment","Incident follow-up","Trip expense request","Accommodation and meals","General operations"]),
+  finance:Object.freeze(["Budget follow-up","Maintenance budget","Fuel budget","Trip budget","Expense reconciliation","Trip expense approval","Accommodation and meals","General finance"]),
 });
 export function validateMessagePreview(draft,drivers){
   if(!Object.hasOwn(messageTopics,draft.channel)||!messageTopics[draft.channel].includes(draft.topic))return {ok:false,message:"Choose a valid communication topic."};

@@ -6,3 +6,5 @@
 .fmr-message-body{white-space:pre-wrap;overflow-wrap:anywhere}
 .fmr-message-preview{border:1px solid currentColor;border-radius:.5rem;padding:1rem;min-width:0}
 .fmr-message-composer button{white-space:normal;max-width:100%}
+
+.fmr-communication-workspace,.fmr-message-composer{grid-template-columns:minmax(0,1fr)}.fmr-message-composer :is(input,select,textarea){border-color:var(--fmr-color-control-border);background:var(--fmr-color-surface)}.fmr-message-preview{border-color:var(--fmr-color-border);background:var(--fmr-color-surface-soft)}
