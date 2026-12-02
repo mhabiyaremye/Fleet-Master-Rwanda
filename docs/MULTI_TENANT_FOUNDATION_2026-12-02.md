@@ -1,0 +1,38 @@
+# Multi-tenant foundation — proposed design and migration acceptance plan
+
+Date: 2026-12-02. Verified baseline: 6b02479. Frontend CI 46834882035: 193/193 tests and 375 layout checks. Backend CI 46834882127: 185/185 across eight suites. Zero reported dependency vulnerabilities. No tenant migration has been executed.
+
+## Decision status
+
+Proposed shared PostgreSQL SaaS model, subject to explicit acceptance of customer isolation and account onboarding policy. Do not represent this design as implemented. Separate global authentication identity from organization membership. Initially support one active organization context per session; multiple memberships are structurally possible, not an enabled feature.
+
+## Entities and invariants
+
+- organizations: immutable internal ID, display name, unique normalized slug, lifecycle status, timestamps. Slug is not authorization. Organization creation requires a controlled provisioning process.
+- users: existing global normalized email identity and credentials; preserve current primary keys and email uniqueness. Legacy role/status/employee_id remain until cutover; distinguish account suspension from membership suspension.
+- organization_memberships: internal ID, organization_id, user_id, employee_id, role, status, timestamps. Unique organization/user; employee identifier unique per organization when assigned. Pending registration does not confer membership authority. Role changes and revocation must be transactional.
+- Tenant administrator is scoped to membership; platform operations are a separate privilege, not a universal bypass using the legacy admin role. Define controlled bootstrap, audit and recovery before activation.
+- Sessions: bind selected membership to authenticated user; verify current user, organization and membership status on every protected request. Rotate or revoke sessions on context changes and privilege reductions. Never trust organization ID from request body or browser storage.
+- Business records: organization_id NOT NULL after reviewed backfill; immutable ownership except a separately designed audited transfer. Composite unique keys and foreign keys prevent cross-organization references. Assignment history should reference stable membership IDs rather than globally unique employee strings.
+- Keep existing numeric record IDs. Decide vehicle plate normalization and ownership-transfer rules explicitly; a plate is not a tenant credential. Financial requests, documents, trips, inspections, incident reports, messages and audit records must reference same-tenant entities.
+
+## Enforcement
+
+Server queries must be scoped by verified context, including lists, aggregates, joins, exports and mutations. Prefer consistent 404 for inaccessible object identifiers and 403 for forbidden role operations. No unrestricted Finance access to driver documents. Drivers access own records and explicitly authorized assigned-vehicle data. Fleet Managers only operate within their organization. Use transaction-local PostgreSQL context with row-level security as defense in depth, after validating context from session. Separate non-owner runtime role without BYPASSRLS, migration role and backup privileges; FORCE ROW LEVEL SECURITY where appropriate. Missing context fails closed. Test connection pool reuse, rollback and context leakage. RLS does not replace tenant-aware foreign keys or business authorization.
+
+## Staged migration
+
+1. Read-only inventory of existing rows, references, duplicates, account status/role, orphaned relationships and assignment consistency. No production secrets or personal data in logs.
+2. Candidate 0005 creates organization and membership foundations only; no implicit default company, no auto-assignment of legacy records, no destructive edits. Preserve checksums of 0001–0004. Test empty and populated upgrades and idempotent migration runner.
+3. Explicitly approve a legacy ownership mapping using reviewed business evidence. Reject unknown or contradictory ownership; never infer company from email domain or employee ID. No live backfill until mapping accepted and recovery tested.
+4. Add nullable tenant references and stable membership references, backfill transactionally, reconcile counts and foreign keys, validate constraints. Do not relax global employee ID uniqueness before dependent references are migrated.
+5. Coordinate app cutover and constraints: membership-scoped authorization, session binding, all legacy business queries migrated, then enforce NOT NULL, tenant-aware uniqueness/FKs and RLS. Block non-migrated tenant access; no mixed unscoped/scoped production traffic. Revoke legacy sessions at cutover.
+6. Retire legacy role/employee fields only after compatibility and recovery verification. Separate migration and application permissions. Verify staging backup and restore before customer data.
+
+## Acceptance tests
+
+Two organizations with overlapping employee IDs; distinct users and explicit memberships; same-tenant links succeed; cross-tenant FKs fail; no context fails closed; unauthorized guessed object IDs, list filters, joins and exports disclose no other tenant records; role matrix and membership revocation; inactive organization; cross-tenant assignment, maintenance, fuel item and future financial request rejection; session-switch handling; pooled connection isolation; rollback and migration upgrade from populated baseline; no skipped tests. Full-stack browser/API/database coverage required before pilot.
+
+## Pending product decisions
+
+Confirm shared SaaS model, whether one user can actively belong to multiple companies, tenant provisioning and administrator bootstrap, employee ID normalization, vehicle transfer policy, platform support access and legacy ownership mapping. Do not activate organization registration, change production databases, or launch customer tenancy until these are resolved and verified.

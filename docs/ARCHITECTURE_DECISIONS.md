@@ -65,3 +65,7 @@
 **Status:** Proposed.
 **Proposal:** Separate application runtime, migration, test and backup privileges. Use controlled staging, HTTPS, environment-specific secrets, monitoring and verified recovery. Never use disposable CI credentials in production.
 **Acceptance:** Restore drill, staging upgrade, least-privilege verification, security review and release sign-off.
+
+## ADR-011 — Organization identity and tenant isolation
+
+**Status:** Proposed; detailed review required before migration and cutover. See [Multi-tenant foundation](MULTI_TENANT_FOUNDATION_2026-12-02.md). This elaborates ADR-006, without asserting an implemented isolation guarantee.
