@@ -556,7 +556,7 @@ if (process.env.RUN_AUTHENTICATION_API_INTEGRATION !== "1") {
       const profile = await fetch(baseUrl + "/auth/me", { headers });
       assert.equal(profile.status, 200);
       assert.equal((await profile.json()).profile.role, user.role);
-      for (const route of ["/vehicles", "/vehicles/approved-employees", "/fuel-planning", "/get-all-users", "/get-pending-users", "/get-deactivated-users"]) {
+      for (const route of ["/vehicles", "/vehicles/approved-employees", "/fuel-planning", "/get-all-users", "/get-pending-users", "/get-deactivated-users", "/get-rejected-users"]) {
         const result = await fetch(baseUrl + route, { headers, signal: AbortSignal.timeout(10000) });
         assert.equal(result.status, 403, user.role + " " + route);
       }
@@ -584,6 +584,38 @@ if (process.env.RUN_AUTHENTICATION_API_INTEGRATION !== "1") {
     });
     assert.equal(result.status, 401);
     assert.equal((await result.json()).profile, undefined);
+  });
+
+  test("administrator deletion requires authorization, exact confirmation and eligible status; preserves dependencies",async()=>{
+    const hash=await bcrypt.hash(fixturePassword,10);
+    const admin=await createUser("delete-admin","admin","approved",hash);
+    const target=await createUser("delete-target","Driver","rejected",hash);
+    const blocked=await createUser("delete-blocked","Driver","deactivated",hash);
+    const {response}=await expectSuccessfulLogin(admin);
+    const token=response.data.token;
+    const driver=(await expectSuccessfulLogin(users.legacy)).response.data.token;
+    const del=(auth,employeeId,expectedStatus,confirmation=employeeId)=>fetch(baseUrl+"/accounts",{method:"DELETE",headers:{"Content-Type":"application/json",...(auth?{Authorization:"Bearer "+auth}:{})},body:JSON.stringify({employeeId,expectedStatus,confirmation})});
+    assert.equal((await del(null,target.employeeId,"rejected")).status,401);
+    assert.equal((await del(driver,target.employeeId,"rejected")).status,403);
+    assert.equal((await del(token,target.employeeId,"rejected","wrong")).status,400);
+    assert.equal((await del(token,admin.employeeId,"deactivated")).status,403);
+    assert.equal((await del(token,users.approved.employeeId,"deactivated")).status,409);
+    const listed=await fetch(baseUrl+"/get-rejected-users",{headers:{Authorization:"Bearer "+token}});
+    assert.equal(listed.status,200);
+    const records=(await listed.json()).users;
+    assert.ok(records.some(u=>u.employee_id===target.employeeId));
+    assert.ok(records.every(u=>!Object.hasOwn(u,"password")));
+    const vehicle=(await pool.query("INSERT INTO public.vehicles(plate_number,make,model,year,status,assigned_driver_id) VALUES ($1,'Test','Test',2020,'in use',$2) RETURNING vehicle_id",[fixturePrefix+"-DEL",blocked.employeeId])).rows[0].vehicle_id;
+    try{
+      const result=await del(token,blocked.employeeId,"deactivated");
+      assert.equal(result.status,409);assert.equal((await result.json()).code,"ACCOUNT_HAS_DEPENDENCIES");
+      assert.equal((await pool.query("SELECT count(*)::int AS n FROM public.users WHERE id=$1",[blocked.id])).rows[0].n,1);
+      assert.equal((await pool.query("SELECT assigned_driver_id FROM public.vehicles WHERE vehicle_id=$1",[vehicle])).rows[0].assigned_driver_id,blocked.employeeId);
+    }finally{await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=$1",[vehicle]);}
+    const deleted=await del(token,target.employeeId,"rejected");
+    assert.equal(deleted.status,200);assert.equal((await deleted.json()).success,true);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM public.users WHERE id=$1",[target.id])).rows[0].n,0);
+    assert.equal((await del(token,target.employeeId,"rejected")).status,404);
   });
 
 }

@@ -36,6 +36,7 @@ class Handler(SimpleHTTPRequestHandler):
             "/get-pending-users": {"success": True, "users": accounts("pending")},
             "/get-all-users": {"success": True, "users": accounts("approved")},
             "/get-deactivated-users": {"success": True, "users": accounts("deactivated")},
+            "/get-rejected-users": {"success": True, "users": accounts("rejected")},
             "/fuel-planning": {"success": True, "proposals": []},
             "/vehicles/1/maintenance": {"success": True, "maintenance_records": []},
             "/vehicles/4/maintenance": {"success": True, "maintenance_records": [{"maintenance_id": 41, "vehicle_id": 4, "status": "completed", "maintenance_type": "Sample scoped repair", "description": "Synthetic test history", "maintenance_date": "2026-11-20", "created_at": "2026-11-20T10:00:00Z", "odometer_reading": 90000, "cost": "15000", "ready_confirmed_at": "2026-11-21T10:00:00Z"}]},
@@ -182,7 +183,7 @@ def run():
         for w,h,mobile in [(320,568,True),(390,844,True),(768,1024,False),(1440,900,False)]:
             viewport(w,h,mobile)
             for path,role,token,views in [
-                ("/admin","admin","layout-admin",["Pending users","Approved accounts","Deactivated accounts","Overview"]),
+                ("/admin","admin","layout-admin",["Pending users","Approved accounts","Deactivated accounts","Rejected accounts","Overview"]),
                 ("/fleet-manager","Fleet Manager","layout-fleet",["Overview","Trips","Communications","Vehicles","Drivers","Documents","Add Vehicle","Maintenance","Fuel Planning","Financial Requests"]),
             ]:
                 page("/login",".fmr-login-form")

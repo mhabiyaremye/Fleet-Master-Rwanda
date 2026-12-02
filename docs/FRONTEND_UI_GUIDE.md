@@ -141,3 +141,7 @@ Typography refinement: preserve public authentication font and document defaults
 ## Data density refinement
 
 Shared KPI cards use compact metric-first layout and semantic icon accents. Administrator account lists use a native table with search, role filtering, sort, bounded 15-row client pagination and separate details dialog. Small screens use an explicitly focusable horizontal scrolling region, not viewport overflow. Existing API and permission rules unchanged. Server pagination and rejected account retrieval/deletion remain separate work. No new data inferred.
+
+## Account lifecycle
+
+Rejected accounts are retrievable by administrator only. Permanent deletion requires exact employee ID confirmation and expected eligible status (pending/rejected/deactivated); approved and administrator accounts cannot be deleted through this route. Row locking and database foreign keys block destructive deletion of dependent business records. Session rows cascade by existing schema; no business data is deliberately cascaded. This is legacy administrator functionality, not tenant-scoped authorization. Audit retention and future tenant-specific deletion policy remain pending.

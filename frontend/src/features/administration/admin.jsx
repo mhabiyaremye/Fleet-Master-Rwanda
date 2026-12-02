@@ -8,7 +8,7 @@ import { AccountOverview, AccountList, AccountConfirmation } from "./AccountView
 import { accountLists, readAccountList, accountOperation, readAccountMutation } from "./account-management.js";
 import "./admin.css";
 
-const navigation = [{ id: "overview", icon: "overview", label: "Overview" }, { id: "pending", icon: "clock", label: "Pending users" }, { id: "approved", icon: "approved", label: "Approved accounts" }, { id: "deactivated", icon: "deactivated", label: "Deactivated accounts" }];
+const navigation = [{ id: "overview", icon: "overview", label: "Overview" }, { id: "pending", icon: "clock", label: "Pending users" }, { id: "approved", icon: "approved", label: "Approved accounts" }, { id: "deactivated", icon: "deactivated", label: "Deactivated accounts" }, {id:"rejected",icon:"close",label:"Rejected accounts"}];
 
 export default function AdminDashboard() {
   const [section, setSection] = useState("pending");
@@ -20,6 +20,7 @@ export default function AdminDashboard() {
   const [role, setRole] = useState("all");
   const [confirmation, setConfirmation] = useState(null);
   const [approvalRole, setApprovalRole] = useState("");
+  const [deleteConfirmation,setDeleteConfirmation]=useState("");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [success, setSuccess] = useState("");
@@ -64,6 +65,7 @@ export default function AdminDashboard() {
   function openAction(action, user) {
     if (loading || inFlight.current || !accounts) return;
     setApprovalRole("");
+    setDeleteConfirmation("");
     setConfirmation({ action, user });
     setMessage("");
     setSuccess("");
@@ -74,7 +76,7 @@ export default function AdminDashboard() {
   async function confirmAction() {
     if (inFlight.current || loading || !confirmation || !accounts) return;
     const { action, user } = confirmation;
-    const operation = accountOperation(action, user, approvalRole);
+    const operation = accountOperation(action, user, approvalRole,deleteConfirmation);
     if (!operation) return;
     inFlight.current = true;
     setSaving(true);
@@ -84,9 +86,10 @@ export default function AdminDashboard() {
       const token = sessionStorage.getItem("token");
       if (!token) throw new Error("Session unavailable");
       const response = await apiFetch(operation.endpoint, {
-        method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        method: operation.method || "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify(operation.body), signal: AbortSignal.timeout(20000),
       });
+      if(action==="delete"&&response.status===409){const result=await response.json();setMessage(result.code==="ACCOUNT_HAS_DEPENDENCIES"?"This account has protected operational records and cannot be deleted. Keep it deactivated or rejected.":"Account status changed. Review the refreshed directory.");return;}
       await readAccountMutation(response);
       setSuccess(operation.success);
     } catch {
@@ -99,7 +102,7 @@ export default function AdminDashboard() {
     }
   }
   const busy = saving || loading;
-  const heading = section === "pending" ? "Pending Account Requests" : section === "approved" ? "Approved accounts" : section === "deactivated" ? "Deactivated accounts" : "Account overview";
+  const heading = section === "pending" ? "Pending Account Requests" : section === "approved" ? "Approved accounts" : section === "deactivated" ? "Deactivated accounts" : section==="rejected"?"Rejected accounts":"Account overview";
 
   return <DashboardLayout title="Administrator Dashboard" className="admin-dashboard fmr-admin" busy={saving}
     navigation={<DashboardNavigation items={navigation} active={section} onChange={changeSection} disabled={saving} label="Administrator navigation" />}>
@@ -111,6 +114,6 @@ export default function AdminDashboard() {
         {section === "overview" ? <AccountOverview accounts={accounts} /> :
           accounts ? <AccountList status={section} users={accounts[section]} query={query} setQuery={setQuery} role={role} setRole={setRole} busy={busy} onAction={openAction} /> :
           <h2>{heading}</h2>}
-        {confirmation && <AccountConfirmation confirmation={confirmation} role={approvalRole} setRole={setApprovalRole} busy={saving} onConfirm={confirmAction} onClose={closeAction} />}
+        {confirmation && <AccountConfirmation confirmation={confirmation} role={approvalRole} setRole={setApprovalRole} deleteConfirmation={deleteConfirmation} setDeleteConfirmation={setDeleteConfirmation} busy={saving} onConfirm={confirmAction} onClose={closeAction} />}
   </DashboardLayout>;
 }

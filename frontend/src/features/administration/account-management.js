@@ -3,6 +3,7 @@ export const accountLists = Object.freeze({
   pending: "/get-pending-users",
   approved: "/get-all-users",
   deactivated: "/get-deactivated-users",
+  rejected: "/get-rejected-users",
 });
 const legacyEmpty = { pending: "You have no pending users", approved: "No users found" };
 export async function readAccountList(response, status) {
@@ -32,7 +33,11 @@ const operations = Object.freeze({
   deactivate: { status: "approved", endpoint: "/deactivated", label: "Deactivate account", success: "Account deactivated and active sessions revoked." },
   reactivate: { status: "deactivated", endpoint: "/reactivate", label: "Reactivate account", success: "Account reactivated." },
 });
-export function accountOperation(action, user, role = "") {
+export function accountOperation(action, user, role = "", confirmation = "") {
+  if(action==="delete"){
+    if(!user||user.role==="admin"||!["pending","rejected","deactivated"].includes(user.status)||typeof user.employee_id!=="string"||!user.employee_id.trim()||confirmation!==user.employee_id)return null;
+    return {endpoint:"/accounts",method:"DELETE",success:"Account permanently deleted.",body:{employeeId:user.employee_id,confirmation,expectedStatus:user.status}};
+  }
   if (!Object.hasOwn(operations, action)) return null;
   const operation = operations[action];
   if (!user || user.status !== operation.status || user.role === "admin" ||

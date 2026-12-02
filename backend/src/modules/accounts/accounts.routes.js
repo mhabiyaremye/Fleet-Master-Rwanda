@@ -366,7 +366,6 @@ router.patch(
 
 router.patch("/reactivate", authenticateUser, authorizeAdmin, function (req, res) {
   let employeeId = req.body.employeeId;
-  console.log(req.body);
   if (!employeeId) {
     res.json({
       success: false,
@@ -491,5 +490,49 @@ router.get(
       });
   },
 );
+
+
+router.get("/get-rejected-users", authenticateUser, authorizeAdmin, async (req,res)=>{
+  res.set("Cache-Control","no-store");
+  try {
+    const result=await pool.query("SELECT firstname,lastname,employee_id,email,gender,role,status FROM public.users WHERE status='rejected' AND role IS DISTINCT FROM 'admin' ORDER BY employee_id");
+    return res.json({success:true,users:result.rows});
+  } catch {
+    return res.status(500).json({success:false,message:"Unable to retrieve rejected accounts"});
+  }
+});
+
+router.delete("/accounts", authenticateUser, authorizeAdmin, async (req,res)=>{
+  res.set("Cache-Control","no-store");
+  const {employeeId,confirmation,expectedStatus}=req.body||{};
+  if(typeof employeeId!=="string"||!employeeId.trim()||employeeId.length>128||confirmation!==employeeId||!["pending","rejected","deactivated"].includes(expectedStatus)){
+    return res.status(400).json({success:false,code:"INVALID_DELETE_REQUEST",message:"Confirm employee ID and eligible account status"});
+  }
+  let client;
+  try{
+    client=await pool.connect();
+    await client.query("BEGIN");
+    const target=(await client.query("SELECT id,role,status FROM public.users WHERE employee_id=$1 FOR UPDATE",[employeeId])).rows[0];
+    let result;
+    if(!target)result=[404,"ACCOUNT_NOT_FOUND","Account not found"];
+    else if(Number(target.id)===Number(req.user.userId)||target.role==="admin")result=[403,"PROTECTED_ACCOUNT","Administrator accounts cannot be deleted here"];
+    else if(target.status!==expectedStatus||!["pending","rejected","deactivated"].includes(target.status))result=[409,"ACCOUNT_STATUS_CHANGED","Account status changed or is not eligible for deletion"];
+    if(result){
+      await client.query("ROLLBACK");
+      return res.status(result[0]).json({success:false,code:result[1],message:result[2]});
+    }
+    // PostgreSQL restrictive foreign keys preserve vehicle, assignment, fuel and membership history.
+    // Session records are removed by the existing ON DELETE CASCADE; no business rows are cascaded.
+    const deleted=await client.query("DELETE FROM public.users WHERE id=$1 AND status=$2 RETURNING id",[target.id,expectedStatus]);
+    if(deleted.rowCount!==1)throw Error("Unexpected deletion result");
+    await client.query("COMMIT");
+    return res.json({success:true,message:"Account permanently deleted"});
+  }catch(error){
+    if(client)await client.query("ROLLBACK").catch(()=>{});
+    if(error.code==="23503")return res.status(409).json({success:false,code:"ACCOUNT_HAS_DEPENDENCIES",message:"Account has protected records. Retain the account instead of deleting it."});
+    console.error("Account deletion failed");
+    return res.status(500).json({success:false,message:"Unable to delete account"});
+  }finally{client?.release();}
+});
 
 module.exports = router;

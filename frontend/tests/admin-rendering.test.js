@@ -13,9 +13,9 @@ after(async () => { await vite?.close(); });
 const user = { employee_id: "EMP-001", firstname: "Test", lastname: "Employee", email: "test@example.invalid", status: "pending" };
 test("unavailable account metrics do not render false zero counts", () => {
   const html = renderToStaticMarkup(createElement(AccountOverview, { accounts: null }));
-  assert.equal((html.match(/Not available/g) || []).length, 6);
-  const empty = renderToStaticMarkup(createElement(AccountOverview, { accounts: { pending: [], approved: [], deactivated: [] } }));
-  assert.equal((empty.match(/>0<\/dd>/g) || []).length, 6);
+  assert.equal((html.match(/Not available/g) || []).length, 7);
+  const empty = renderToStaticMarkup(createElement(AccountOverview, { accounts: { pending: [], approved: [], deactivated: [], rejected: [] } }));
+  assert.equal((empty.match(/>0<\/dd>/g) || []).length, 7);
 });
 test("pending account controls expose identity and action names", () => {
   const html = renderToStaticMarkup(createElement(AccountList, { status: "pending", users: [user], query: "", role: "all" }));
@@ -47,3 +47,5 @@ test("hundred accounts render only the first fifteen rows",()=>{
  assert.ok(html.includes("1–15 of 100 records"));
  assert.ok(html.includes("Page 1 of 7"));
 });
+
+test("delete confirmation is disabled until exact employee ID is supplied",()=>{const props={confirmation:{action:"delete",user},role:"",busy:false};assert.match(renderToStaticMarkup(createElement(AccountConfirmation,props)),/type="submit"[^>]*disabled=""/);assert.doesNotMatch(renderToStaticMarkup(createElement(AccountConfirmation,{...props,deleteConfirmation:user.employee_id})),/type="submit"[^>]*disabled=""/);});

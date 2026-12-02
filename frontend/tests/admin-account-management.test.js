@@ -36,3 +36,5 @@ test("account mutation requires explicit success", async () => {
   await assert.rejects(readAccountMutation(response({ success: false })));
   await assert.rejects(readAccountMutation(response({ success: true }, false)));
 });
+
+test("permanent deletion requires eligible status and exact employee confirmation",()=>{assert.equal(accountOperation("delete",pending,"","wrong"),null);assert.equal(accountOperation("delete",{...pending,status:"approved"},"",pending.employee_id),null);assert.equal(accountOperation("delete",{...pending,role:"admin"},"",pending.employee_id),null);for(const status of ["pending","rejected","deactivated"]){const operation=accountOperation("delete",{...pending,status},"",pending.employee_id);assert.equal(operation.method,"DELETE");assert.equal(operation.body.expectedStatus,status);}});

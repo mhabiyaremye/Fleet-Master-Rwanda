@@ -10,9 +10,9 @@ import StatusBadge from "../../shared/components/StatusBadge.jsx";
 import Dialog from "../../shared/components/Dialog.jsx";
 import { accountRoles, filterAccounts, accountOperation } from "./account-management.js";
 
-const tones = { pending: "warning", approved: "success", deactivated: "danger" };
+const tones = { pending: "warning", approved: "success", deactivated: "danger", rejected:"danger" };
 const name = user => [user.firstname, user.lastname].filter(Boolean).join(" ") || "Employee";
-const labels = { pending: "Pending Account Requests", approved: "Approved accounts", deactivated: "Deactivated accounts" };
+const labels = { pending: "Pending Account Requests", approved: "Approved accounts", deactivated: "Deactivated accounts", rejected:"Rejected accounts" };
 
 export function AccountOverview({ accounts }) {
   const approved = accounts?.approved;
@@ -23,6 +23,7 @@ export function AccountOverview({ accounts }) {
       <StatCard icon="clock" label="Pending requests" value={accounts?.pending.length} variant="warning" />
       <StatCard icon="approved" label="Approved accounts" value={approved?.length} variant="success" />
       <StatCard icon="deactivated" label="Deactivated accounts" value={accounts?.deactivated.length} variant="danger" />
+      <StatCard icon="close" label="Rejected accounts" value={accounts?.rejected?.length} variant="danger" />
       {accountRoles.map(role => <StatCard key={role} icon={role === "Driver" ? "vehicle" : role === "Finance Manager" ? "wallet" : "shield"} label={role === "Driver" ? "Drivers" : role + "s"} value={countRole(role)} />)}
     </div>
   </section>;
@@ -41,6 +42,7 @@ export function AccountList({ status, users, query, setQuery, role, setRole, bus
       {status==="pending"&&<><Button variant="success" size="sm" disabled={busy} onClick={()=>onAction("approve",user)}>Approve</Button><Button variant="danger" size="sm" disabled={busy} onClick={()=>onAction("reject",user)}>Reject</Button></>}
       {status==="approved"&&<Button variant="outline" size="sm" disabled={busy||user.role==="admin"} onClick={()=>onAction("deactivate",user)}>Deactivate</Button>}
       {status==="deactivated"&&<Button variant="success" size="sm" disabled={busy} onClick={()=>onAction("reactivate",user)}>Reactivate</Button>}
+      {["pending","rejected","deactivated"].includes(status)&&<Button variant="danger" size="sm" disabled={busy||user.role==="admin"} onClick={()=>onAction("delete",user)}>Delete</Button>}
     </div>},
   ];
   return <section className="fmr-admin__section">
@@ -57,12 +59,13 @@ export function AccountList({ status, users, query, setQuery, role, setRole, bus
 }
 
 const warnings = {
+  delete:"Permanent deletion cannot be undone. Accounts with protected operational records cannot be deleted. Existing login sessions will be removed.",
   approve: "This grants the selected role to the employee. Verify their identity and authorization before confirming.",
   reject: "This rejects the pending request. The employee will not be able to sign in with this account.",
   deactivate: "This removes account access and revokes active login sessions. Existing vehicle assignments are not automatically removed by this operation.",
   reactivate: "This restores account access with the existing role. The employee must sign in again.",
 };
-export function AccountConfirmation({ confirmation, role, setRole, busy, onConfirm, onClose }) {
+export function AccountConfirmation({ confirmation, role, setRole, deleteConfirmation="", setDeleteConfirmation, busy, onConfirm, onClose }) {
   const { action, user } = confirmation;
   const label = action.charAt(0).toUpperCase() + action.slice(1) + " account";
   return <Dialog title={label} busy={busy} onClose={onClose}>
@@ -73,9 +76,10 @@ export function AccountConfirmation({ confirmation, role, setRole, busy, onConfi
         <option value="">Choose a role</option>
         {accountRoles.map(value => <option key={value} value={value}>{value}</option>)}
       </Select>}
+      {action==="delete"&&<Input label={"Type employee ID "+user.employee_id+" to confirm"} value={deleteConfirmation} required disabled={busy} onChange={e=>setDeleteConfirmation(e.target.value)}/>}
       <div className="fmr-admin__actions">
         <Button variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
-        <Button type="submit" variant={action === "reject" || action === "deactivate" ? "danger" : "success"} loading={busy} loadingLabel="Processing…" disabled={!accountOperation(action, user, role)}>Confirm {action}</Button>
+        <Button type="submit" variant={action === "reject" || action === "deactivate" || action==="delete" ? "danger" : "success"} loading={busy} loadingLabel="Processing…" disabled={!accountOperation(action, user, role,deleteConfirmation)}>Confirm {action}</Button>
       </div>
     </form>
   </Dialog>;
