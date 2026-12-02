@@ -574,6 +574,50 @@ test("tenant employee directories enforce company and role boundaries",async()=>
  }
 });
 
+test("tenant assignments preserve scoped history and reject cross-company and stale requests",async()=>{
+ const database="fleet_master_assignment_test",pool=new Pool({...databaseConfig,database,max:3});
+ const {createOrganizationSession}=require("../src/modules/auth/organization-session.js");
+ const {assignTenantVehicle,unassignTenantVehicle}=require("../src/modules/assignments/tenant-assignment.service.js");
+ const {TenantAccessDenied}=require("../src/middleware/tenant-transaction.js");
+ const tag=require("node:crypto").randomUUID(),orgs=[],users=[],vehicles=[];
+ const fails=code=>error=>error.code===code;
+ try{
+  assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name,database);
+  async function org(suffix){const id=(await pool.query("INSERT INTO public.organizations(display_name,slug,status) VALUES ('Assignment test',$1,'active') RETURNING organization_id",[tag+"-"+suffix])).rows[0].organization_id;orgs.push(id);return id;}
+  async function member(o,suffix,role,status="approved"){
+   const legacy=tag+"-"+suffix;
+   const user=(await pool.query("INSERT INTO public.users(email,password,employee_id,role,status) VALUES ($1,'synthetic-only',$2,'admin','approved') RETURNING id",[legacy+"@example.invalid",legacy])).rows[0].id;users.push(user);
+   const membership=(await pool.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,$3,$4,$5) RETURNING membership_id",[o,user,suffix,role,status])).rows[0].membership_id;
+   const session=await createOrganizationSession(pool,{verifiedUserId:user,organizationId:o});
+   return {membership,legacy,access:{identity:{userId:user,sid:session?.sid},organizationId:o}};
+  }
+  async function vehicle(o,suffix){const id=(await pool.query("INSERT INTO public.vehicles(organization_id,plate_number,make,model,year) VALUES ($1,$2,'Test','Test',2022) RETURNING vehicle_id",[o,"T"+tag.slice(0,10)+suffix])).rows[0].vehicle_id;vehicles.push(id);return id;}
+  const a=await org("a"),b=await org("b");
+  const fleet=await member(a,"fleet","Fleet Manager"),driver=await member(a,"driver","Driver"),other=await member(b,"other","Driver"),pending=await member(a,"pending","Driver","pending");
+  const v=await vehicle(a,"A"),v2=await vehicle(a,"C"),foreign=await vehicle(b,"B");
+  await assert.rejects(assignTenantVehicle(pool,fleet.access,v,other.membership),fails("NOT_FOUND"));
+  await assert.rejects(assignTenantVehicle(pool,fleet.access,foreign,driver.membership),fails("NOT_FOUND"));
+  await assert.rejects(assignTenantVehicle(pool,fleet.access,v,pending.membership),fails("NOT_FOUND"));
+  await assert.rejects(assignTenantVehicle(pool,driver.access,v,driver.membership),TenantAccessDenied);
+  const first=await assignTenantVehicle(pool,fleet.access,v,driver.membership);
+  assert.equal(first.status,"in use");assert.equal(first.assigned_membership_id,driver.membership);
+  assert.deepEqual((await pool.query("SELECT organization_id,driver_membership_id,driver_employee_id FROM public.vehicle_assignment_history WHERE assignment_id=$1",[first.assignment_id])).rows[0],{organization_id:a,driver_membership_id:driver.membership,driver_employee_id:driver.legacy});
+  await assert.rejects(assignTenantVehicle(pool,fleet.access,v2,driver.membership),fails("ASSIGNMENT_CONFLICT"));
+  await assert.rejects(unassignTenantVehicle(pool,fleet.access,foreign,first.assignment_id),fails("NOT_FOUND"));
+  assert.equal((await unassignTenantVehicle(pool,fleet.access,v,first.assignment_id)).status,"available");
+  const second=await assignTenantVehicle(pool,fleet.access,v,driver.membership);
+  await assert.rejects(unassignTenantVehicle(pool,fleet.access,v,first.assignment_id),fails("ASSIGNMENT_CONFLICT"));
+  assert.equal((await pool.query("SELECT assigned_membership_id FROM public.vehicles WHERE vehicle_id=$1",[v])).rows[0].assigned_membership_id,driver.membership);
+  await unassignTenantVehicle(pool,fleet.access,v,second.assignment_id);
+  const race=await Promise.allSettled([assignTenantVehicle(pool,fleet.access,v,driver.membership),assignTenantVehicle(pool,fleet.access,v2,driver.membership)]);
+  assert.equal(race.filter(r=>r.status==="fulfilled").length,1);
+  assert.equal(race.filter(r=>r.status==="rejected"&&r.reason.code==="ASSIGNMENT_CONFLICT").length,1);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM public.vehicle_assignment_history WHERE organization_id=$1 AND driver_membership_id=$2 AND unassigned_at IS NULL",[a,driver.membership])).rows[0].n,1);
+ }finally{
+  try{if(vehicles.length){await pool.query("DELETE FROM public.vehicle_assignment_history WHERE vehicle_id=ANY($1::int[])",[vehicles]);await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[vehicles]);}if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
+ }
+});
+
 // Close both database pools after all tests finish.
 test.after(async () => {
   await Promise.all([baselinePool.end(), runnerPool.end()]);
