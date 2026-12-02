@@ -56,3 +56,7 @@ Nullable organization references and composite foreign keys across vehicles, ass
 ## Ownership backfill rehearsal
 
 Test-only service acquires migration and table locks, revalidates complete mapping under lock, requires pre-existing memberships matching legacy identity/role/status, refuses already scoped records, updates relationships parent-first and checks row counts. Always rolls back, including on success. No CLI or commit mode, no session updates or grants. Test fixture uses disposable assignment database and cleanup. Real backfill requires a separately reviewed deployment procedure, verified ownership, backup/restore, and cutover guard; no production execution supported.
+
+## Organization context resolver
+
+Standalone, unmounted resolver accepts verified JWT identity (numeric user ID and session UUID) and explicit canonical decimal organization ID. A single joined query verifies session binding, live global account, current approved membership and active organization; membership role supersedes the legacy role, with no fallback. Database errors propagate to the caller. Unit and rollback-only PostgreSQL integration tests cover malformed identifiers, absent scope, cross-company and cross-user requests, role change, membership/account deactivation, suspended organization, idle/expired/revoked sessions. This does not verify JWT itself, bind new sessions, enforce business-record scope or lock authorization across subsequent writes. Future transaction-scoped authorization must handle concurrent revocation. No active route, migrations or staging writes.
