@@ -40,3 +40,7 @@ Confirm shared SaaS model, whether one user can actively belong to multiple comp
 ## 0005 implementation checkpoint
 
 Additive organization and membership tables implemented. Slugs are lowercase ASCII; employee IDs are trimmed and case-sensitive for now. Approved membership requires a role and employee ID. No default organization, automatic backfill, session changes, tenant access, or RLS activation. Test migration on populated baseline within rollback-only transaction and verify runner idempotence on CI assignment database. Staging application requires separate explicit approval.
+
+## Read-only ownership inventory
+
+Run `node scripts/ownership-inventory.cjs fleet_master_assignment_test` from backend with local test configuration. Requires 0005. Reports aggregate counts only in a repeatable-read read-only transaction; no ownership is inferred from membership existence, and all legacy vehicle and session ownership remains unresolved. Staging requires explicit staging configuration and verified TLS; prefer a dedicated read-only credential. Historical creator status flags are review signals, not proof of invalid historical transactions. No staging inventory executed by this commit.

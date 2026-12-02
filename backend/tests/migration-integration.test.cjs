@@ -283,6 +283,25 @@ test("organization migration is recorded and runner reapplication is idempotent"
   } finally {await pool.end();}
 });
 
+
+test("ownership inventory uses a read-only snapshot and reports unresolved ownership", async()=>{
+ const database="fleet_master_assignment_test";
+ const pool=new Pool({...databaseConfig,database});
+ const client=await pool.connect();
+ try{
+  const {inventory}=require("../scripts/ownership-inventory.cjs");
+  const before=(await client.query("SELECT count(*)::int AS n FROM public.users")).rows[0].n;
+  const report=await inventory(client,database);
+  assert.equal(report.counts.users,before);
+  assert.equal(report.ownershipVerified,false);
+  assert.equal(report.requiresReviewedMapping,true);
+  assert.equal(report.vehicleOwnershipUnresolved,report.counts.vehicles);
+  assert.equal((await client.query("SELECT count(*)::int AS n FROM public.users")).rows[0].n,before);
+  await assert.rejects(inventory(client,"production"),/Target not permitted/);
+  await assert.rejects(inventory(client,"fleet_master_admin_test"),/Unexpected database/);
+ }finally{client.release();await pool.end();}
+});
+
 // Close both database pools after all tests finish.
 test.after(async () => {
   await Promise.all([baselinePool.end(), runnerPool.end()]);
