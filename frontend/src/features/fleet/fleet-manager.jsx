@@ -403,6 +403,18 @@ function FleetManager() {
     setUnassignMessage("");
   }
 
+  function closeAssignmentDialog() {
+    if (assignmentInFlight.current || unassignmentInFlight.current) return;
+    driverLoadVersion.current += 1;
+    setSelectedVehicle("");
+    setSelectedEmployee("");
+    setEmployees([]);
+    setDriversLoaded(false);
+    setDriversLoading(false);
+    setAssignmentMessage("");
+    setAssignmentSuccess(false);
+  }
+
   async function loadApprovedDrivers() {
     const version = ++driverLoadVersion.current;
     setEmployees([]);
@@ -434,7 +446,6 @@ function FleetManager() {
     if (!vehicleDetails || vehicleDetails.status !== "available" || vehicleDetails.assigned_driver_id || assignmentInFlight.current) return;
     setAssignmentSuccess(false);
     setSelectedVehicle(vehicleDetails);
-    setVehicleDetails(null);
     loadApprovedDrivers();
   }
 
@@ -466,6 +477,7 @@ function FleetManager() {
         vehicle.vehicle_id === updatedVehicle.vehicle_id
           ? { ...vehicle, ...updatedVehicle, firstname: driver?.firstname ?? null, lastname: driver?.lastname ?? null }
           : vehicle));
+      setVehicleDetails(current => current?.vehicle_id === updatedVehicle.vehicle_id ? { ...current, ...updatedVehicle, firstname: driver?.firstname ?? null, lastname: driver?.lastname ?? null } : current);
       setAssignmentSuccess(true);
     } catch {
       requireFleetReconciliation("Unable to confirm assignment. Reload fleet records and inspect the vehicle's driver before trying again.");
@@ -633,6 +645,7 @@ function FleetManager() {
   function navigateFleet(view) {
     if (vehicleSaveInFlight.current || assignmentInFlight.current || unassignmentInFlight.current ||
         maintenanceInFlight.current || fuelSaveInFlight.current) return false;
+    if (view !== fleetView) closeVehicleDialog();
     setFleetView(view);
     return true;
   }
@@ -686,6 +699,15 @@ function FleetManager() {
                 driversLoaded={driversLoaded}
                 onRetryDrivers={loadApprovedDrivers}
                 onCloseDialog={closeVehicleDialog}
+                onCloseAssignment={closeAssignmentDialog}
+                onLoadMaintenance={handleLoadMaintenanceHistory}
+                onManageMaintenance={id => { if (navigateFleet("maintenance")) handleLoadMaintenanceHistory(id); }}
+                maintenanceVehicleId={maintenanceVehicleId}
+                maintenanceRecords={maintenanceRecords}
+                maintenanceLoading={maintenanceLoading}
+                maintenanceHistoryReady={maintenanceHistoryReady}
+                maintenanceHistoryError={maintenanceHistoryError}
+                busy={operationPending}
                 availableVehicles={availableVehicles}
                 employees={employees}
                 filteredVehicles={filteredVehicles}
@@ -701,7 +723,7 @@ function FleetManager() {
                 setVehicleStatusFilter={setVehicleStatusFilter}
                 unassignMessage={unassignMessage}
                 unassigningVehicleId={unassigningVehicleId}
-                vehicleDetails={vehicleDetails}
+                vehicleDetails={vehicleDetails ? vehicles.find(vehicle => vehicle.vehicle_id === vehicleDetails.vehicle_id) ?? null : null}
                 vehicleSearch={vehicleSearch}
                 vehicleStatusFilter={vehicleStatusFilter}
                 vehicles={vehicles}

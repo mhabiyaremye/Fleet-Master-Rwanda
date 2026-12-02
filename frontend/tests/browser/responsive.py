@@ -37,6 +37,7 @@ class Handler(SimpleHTTPRequestHandler):
             "/get-deactivated-users": {"success": True, "users": accounts("deactivated")},
             "/fuel-planning": {"success": True, "proposals": []},
             "/vehicles/1/maintenance": {"success": True, "maintenance_records": []},
+            "/vehicles/4/maintenance": {"success": True, "maintenance_records": [{"maintenance_id": 41, "vehicle_id": 4, "status": "completed", "maintenance_type": "Sample scoped repair", "description": "Synthetic test history", "maintenance_date": "2026-11-20", "created_at": "2026-11-20T10:00:00Z", "odometer_reading": 90000, "cost": "15000", "ready_confirmed_at": "2026-11-21T10:00:00Z"}]},
         }
         if path in mock:
             data = json.dumps(mock[path]).encode()
@@ -205,10 +206,22 @@ def run():
                     click_label(".fmr-dashboard__navigation button","Overview")
                     until(lambda:js("return !!document.querySelector('.fmr-operations')"),"overview restored")
                     js("document.querySelector('[aria-label=\"View TEST-004\"]').click()")
-                    until(lambda:js("return document.querySelector('dialog[open]')?.textContent.includes('TEST-004')"),"attention vehicle opened")
-                    assert js("return !document.querySelector('dialog[open]').textContent.includes('TEST-001')"),"vehicle scope"
-                    js("document.querySelector('dialog[open] [aria-label=\"Close dialog\"]').click()")
-                    until(lambda:js("return !document.querySelector('dialog[open]')"),"vehicle detail closed")
+                    until(lambda:js("return document.querySelector('.fmr-vehicle-profile')?.dataset.vehicleId==='4'"),"attention vehicle profile opened")
+                    assert js("return !document.querySelector('.fmr-vehicle-profile').textContent.includes('TEST-001') && !document.querySelector('.vehicle-search-results')"),"vehicle scope"
+                    measure(path+" / vehicle profile",w)
+                    for tab in ("Documents","Assignments","Maintenance","Fuel records","Trips","GPS tracking"):
+                        click_label(".fmr-vehicle-profile__tabs button",tab)
+                        until(lambda:js("return document.querySelector('.fmr-vehicle-profile__tabs button[aria-pressed=true]')?.textContent.trim()===arguments[0]",tab),tab)
+                        if tab=="Documents":
+                            assert js("return document.querySelector('[data-document-owner]').dataset.documentOwner==='4' && !!document.querySelector('input[type=file]') && [...document.querySelectorAll('.fmr-vehicle-profile button')].some(b=>b.disabled&&b.textContent.includes('Upload unavailable'))"),"document scope"
+                        if tab=="Maintenance":
+                            until(lambda:js("return document.querySelector('.fmr-vehicle-profile__records')?.textContent.includes('Sample scoped repair')"),"scoped history")
+                        measure(path+" / profile "+tab,w)
+                    click_label(".fmr-vehicle-profile__tabs button","Maintenance")
+                    until(lambda:js("return document.querySelector('.fmr-vehicle-profile__records')?.textContent.includes('Sample scoped repair')"),"scoped history restored")
+                    click_label(".fmr-vehicle-profile__section button","Manage this vehicle")
+                    until(lambda:js("return document.querySelector('#maintenance-vehicle')?.value==='4'"),"maintenance handoff")
+                    measure(path+" / profile maintenance handoff",w)
                     if w<1024:
                         click_label(".fmr-dashboard__menu-toggle","Menu")
                         until(lambda:js("return !!document.querySelector('.fmr-workspace-drawer[open]')"),"drawer opened")

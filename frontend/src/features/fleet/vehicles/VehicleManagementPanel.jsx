@@ -1,3 +1,5 @@
+import { useId, useMemo, useState } from "react";
+import VehicleProfile from "./VehicleProfile.jsx";
 import Icon from "../../../shared/components/Icon.jsx";
 import VehicleCard from "./VehicleCard.jsx";
 import EmptyState from "../../../shared/components/EmptyState.jsx";
@@ -13,6 +15,15 @@ export default function VehicleManagementPanel({
   driversLoaded,
   onRetryDrivers,
   onCloseDialog,
+  onCloseAssignment,
+  onLoadMaintenance,
+  onManageMaintenance,
+  maintenanceVehicleId,
+  maintenanceRecords,
+  maintenanceLoading,
+  maintenanceHistoryReady,
+  maintenanceHistoryError,
+  busy,
   availableVehicles,
   employees,
   filteredVehicles,
@@ -36,6 +47,32 @@ export default function VehicleManagementPanel({
   vehiclesInuse,
   vehiclesOutofService,
 }) {
+  const sortId=useId();
+  const [sort,setSort]=useState("source");
+  const sortedVehicles=useMemo(()=>{
+    if(sort==="source") return filteredVehicles;
+    const copy=[...filteredVehicles];
+    if(sort==="plate") return copy.sort((a,b)=>String(a.plate_number??"").localeCompare(String(b.plate_number??""),"en-RW"));
+    return copy.sort((a,b)=>(Number.isSafeInteger(b.current_odometer)?b.current_odometer:-1)-(Number.isSafeInteger(a.current_odometer)?a.current_odometer:-1));
+  },[filteredVehicles,sort]);
+  const assignmentDialog=selectedVehicle && <VehicleDialogs
+    selectedVehicle={selectedVehicle} employees={employees} selectedEmployee={selectedEmployee}
+    assignmentMessage={assignmentMessage} assignmentSuccess={assignmentSuccess} assignmentSaving={assignmentSaving}
+    driversLoading={driversLoading} driversLoaded={driversLoaded} onClose={onCloseAssignment ?? onCloseDialog}
+    onRetryDrivers={onRetryDrivers} onSubmitAssignment={handleSubmitAssignment}
+    onSelectDriver={value=>{setSelectedEmployee(value);setAssignmentMessage("");}} />;
+  if(vehicleDetails) {
+    const scoped=String(vehicleDetails.vehicle_id)===String(maintenanceVehicleId);
+    return <>
+      <VehicleProfile key={vehicleDetails.vehicle_id} vehicle={vehicleDetails} onBack={onCloseDialog}
+        onAssign={handleAssignFromDetails} onUnassign={handleUnassignVehicle} unassignMessage={unassignMessage}
+        unassigningVehicleId={unassigningVehicleId} busy={busy}
+        onLoadMaintenance={onLoadMaintenance} onManageMaintenance={onManageMaintenance}
+        maintenanceRecords={scoped ? maintenanceRecords : []} maintenanceLoading={scoped && maintenanceLoading}
+        maintenanceHistoryReady={scoped && maintenanceHistoryReady} maintenanceHistoryError={scoped ? maintenanceHistoryError : ""}/>
+      {assignmentDialog}
+    </>;
+  }
   return (
     <section className="vehicle-list" aria-label="Fleet vehicles">
       <header className="fmr-vehicle-list-header"><h2 className="fmr-vehicle-list-heading">Vehicles</h2><p>Browse registered vehicles and manage their assignments.</p></header>
@@ -149,13 +186,16 @@ export default function VehicleManagementPanel({
           </button>
         </div>
 
+        <div className="fmr-vehicle-profile__sort"><label htmlFor={sortId}>Sort vehicles</label><select id={sortId} value={sort} onChange={event=>setSort(event.target.value)}>
+          <option value="source">Default order</option><option value="plate">Registration number</option><option value="odometer">Highest odometer</option>
+        </select></div>
         <p className="vehicle-search-results" role="status">
           Showing {filteredVehicles.length} of {vehicles.length}{" "}
           vehicles
         </p>
       </div>
       <div className="vehicle-records" role="list">
-        {filteredVehicles.map(vehicle => <VehicleCard key={vehicle.vehicle_id} vehicle={vehicle} onView={handleViewVehicle} />)}
+        {sortedVehicles.map(vehicle => <VehicleCard key={vehicle.vehicle_id} vehicle={vehicle} onView={handleViewVehicle} />)}
       </div>
       {filteredVehicles.length === 0 && (
         <EmptyState
@@ -172,27 +212,7 @@ export default function VehicleManagementPanel({
         />
       )}
 
-      {(vehicleDetails || selectedVehicle) && (
-        <VehicleDialogs
-          vehicleDetails={vehicleDetails}
-          selectedVehicle={selectedVehicle}
-          employees={employees}
-          selectedEmployee={selectedEmployee}
-          assignmentMessage={assignmentMessage}
-          assignmentSuccess={assignmentSuccess}
-          assignmentSaving={assignmentSaving}
-          driversLoading={driversLoading}
-          driversLoaded={driversLoaded}
-          unassignMessage={unassignMessage}
-          unassigningVehicleId={unassigningVehicleId}
-          onClose={onCloseDialog}
-          onRetryDrivers={onRetryDrivers}
-          onAssign={handleAssignFromDetails}
-          onSubmitAssignment={handleSubmitAssignment}
-          onUnassign={handleUnassignVehicle}
-          onSelectDriver={(value) => { setSelectedEmployee(value); setAssignmentMessage(""); }}
-        />
-      )}
+      {assignmentDialog}
     </section>
   );
 }

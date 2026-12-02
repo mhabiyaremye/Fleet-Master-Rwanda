@@ -2,29 +2,18 @@ import Dialog from "../../../shared/components/Dialog.jsx";
 import Button from "../../../shared/components/Button.jsx";
 import Select from "../../../shared/components/Select.jsx";
 import Alert from "../../../shared/components/Alert.jsx";
-import StatusBadge from "../../../shared/components/StatusBadge.jsx";
 import EmptyState from "../../../shared/components/EmptyState.jsx";
-import { describeVehicleStatus } from "./vehicle-status.js";
 import "./vehicle-dialogs.css";
 
 export default function VehicleDialogs({
-  vehicleDetails, selectedVehicle, employees = [], selectedEmployee = "",
+  selectedVehicle, employees = [], selectedEmployee = "",
   assignmentMessage, assignmentSuccess, assignmentSaving,
-  driversLoading, driversLoaded, unassignMessage, unassigningVehicleId = null,
-  onClose, onRetryDrivers, onAssign, onSubmitAssignment, onUnassign, onSelectDriver,
+  driversLoading, driversLoaded,
+  onClose, onRetryDrivers, onSubmitAssignment, onSelectDriver,
 }) {
-  const assigning = Boolean(selectedVehicle);
-  const busy = Boolean(assignmentSaving || unassigningVehicleId !== null);
-  const vehicle = assigning ? selectedVehicle : vehicleDetails;
-  const status = describeVehicleStatus(vehicle.status);
-  const driverName = [vehicle.firstname, vehicle.lastname].filter(Boolean).join(" ");
-  const unassigned = unassignMessage === "Driver unassigned successfully.";
-  const unassignUncertain = Boolean(unassignMessage && !unassigned);
-  return (
-    <Dialog title={assigning ? "Assign driver" : "Vehicle details"} busy={busy} onClose={onClose}>
-      <p className="fmr-vehicle-dialog__subtitle">{vehicle.plate_number}</p>
-      {assigning ? (
-        assignmentSuccess ? (
+  return <Dialog title="Assign driver" busy={assignmentSaving} onClose={onClose}>
+    <p className="fmr-vehicle-dialog__subtitle">{selectedVehicle.plate_number}</p>
+    {assignmentSuccess ? (
           <>
             <Alert variant="success" title="Assignment completed">The driver has been assigned successfully.</Alert>
             <Button onClick={onClose}>Done</Button>
@@ -57,36 +46,6 @@ export default function VehicleDialogs({
               </div>
             </form>
           </>
-        )
-      ) : (
-        <>
-          <dl className="fmr-vehicle-dialog__grid">
-            {[
-              ["Plate number", vehicle.plate_number],
-              ["Make", vehicle.make],
-              ["Model", vehicle.model],
-              ["Year", vehicle.year],
-              ["Odometer (km)", vehicle.current_odometer],
-              ["Status", <StatusBadge variant={status.variant}>{status.label}</StatusBadge>],
-              ["Assigned driver", vehicle.assigned_driver_id ? driverName || "Assigned driver (name unavailable)" : "Unassigned"],
-            ].map(([label, value]) => (
-              <div key={label}><dt>{label}</dt><dd>{value ?? "Not available"}</dd></div>
-            ))}
-          </dl>
-          <Alert variant="success">{unassigned ? unassignMessage : ""}</Alert>
-          <Alert variant="error">{unassignUncertain ? unassignMessage : ""}</Alert>
-          <div className="fmr-vehicle-dialog__actions">
-            {!vehicle.assigned_driver_id && vehicle.status === "available" && (
-              <Button onClick={onAssign}>Assign driver</Button>
-            )}
-            {vehicle.assigned_driver_id && vehicle.status === "in use" && (
-              <Button variant="danger" disabled={busy || unassignUncertain}
-                loading={unassigningVehicleId === vehicle.vehicle_id}
-                loadingLabel="Unassigning…" onClick={() => onUnassign(vehicle)}>Unassign driver</Button>
-            )}
-          </div>
-        </>
-      )}
-    </Dialog>
-  );
+        )}
+  </Dialog>;
 }

@@ -3,6 +3,7 @@ import "./Icon.css";
 // Small original inline outline glyphs. Names are restricted to this local registry.
 // Icons accompany visible labels and are deliberately decorative for assistive technology.
 const glyphs = {
+  back: <path d="M20 12H4m7-7-7 7 7 7"/>,
   menu: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M5.5 8h1m-1 4h1m-1 4h1"/></>,
   mail: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></>,
   lock: <><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></>,

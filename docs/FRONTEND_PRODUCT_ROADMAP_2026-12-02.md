@@ -25,3 +25,7 @@ Backend learning sequence: tenant isolation and authorization, entity schema/rel
 ## Phase B implementation
 
 Operational command centre uses the loaded vehicle snapshot, status breakdown, availability share, attention records and current driver references. Status drill-down and quick actions connect to the existing modules; unknown statuses are explicitly counted and filterable. Financial approvals, document reviews, compliance renewals and messages remain not connected. No backend/API or database changes.
+
+## Phase C implementation
+
+Independent vehicle profile replaces the details modal. Existing assignment/unassignment and vehicle maintenance history remain connected. Documents offer a local selection interface only; additional vehicle specifications, historical assignment retrieval, fuel transactions, trips and GPS are explicitly unconnected. Vehicle records contain driver references only; Phase D will add explicit independent driver navigation. No backend changes.

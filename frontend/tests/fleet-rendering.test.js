@@ -14,6 +14,9 @@ let VehicleManagementPanel;
 let FleetLoadState;
 let VehicleRegistration;
 let VehicleDialogs;
+let VehicleProfile;
+let VehicleMaintenanceHistory;
+let VehicleDocuments;
 let MaintenancePanel;
 let FuelPlanningPanel;
 let buildFuelPlan;
@@ -37,6 +40,8 @@ before(async () => {
   ({ default: FleetLoadState } = await vite.ssrLoadModule("/src/features/fleet/components/FleetLoadState.jsx"));
   ({ default: VehicleRegistration } = await vite.ssrLoadModule("/src/features/fleet/vehicles/VehicleRegistration.jsx"));
   ({ default: VehicleDialogs } = await vite.ssrLoadModule("/src/features/fleet/vehicles/VehicleDialogs.jsx"));
+  ({ default: VehicleProfile, VehicleMaintenanceHistory } = await vite.ssrLoadModule("/src/features/fleet/vehicles/VehicleProfile.jsx"));
+  ({ default: VehicleDocuments } = await vite.ssrLoadModule("/src/features/fleet/vehicles/VehicleDocuments.jsx"));
   ({ default: MaintenancePanel } = await vite.ssrLoadModule("/src/features/fleet/maintenance/MaintenancePanel.jsx"));
   ({ default: FuelPlanningPanel } = await vite.ssrLoadModule("/src/features/fleet/fuel-planning/FuelPlanningPanel.jsx"));
   ({ buildFuelPlan } = await vite.ssrLoadModule("/src/features/fleet/fuel-planning/fuel-plan.js"));
@@ -171,15 +176,45 @@ test("vehicle registration distinguishes errors from success", () => {
   assert.ok(success.includes("Vehicle registered"));
 });
 
-test("vehicle details use native dialog and only expose eligible assignment actions", () => {
-  const vehicle = { vehicle_id: 1, plate_number: "TEST-1", status: "available", assigned_driver_id: null, current_odometer: 0 };
-  const html = renderToStaticMarkup(createElement(VehicleDialogs, { vehicleDetails: vehicle }));
-  assert.match(html, /<dialog[^>]*aria-labelledby=/);
+test("independent vehicle profile contains vehicle identity, separate sections, and only eligible assignment actions", () => {
+  const vehicle = { vehicle_id: 1, plate_number: "TEST-1", status: "available", assigned_driver_id: null, current_odometer: 0, driver_licence:"PRIVATE-LICENCE", national_id:"PRIVATE-ID" };
+  const html = renderToStaticMarkup(createElement(VehicleProfile, { vehicle }));
+  assert.match(html, /aria-label="Vehicle profile"/);
+  assert.doesNotMatch(html, /<dialog|PRIVATE-LICENCE|PRIVATE-ID/);
   assert.ok(html.includes("Assign driver"));
   assert.ok(!html.includes("Unassign driver"));
-  const maintenance = renderToStaticMarkup(createElement(VehicleDialogs, { vehicleDetails: { ...vehicle, status: "maintenance" } }));
-  assert.ok(!maintenance.includes("Assign driver"));
+  for(const title of ["Documents","Assignments","Maintenance","Fuel records","Trips","GPS tracking","0 km"]) assert.ok(html.includes(title), title);
+  const maintenance = renderToStaticMarkup(createElement(VehicleProfile, { vehicle: { ...vehicle, status: "maintenance" } }));
+  assert.ok(!maintenance.includes(">Assign driver<"));
 });
+
+test("profile replaces directory results without leaking other vehicles or private driver documents", () => {
+  const vehicle={vehicle_id:1,plate_number:"SCOPED-1",status:"in use",assigned_driver_id:"D-1",firstname:"Test",lastname:"Driver",driver_licence:"SECRET"};
+  const html=renderToStaticMarkup(createElement(VehicleManagementPanel,{vehicleDetails:vehicle,vehicles:[vehicle,{vehicle_id:2,plate_number:"OTHER-VEHICLE"}],filteredVehicles:[vehicle,{vehicle_id:2,plate_number:"OTHER-VEHICLE"}]}));
+  assert.ok(html.includes("SCOPED-1"));
+  assert.ok(html.includes("D-1"));
+  assert.ok(html.includes("Unassign driver"));
+  assert.doesNotMatch(html,/OTHER-VEHICLE|SECRET|vehicle-search-results/);
+});
+
+test("vehicle document selection is explicitly local and upload disabled", () => {
+  const html=renderToStaticMarkup(createElement(VehicleDocuments,{vehicleId:1,plate:"TEST-1"}));
+  assert.ok(html.includes('data-document-owner="1"'));
+  assert.ok(html.includes('type="file"'));
+  assert.ok(html.includes("No upload takes place"));
+  assert.ok(html.includes("Contrôle Technique"));
+  assert.match(html, /<button[^>]*disabled=""[^>]*>.*Upload unavailable/);
+});
+
+test("profile maintenance history differentiates unloaded, error, empty and returned records", () => {
+  const render=props=>renderToStaticMarkup(createElement(VehicleMaintenanceHistory,{records:[],...props}));
+  assert.ok(render({}).includes("History has not been retrieved"));
+  assert.ok(render({loading:true}).includes("Loading maintenance history"));
+  assert.ok(render({error:"Request failed"}).includes("Retry history"));
+  assert.ok(render({ready:true}).includes("No maintenance records"));
+  assert.ok(render({ready:true,records:[{maintenance_id:1,status:"completed",maintenance_type:"Sample service",cost:"15000",odometer_reading:0}]}).includes("15,000 RWF"));
+});
+
 test("assignment displays distinct driver loading and empty states", () => {
   const selectedVehicle = { vehicle_id: 1, plate_number: "TEST-1", status: "available" };
   const loading = renderToStaticMarkup(createElement(VehicleDialogs, { selectedVehicle, driversLoading: true }));
