@@ -33,3 +33,7 @@ Independent vehicle profile replaces the details modal. Existing assignment/unas
 ## Phase D implementation
 
 Connected approved-driver directory and independent profile sections; exact employee ID custody links in both directions. Account approval, vehicle reference and operational eligibility are distinct. Driver licence, personal document retrieval/review, messaging and history interfaces remain explicitly unconnected. Phase E adds shared document and communication workflows. No backend changes.
+
+## Trip planning interface
+
+Independent Trips navigation and local planning preview using current vehicle records and approved driver references. No persistent trip creation, dispatch, approval or eligibility is implied. Regression and responsive browser checks cover the new workspace. Trip lifecycle API and database work remain deferred.

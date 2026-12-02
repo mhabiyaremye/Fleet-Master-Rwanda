@@ -1,0 +1,10 @@
+.fmr-trip-workspace{display:grid;gap:1rem;min-width:0}
+.fmr-trip-workspace h2,.fmr-trip-workspace h3{margin:0 0 .5rem}
+.fmr-trip-workspace p{overflow-wrap:anywhere}
+.fmr-trip-metrics,.fmr-trip-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:1rem}
+.fmr-trip-form fieldset{border:0;padding:0;margin:1rem 0;min-width:0}
+.fmr-trip-form legend{font-weight:600;margin-bottom:.75rem}
+.fmr-trip-fields>div{display:grid;gap:.4rem;min-width:0}
+.fmr-trip-fields input,.fmr-trip-fields select{width:100%;min-width:0;box-sizing:border-box;min-height:44px;font:inherit;font-size:16px;padding:.6rem;border:1px solid currentColor;border-radius:.4rem;background:transparent;color:inherit}
+.fmr-trip-preview{margin:1rem 0;padding:1rem;border:1px solid currentColor;border-radius:.5rem}
+.fmr-trip-workspace button{max-width:100%;white-space:normal}

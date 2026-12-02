@@ -183,7 +183,7 @@ def run():
             viewport(w,h,mobile)
             for path,role,token,views in [
                 ("/admin","admin","layout-admin",["Pending users","Approved accounts","Deactivated accounts","Overview"]),
-                ("/fleet-manager","Fleet Manager","layout-fleet",["Overview","Vehicles","Drivers","Add Vehicle","Maintenance","Fuel Planning"]),
+                ("/fleet-manager","Fleet Manager","layout-fleet",["Overview","Trips","Vehicles","Drivers","Add Vehicle","Maintenance","Fuel Planning"]),
             ]:
                 page("/login",".fmr-login-form")
                 js("sessionStorage.setItem('role',arguments[0]);sessionStorage.setItem('token',arguments[1]);",role,token)
@@ -282,6 +282,9 @@ def run():
                         until(lambda:js("return document.querySelector('.fmr-dashboard__breadcrumb strong')?.textContent===arguments[0] && !document.querySelector('.fmr-workspace-drawer')",view),view)
                     else:
                         until(lambda:js("return document.querySelector('.fmr-dashboard__navigation button[aria-current=page]')?.textContent.trim()===arguments[0]",view),view)
+                    if view=="Trips":
+                        until(lambda:js("return !!document.querySelector('.fmr-trip-workspace') && document.querySelector('#trip-driverId')?.options.length===3"),"trip planning resources")
+                        assert js("return document.querySelector('#trip-vehicleId').options.length===3 && [...document.querySelectorAll('.fmr-trip-workspace button')].some(b=>b.disabled&&b.textContent.includes('Submit trip unavailable'))"),"trip planning safety"
                     if view=="Drivers":
                         until(lambda:js("return document.querySelector('.fmr-driver-directory')?.textContent.includes('Showing 2 of 2')"),"driver records")
                     if view=="Vehicles":

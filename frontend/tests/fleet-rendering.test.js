@@ -9,6 +9,7 @@ import { createServer } from "vite";
 // This suite exercises markup contracts, not browser interactions.
 let vite;
 let FleetOverview;
+let TripPlanner;
 let FleetNavigation;
 let VehicleManagementPanel;
 let FleetLoadState;
@@ -32,6 +33,7 @@ before(async () => {
     server: { middlewareMode: true, watch: null, ws: false },
   });
 
+  ({ TripPlanner } = await vite.ssrLoadModule("/src/features/fleet/trips/TripWorkspace.jsx"));
   ({ default: FleetOverview } = await vite.ssrLoadModule(
     "/src/features/fleet/components/FleetOverview.jsx",
   ));
@@ -84,7 +86,7 @@ test("empty fleet availability is undefined, not zero percent, and unconnected s
   assert.doesNotMatch(html,/>0%<|No pending approvals/);
 });
 
-test("fleet navigation exposes six explicitly typed buttons", () => {
+test("fleet navigation exposes seven explicitly typed buttons", () => {
   const html = renderToStaticMarkup(createElement(FleetNavigation, {
     fleetView: "overview",
     setFleetView: () => {},
@@ -93,8 +95,8 @@ test("fleet navigation exposes six explicitly typed buttons", () => {
   assert.ok(html.includes('aria-label="Fleet manager navigation"'));
   for (const label of ["Operations", "Fleet resources", "Financial operations"]) assert.ok(html.includes(`role="group" aria-label="${label}"`));
   assert.doesNotMatch(html, /Driver management|Financial approvals|GPS tracking/);
-  assert.equal((html.match(/<button type="button"/g) || []).length, 6);
-  for (const label of ["Overview", "Vehicles", "Drivers", "Add Vehicle", "Maintenance", "Fuel Planning"]) {
+  assert.equal((html.match(/<button type="button"/g) || []).length, 7);
+  for (const label of ["Overview", "Trips", "Vehicles", "Drivers", "Add Vehicle", "Maintenance", "Fuel Planning"]) {
     assert.ok(html.includes(`<span>${label}</span></button>`));
   }
 });
@@ -102,6 +104,7 @@ test("fleet navigation exposes six explicitly typed buttons", () => {
 test("fleet navigation renders exactly one active item for each valid view", () => {
   for (const [view, label] of [
     ["overview", "Overview"],
+    ["trips", "Trips"],
     ["vehicles", "Vehicles"],
     ["drivers", "Drivers"],
     ["add-vehicle", "Add Vehicle"],
@@ -267,7 +270,7 @@ test("fuel form exposes uncertainty review before another save", () => {
 
 test("fleet navigation disables every view while a write is pending", () => {
   const html = renderToStaticMarkup(createElement(FleetNavigation, { fleetView: "vehicles", disabled: true }));
-  assert.equal((html.match(/disabled=""/g) || []).length, 6);
+  assert.equal((html.match(/disabled=""/g) || []).length, 7);
 });
 
 test("fleet refresh and retry controls cannot interrupt pending operations", () => {
@@ -285,8 +288,8 @@ test("vehicle list provides a section heading and announces filtered record coun
 
 test("fleet navigation and metrics use decorative inline icons without replacing labels", () => {
   const navigation = renderToStaticMarkup(createElement(FleetNavigation, { fleetView: "overview" }));
-  assert.equal((navigation.match(/<svg /g) || []).length, 6);
-  assert.equal((navigation.match(/aria-hidden="true" focusable="false"/g) || []).length, 6);
+  assert.equal((navigation.match(/<svg /g) || []).length, 7);
+  assert.equal((navigation.match(/aria-hidden="true" focusable="false"/g) || []).length, 7);
   const overview = renderToStaticMarkup(createElement(FleetOverview, { vehicles: [
     { vehicle_id: 1, status: "available" }, { vehicle_id: 2, status: "maintenance" }
   ] }));
@@ -348,4 +351,9 @@ test("driver profile retrieves only its own custody and whitelisted identity fie
   assert.ok(html.includes("Driving licence"));
   assert.ok(html.includes("Not established"));
   assert.doesNotMatch(html,/OTHER-VEHICLE|PRIVATE/);
+});
+
+test("trip planner uses recorded resources and discloses unavailable persistence",()=>{
+  const html=renderToStaticMarkup(createElement(TripPlanner,{vehicles:[{vehicle_id:1,plate_number:"TEST-READY",status:"available"},{vehicle_id:2,plate_number:"TEST-UNSAFE",status:"maintenance"}],drivers:[{employee_id:"D-1",firstname:"Sample",lastname:"Driver"}],driverState:"ready"}));
+  assert.ok(html.includes("TEST-READY"));assert.ok(html.includes("D-1"));assert.doesNotMatch(html,/TEST-UNSAFE/);assert.ok(html.includes("No trip is saved or submitted"));assert.ok(html.includes("Submit trip unavailable"));assert.ok(html.includes('for="trip-purpose"'));
 });
