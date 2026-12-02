@@ -528,6 +528,52 @@ test("tenant vehicle services isolate companies, roles and registration ownershi
  }
 });
 
+test("tenant employee directories enforce company and role boundaries",async()=>{
+ const database="fleet_master_assignment_test",pool=new Pool({...databaseConfig,database,max:1});
+ const {createOrganizationSession}=require("../src/modules/auth/organization-session.js");
+ const {listTenantEmployees,listTenantDrivers,getTenantEmployee,getOwnTenantMembership}=require("../src/modules/accounts/tenant-employee.service.js");
+ const {TenantAccessDenied}=require("../src/middleware/tenant-transaction.js");
+ const tag=require("node:crypto").randomUUID(),orgs=[],users=[];
+ try{
+  assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name,database);
+  async function organization(suffix){const id=(await pool.query("INSERT INTO public.organizations(display_name,slug,status) VALUES ('Employee test',$1,'active') RETURNING organization_id",[tag+"-"+suffix])).rows[0].organization_id;orgs.push(id);return id;}
+  async function member(org,suffix,role,status="approved",accountStatus="approved",employeeId=suffix){
+   const user=(await pool.query("INSERT INTO public.users(email,password,role,status,firstname,lastname) VALUES ($1,'synthetic-only','admin',$2,'Sample',$3) RETURNING id",[tag+"-"+suffix+"@example.invalid",accountStatus,suffix])).rows[0].id;users.push(user);
+   const membership=(await pool.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,$3,$4,$5) RETURNING membership_id",[org,user,employeeId,role,status])).rows[0].membership_id;
+   const session=await createOrganizationSession(pool,{verifiedUserId:user,organizationId:org});
+   return {membership,access:{identity:{userId:user,sid:session?.sid},organizationId:org}};
+  }
+  const a=await organization("a"),b=await organization("b");
+  const admin=await member(a,"admin","admin"),fleet=await member(a,"fleet","Fleet Manager");
+  const driver=await member(a,"driver","Driver","approved","approved","DR-1");
+  const pending=await member(a,"pending","Driver","pending");
+  const inactive=await member(a,"inactive","Driver","approved","deactivated");
+  const finance=await member(a,"finance","Finance Manager");
+  const other=await member(b,"other","Driver","approved","approved","DR-1");
+  const adminPage=await listTenantEmployees(pool,admin.access,{limit:2});
+  assert.deepEqual(adminPage.employees.map(e=>e.membership_id),[admin.membership,fleet.membership]);assert.equal(adminPage.nextCursor,fleet.membership);
+  const remaining=await listTenantEmployees(pool,admin.access,{after:adminPage.nextCursor});
+  assert.deepEqual(remaining.employees.map(e=>e.membership_id),[driver.membership,pending.membership,inactive.membership,finance.membership]);
+  const drivers=(await listTenantDrivers(pool,fleet.access)).employees;
+  assert.deepEqual(drivers.map(e=>e.membership_id),[driver.membership]);
+  assert.deepEqual(Object.keys(drivers[0]).sort(),["employee_id","firstname","lastname","membership_id","role","status"]);
+  assert.equal(await getTenantEmployee(pool,admin.access,other.membership),null);
+  assert.equal(await getTenantEmployee(pool,fleet.access,finance.membership),null);
+  assert.equal(await getTenantEmployee(pool,fleet.access,pending.membership),null);
+  assert.equal(await getTenantEmployee(pool,fleet.access,inactive.membership),null);
+  assert.equal(await getTenantEmployee(pool,fleet.access,other.membership),null);
+  assert.equal((await getTenantEmployee(pool,admin.access,inactive.membership)).account_status,"deactivated");
+  assert.equal((await getOwnTenantMembership(pool,driver.access)).membership_id,driver.membership);
+  assert.equal((await getOwnTenantMembership(pool,finance.access)).role,"Finance Manager");
+  await assert.rejects(listTenantEmployees(pool,fleet.access),TenantAccessDenied);
+  await assert.rejects(listTenantDrivers(pool,driver.access),TenantAccessDenied);
+  await assert.rejects(getTenantEmployee(pool,finance.access,driver.membership),TenantAccessDenied);
+  await assert.rejects(getOwnTenantMembership(pool,{...driver.access,organizationId:b}),TenantAccessDenied);
+ }finally{
+  try{if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
+ }
+});
+
 // Close both database pools after all tests finish.
 test.after(async () => {
   await Promise.all([baselinePool.end(), runnerPool.end()]);
