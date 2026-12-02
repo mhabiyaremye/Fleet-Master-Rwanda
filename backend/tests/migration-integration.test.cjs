@@ -492,6 +492,42 @@ test("tenant transaction serializes revocation, rolls back work and clears poole
  }
 });
 
+test("tenant vehicle services isolate companies, roles and registration ownership",async()=>{
+ const database="fleet_master_assignment_test",pool=new Pool({...databaseConfig,database,max:1});
+ const {createOrganizationSession}=require("../src/modules/auth/organization-session.js");
+ const {listTenantVehicles,getTenantVehicle,createTenantVehicle,VehicleConflictError}=require("../src/modules/vehicles/tenant-vehicle.service.js");
+ const {TenantAccessDenied}=require("../src/middleware/tenant-transaction.js");
+ const tag=require("node:crypto").randomUUID();const orgs=[],users=[],ids=[];
+ try{
+  assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name,database);
+  async function setup(suffix,role){
+   const org=(await pool.query("INSERT INTO public.organizations(display_name,slug,status) VALUES ('Vehicle test',$1,'active') RETURNING organization_id",[tag+"-"+suffix])).rows[0].organization_id;orgs.push(org);
+   const user=(await pool.query("INSERT INTO public.users(email,password,role,status) VALUES ($1,'synthetic-only','admin','approved') RETURNING id",[tag+"-"+suffix+"@example.invalid"])).rows[0].id;users.push(user);
+   await pool.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,'EMP-1',$3,'approved')",[org,user,role]);
+   const session=await createOrganizationSession(pool,{verifiedUserId:user,organizationId:org});
+   return {identity:{userId:user,sid:session.sid},organizationId:org};
+  }
+  const a=await setup("a","Fleet Manager"),b=await setup("b","Fleet Manager"),driver=await setup("d","Driver");
+  const sample={plate_number:"T"+tag.slice(0,12),make:"Toyota",model:"Test",year:2022,current_odometer:100};
+  const first=await createTenantVehicle(pool,a,{...sample,organization_id:b.organizationId,status:"in use",assigned_membership_id:"1"});ids.push(first.vehicle_id);
+  assert.equal(first.status,"available");
+  const second=await createTenantVehicle(pool,b,{...sample,plate_number:sample.plate_number+"B"});ids.push(second.vehicle_id);
+  const third=await createTenantVehicle(pool,a,{...sample,plate_number:sample.plate_number+"C"});ids.push(third.vehicle_id);
+  const legacy=(await pool.query("INSERT INTO public.vehicles(plate_number,make,model,year) VALUES ($1,'Test','Test',2022) RETURNING vehicle_id",[sample.plate_number+"L"])).rows[0].vehicle_id;ids.push(legacy);
+  const page=await listTenantVehicles(pool,a,{limit:1});assert.deepEqual(page.vehicles.map(v=>v.vehicle_id),[first.vehicle_id]);assert.equal(page.nextCursor,first.vehicle_id);
+  const next=await listTenantVehicles(pool,a,{after:page.nextCursor,limit:1});assert.deepEqual(next.vehicles.map(v=>v.vehicle_id),[third.vehicle_id]);assert.equal(next.nextCursor,null);
+  assert.deepEqual((await listTenantVehicles(pool,b)).vehicles.map(v=>v.vehicle_id),[second.vehicle_id]);
+  assert.equal(await getTenantVehicle(pool,a,second.vehicle_id),null);assert.equal(await getTenantVehicle(pool,a,legacy),null);
+  assert.equal((await getTenantVehicle(pool,a,first.vehicle_id)).assigned_membership_id,null);
+  await assert.rejects(listTenantVehicles(pool,driver),TenantAccessDenied);
+  await assert.rejects(createTenantVehicle(pool,driver,sample),TenantAccessDenied);
+  await assert.rejects(listTenantVehicles(pool,{...a,organizationId:b.organizationId}),TenantAccessDenied);
+  await assert.rejects(createTenantVehicle(pool,b,sample),VehicleConflictError);
+ }finally{
+  try{if(ids.length)await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[ids]);if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
+ }
+});
+
 // Close both database pools after all tests finish.
 test.after(async () => {
   await Promise.all([baselinePool.end(), runnerPool.end()]);
