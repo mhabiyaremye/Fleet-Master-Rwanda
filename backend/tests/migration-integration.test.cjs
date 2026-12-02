@@ -361,6 +361,36 @@ test("tenant relationship migration recorded and legacy rows remain unscoped",as
  }finally{await pool.end();}
 });
 
+
+test("ownership backfill rehearsal applies scoped links and always rolls back",async()=>{
+ const database="fleet_master_assignment_test",pool=new Pool({...databaseConfig,database});
+ const client=await pool.connect();
+ const tag=require("node:crypto").randomUUID();
+ let org,user,vehicle;
+ try{
+  assert.equal((await client.query("SELECT current_database() AS name")).rows[0].name,database);
+  assert.equal((await client.query("SELECT count(*)::int AS n FROM public.users")).rows[0].n,0);
+  org=(await client.query("INSERT INTO public.organizations(display_name,slug) VALUES ('Rehearsal',$1) RETURNING organization_id",[tag])).rows[0].organization_id;
+  user=(await client.query("INSERT INTO public.users(email,password,employee_id,role,status) VALUES ($1,'synthetic-only',$2,'Driver','approved') RETURNING id",[tag+"@example.invalid",tag])).rows[0].id;
+  vehicle=(await client.query("INSERT INTO public.vehicles(plate_number,make,model,year,assigned_driver_id,status) VALUES ('REHEARSE-TEST','Test','Test',2020,$1,'in use') RETURNING vehicle_id",[tag])).rows[0].vehicle_id;
+  await client.query("INSERT INTO public.vehicle_assignment_history(vehicle_id,driver_employee_id) VALUES ($1,$2)",[vehicle,tag]);
+  const mapping={version:1,reviewReference:"synthetic",users:[{id:String(user),organizationId:org}],vehicles:[{id:String(vehicle),organizationId:org}]};
+  const {rehearseBackfill}=require("../database/ownership-backfill.cjs");
+  await assert.rejects(rehearseBackfill(client,database,mapping),/Reviewed membership missing/);
+  await client.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,$3,'Driver','approved')",[org,user,tag]);
+  const result=await rehearseBackfill(client,database,mapping);
+  assert.equal(result.committed,false);assert.equal(result.counts.vehicles,1);assert.equal(result.counts.assignments,1);
+  assert.equal((await client.query("SELECT organization_id FROM public.vehicles WHERE vehicle_id=$1",[vehicle])).rows[0].organization_id,null);
+  assert.equal((await client.query("SELECT organization_id FROM public.vehicle_assignment_history WHERE vehicle_id=$1",[vehicle])).rows[0].organization_id,null);
+  await assert.rejects(rehearseBackfill(client,"fleet_master_staging",mapping),/not permitted/);
+ }finally{
+  if(vehicle){await client.query("DELETE FROM public.vehicle_assignment_history WHERE vehicle_id=$1",[vehicle]);await client.query("DELETE FROM public.vehicles WHERE vehicle_id=$1",[vehicle]);}
+  if(user){await client.query("DELETE FROM public.organization_memberships WHERE user_id=$1",[user]);await client.query("DELETE FROM public.users WHERE id=$1",[user]);}
+  if(org)await client.query("DELETE FROM public.organizations WHERE organization_id=$1",[org]);
+  client.release();await pool.end();
+ }
+});
+
 // Close both database pools after all tests finish.
 test.after(async () => {
   await Promise.all([baselinePool.end(), runnerPool.end()]);

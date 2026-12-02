@@ -52,3 +52,7 @@ Local test targets only. Run `node scripts/validate-ownership-mapping.cjs fleet_
 ## 0006 transitional tenant relationships
 
 Nullable organization references and composite foreign keys across vehicles, assignment history, maintenance, fuel proposals/items and session context. Sessions bind membership to the same user as well as organization. Existing records remain unscoped; MATCH SIMPLE permits null transitional relationships. This is not complete tenant enforcement: legacy IDs and memberships may disagree until backfill and cutover, and null child scope can bypass composite checks. Do not expose tenant traffic. The next backfill must validate legacy identity relationships and complete ownership, then enforce nonnull scope, service authorization and RLS. No staging application or ownership transfer authorized.
+
+## Ownership backfill rehearsal
+
+Test-only service acquires migration and table locks, revalidates complete mapping under lock, requires pre-existing memberships matching legacy identity/role/status, refuses already scoped records, updates relationships parent-first and checks row counts. Always rolls back, including on success. No CLI or commit mode, no session updates or grants. Test fixture uses disposable assignment database and cleanup. Real backfill requires a separately reviewed deployment procedure, verified ownership, backup/restore, and cutover guard; no production execution supported.
