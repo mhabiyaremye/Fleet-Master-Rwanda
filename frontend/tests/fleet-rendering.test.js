@@ -267,7 +267,7 @@ test("fuel form exposes uncertainty review before another save", () => {
 
 test("fleet navigation disables every view while a write is pending", () => {
   const html = renderToStaticMarkup(createElement(FleetNavigation, { fleetView: "vehicles", disabled: true }));
-  assert.equal((html.match(/disabled=""/g) || []).length, 5);
+  assert.equal((html.match(/disabled=""/g) || []).length, 6);
 });
 
 test("fleet refresh and retry controls cannot interrupt pending operations", () => {
