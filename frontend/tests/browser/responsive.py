@@ -113,7 +113,7 @@ def run():
             result=js("""
             const w=document.documentElement.clientWidth;
             const rect=e=>e.getBoundingClientRect();
-            const offenders=[...document.querySelectorAll('main button,main input:not([type=radio]):not([type=checkbox]),main select,main textarea, .fmr-vehicle-card,.fmr-admin__account,.fmr-auth-panel')]
+            const offenders=[...document.querySelectorAll('main button:not(.fmr-data-table__scroll button),main input:not([type=radio]):not([type=checkbox]),main select,main textarea, .fmr-vehicle-card,.fmr-admin__account,.fmr-auth-panel')]
               .filter(e=>rect(e).width>0 && (rect(e).left < -1 || rect(e).right > w+1))
               .map(e=>({tag:e.tagName,label:(e.textContent||e.getAttribute('name')||'').trim().slice(0,50),left:rect(e).left,right:rect(e).right}));
             const footer=document.querySelector('footer[aria-label="Product ownership"]');
@@ -258,7 +258,7 @@ def run():
                     until(lambda:js("return document.querySelector('.fmr-driver-profile')?.dataset.driverId==='D-2'"),"vehicle-to-driver navigation")
                     measure(path+" / vehicle-to-driver",w)
                 else:
-                    until(lambda:js("return !!document.querySelector('.fmr-admin__account')"),"account data")
+                    until(lambda:js("return !!document.querySelector('.fmr-data-table tbody tr')"),"account data")
                 if path=="/fleet-manager" and w>=1024:
                     click_label(".fmr-dashboard__sidebar-toggle","Collapse")
                     until(lambda:js("return document.querySelector('.fmr-dashboard--workspace').dataset.sidebarCollapsed==='true'"),"sidebar collapsed")

@@ -31,12 +31,19 @@ test("approval confirmation limits role choices and requires selection", () => {
   assert.match(html, /type="submit"[^>]*disabled=""/);
 });
 
-test("account cards separate employee identity from status and preserve full details", () => {
-  const html = renderToStaticMarkup(createElement(AccountList, { status: "approved", users: [{...user, role:"Fleet Manager", status:"approved", gender:"Female"}], query:"", role:"all" }));
-  assert.match(html, /class="fmr-admin__avatar" aria-hidden="true">TE</);
-  assert.match(html, /<h3>Test Employee<\/h3><p>Fleet Manager<\/p>/);
-  assert.match(html, /class="fmr-admin__account-status"/);
-  assert.ok(html.includes("test@example.invalid"));
-  assert.ok(html.includes("Female"));
-  assert.ok(html.includes(">Deactivate</span>"));
+test("account directory uses semantic table rows and contextual actions", () => {
+ const html=renderToStaticMarkup(createElement(AccountList,{status:"approved",users:[{...user,role:"Fleet Manager",status:"approved"}],query:"",role:"all"}));
+ assert.match(html,/<table aria-label="Approved accounts"/);
+ assert.match(html,/<th scope="col">Employee ID<\/th>/);
+ assert.ok(html.includes("test@example.invalid"));
+ assert.ok(html.includes(">Details</span>"));
+ assert.ok(html.includes(">Deactivate</span>"));
+ assert.doesNotMatch(html,/fmr-admin__account-title/);
+});
+test("hundred accounts render only the first fifteen rows",()=>{
+ const users=Array.from({length:100},(_,i)=>({...user,employee_id:"EMP-"+String(i).padStart(3,"0")}));
+ const html=renderToStaticMarkup(createElement(AccountList,{status:"pending",users,query:"",role:"all"}));
+ assert.equal((html.match(/<tbody>[\s\S]*?<\/tbody>/)[0].match(/<tr>/g)||[]).length,15);
+ assert.ok(html.includes("1–15 of 100 records"));
+ assert.ok(html.includes("Page 1 of 7"));
 });

@@ -40,3 +40,12 @@
 
 .fmr-stat-card__metric { min-width:0; max-width:100%; }
 .fmr-stat-card__value { overflow-wrap:anywhere; }
+
+/* One compact KPI with a stable icon position, no decorative side stripe. */
+.fmr-stat-card.fmr-card{position:relative;display:flex;flex-direction:column;align-items:stretch;gap:8px;border-inline-start:1px solid var(--fmr-color-border);min-width:0;border-radius:var(--fmr-radius-md)}
+.fmr-stat-card--illustrated .fmr-stat-card__metric{padding-inline-end:40px}
+.fmr-stat-card__icon{position:absolute;inset-block-start:14px;inset-inline-end:14px;display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--fmr-color-surface-soft);color:var(--stat-accent)}
+.fmr-stat-card__icon .fmr-icon{width:19px;height:19px}
+.fmr-stat-card__label{margin:0 0 6px;font-weight:500;line-height:1.4}
+.fmr-stat-card__value{font-size:clamp(1.5rem,3vw,2rem);font-weight:600;line-height:1.25;letter-spacing:-.025em}
+.fmr-stat-card__detail{margin-top:auto;padding-top:4px;font-size:.8125rem}

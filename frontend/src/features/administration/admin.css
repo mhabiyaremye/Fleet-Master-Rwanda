@@ -40,3 +40,9 @@
 .fmr-admin__stats .fmr-stat-card { padding:clamp(14px,2vw,20px); }
 .fmr-admin__filters { padding:var(--fmr-space-4); background:var(--fmr-color-surface); border:1px solid var(--fmr-color-border); border-radius:var(--fmr-radius-md); }
 .fmr-admin__account .fmr-admin__actions { justify-content:flex-start; }
+
+.fmr-admin__row-identity{display:grid;gap:3px;min-width:9rem;max-width:19rem;overflow-wrap:anywhere}
+.fmr-admin__row-identity strong{font-weight:600;color:var(--fmr-color-heading)}
+.fmr-admin__row-identity span{font-size:.8125rem;color:var(--fmr-color-text-muted)}
+.fmr-admin__row-actions{display:flex;flex-wrap:wrap;gap:6px;min-width:9rem}
+.fmr-admin__row-actions .fmr-button{white-space:nowrap}
