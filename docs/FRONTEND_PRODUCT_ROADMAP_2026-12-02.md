@@ -29,3 +29,7 @@ Operational command centre uses the loaded vehicle snapshot, status breakdown, a
 ## Phase C implementation
 
 Independent vehicle profile replaces the details modal. Existing assignment/unassignment and vehicle maintenance history remain connected. Documents offer a local selection interface only; additional vehicle specifications, historical assignment retrieval, fuel transactions, trips and GPS are explicitly unconnected. Vehicle records contain driver references only; Phase D will add explicit independent driver navigation. No backend changes.
+
+## Phase D implementation
+
+Connected approved-driver directory and independent profile sections; exact employee ID custody links in both directions. Account approval, vehicle reference and operational eligibility are distinct. Driver licence, personal document retrieval/review, messaging and history interfaces remain explicitly unconnected. Phase E adds shared document and communication workflows. No backend changes.

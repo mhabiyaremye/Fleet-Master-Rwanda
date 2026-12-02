@@ -50,7 +50,7 @@ export function VehicleMaintenanceHistory({ records, loading, ready, error, onRe
 }
 
 export default function VehicleProfile({
-  vehicle, onBack, onAssign, onUnassign, unassignMessage, unassigningVehicleId, busy=false,
+  vehicle, onBack, onOpenDriver, onAssign, onUnassign, unassignMessage, unassigningVehicleId, busy=false,
   onLoadMaintenance, onManageMaintenance, maintenanceRecords=[], maintenanceLoading=false,
   maintenanceHistoryReady=false, maintenanceHistoryError="",
 }) {
@@ -73,7 +73,8 @@ export default function VehicleProfile({
     {vehicle.assigned_driver_id ? <div className="fmr-vehicle-profile__reference">
       <Icon name="user"/><div><strong>{driverName || "Driver name unavailable"}</strong><p>Employee reference: {vehicle.assigned_driver_id}</p></div>
       </div> : <p>No driver assigned.</p>}
-    <p>Driver licence and personal documents belong to the independent driver profile. Driver profile navigation will be connected in the next phase.</p>
+    <p>Driver licence and personal documents belong to the independent driver profile.</p>
+    {vehicle.assigned_driver_id && onOpenDriver && <Button variant="secondary" icon="user" disabled={busy} onClick={()=>onOpenDriver(vehicle.assigned_driver_id)}>Open driver profile</Button>}
     <Alert variant="success">{unassigned ? unassignMessage : ""}</Alert>
     <Alert variant="error">{unassignError ? unassignMessage : ""}</Alert>
     <div className="fmr-vehicle-profile__actions">

@@ -16,6 +16,7 @@ export default function VehicleManagementPanel({
   onRetryDrivers,
   onCloseDialog,
   onCloseAssignment,
+  onOpenDriver,
   onLoadMaintenance,
   onManageMaintenance,
   maintenanceVehicleId,
@@ -65,7 +66,7 @@ export default function VehicleManagementPanel({
     const scoped=String(vehicleDetails.vehicle_id)===String(maintenanceVehicleId);
     return <>
       <VehicleProfile key={vehicleDetails.vehicle_id} vehicle={vehicleDetails} onBack={onCloseDialog}
-        onAssign={handleAssignFromDetails} onUnassign={handleUnassignVehicle} unassignMessage={unassignMessage}
+        onOpenDriver={onOpenDriver} onAssign={handleAssignFromDetails} onUnassign={handleUnassignVehicle} unassignMessage={unassignMessage}
         unassigningVehicleId={unassigningVehicleId} busy={busy}
         onLoadMaintenance={onLoadMaintenance} onManageMaintenance={onManageMaintenance}
         maintenanceRecords={scoped ? maintenanceRecords : []} maintenanceLoading={scoped && maintenanceLoading}

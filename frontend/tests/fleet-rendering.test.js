@@ -15,6 +15,8 @@ let FleetLoadState;
 let VehicleRegistration;
 let VehicleDialogs;
 let VehicleProfile;
+let DriverProfile;
+let DriverDirectory;
 let VehicleMaintenanceHistory;
 let VehicleDocuments;
 let MaintenancePanel;
@@ -41,6 +43,8 @@ before(async () => {
   ({ default: VehicleRegistration } = await vite.ssrLoadModule("/src/features/fleet/vehicles/VehicleRegistration.jsx"));
   ({ default: VehicleDialogs } = await vite.ssrLoadModule("/src/features/fleet/vehicles/VehicleDialogs.jsx"));
   ({ default: VehicleProfile, VehicleMaintenanceHistory } = await vite.ssrLoadModule("/src/features/fleet/vehicles/VehicleProfile.jsx"));
+  ({ default: DriverProfile } = await vite.ssrLoadModule("/src/features/fleet/drivers/DriverProfile.jsx"));
+  ({ DriverDirectory } = await vite.ssrLoadModule("/src/features/fleet/drivers/DriverWorkspace.jsx"));
   ({ default: VehicleDocuments } = await vite.ssrLoadModule("/src/features/fleet/vehicles/VehicleDocuments.jsx"));
   ({ default: MaintenancePanel } = await vite.ssrLoadModule("/src/features/fleet/maintenance/MaintenancePanel.jsx"));
   ({ default: FuelPlanningPanel } = await vite.ssrLoadModule("/src/features/fleet/fuel-planning/FuelPlanningPanel.jsx"));
@@ -80,7 +84,7 @@ test("empty fleet availability is undefined, not zero percent, and unconnected s
   assert.doesNotMatch(html,/>0%<|No pending approvals/);
 });
 
-test("fleet navigation exposes five explicitly typed buttons", () => {
+test("fleet navigation exposes six explicitly typed buttons", () => {
   const html = renderToStaticMarkup(createElement(FleetNavigation, {
     fleetView: "overview",
     setFleetView: () => {},
@@ -89,8 +93,8 @@ test("fleet navigation exposes five explicitly typed buttons", () => {
   assert.ok(html.includes('aria-label="Fleet manager navigation"'));
   for (const label of ["Operations", "Fleet resources", "Financial operations"]) assert.ok(html.includes(`role="group" aria-label="${label}"`));
   assert.doesNotMatch(html, /Driver management|Financial approvals|GPS tracking/);
-  assert.equal((html.match(/<button type="button"/g) || []).length, 5);
-  for (const label of ["Overview", "Vehicles", "Add Vehicle", "Maintenance", "Fuel Planning"]) {
+  assert.equal((html.match(/<button type="button"/g) || []).length, 6);
+  for (const label of ["Overview", "Vehicles", "Drivers", "Add Vehicle", "Maintenance", "Fuel Planning"]) {
     assert.ok(html.includes(`<span>${label}</span></button>`));
   }
 });
@@ -99,6 +103,7 @@ test("fleet navigation renders exactly one active item for each valid view", () 
   for (const [view, label] of [
     ["overview", "Overview"],
     ["vehicles", "Vehicles"],
+    ["drivers", "Drivers"],
     ["add-vehicle", "Add Vehicle"],
     ["maintenance", "Maintenance"],
     ["fuel-planning", "Fuel Planning"],
@@ -280,8 +285,8 @@ test("vehicle list provides a section heading and announces filtered record coun
 
 test("fleet navigation and metrics use decorative inline icons without replacing labels", () => {
   const navigation = renderToStaticMarkup(createElement(FleetNavigation, { fleetView: "overview" }));
-  assert.equal((navigation.match(/<svg /g) || []).length, 5);
-  assert.equal((navigation.match(/aria-hidden="true" focusable="false"/g) || []).length, 5);
+  assert.equal((navigation.match(/<svg /g) || []).length, 6);
+  assert.equal((navigation.match(/aria-hidden="true" focusable="false"/g) || []).length, 6);
   const overview = renderToStaticMarkup(createElement(FleetOverview, { vehicles: [
     { vehicle_id: 1, status: "available" }, { vehicle_id: 2, status: "maintenance" }
   ] }));
@@ -321,4 +326,26 @@ test("fuel budget overview includes semantic icons and explicit vehicle inclusio
   assert.ok(html.includes("Include TEST-1"));
   assert.ok(html.includes("Save fuel budget draft"));
   assert.ok(html.includes("Saving does not submit a proposal to Finance"));
+});
+
+test("driver directory shows approved accounts but does not infer eligibility",()=>{
+  const drivers=[{employee_id:"D-2",firstname:"Sample",lastname:"Driver"},{employee_id:"D-3",firstname:"Other",lastname:"Driver"}];
+  const vehicles=[{vehicle_id:2,plate_number:"TEST-002",assigned_driver_id:"D-2"}];
+  const html=renderToStaticMarkup(createElement(DriverDirectory,{drivers,vehicles}));
+  assert.ok(html.includes("Showing 2 of 2 approved drivers"));
+  assert.ok(html.includes("TEST-002"));
+  assert.ok(html.includes("No vehicle reference"));
+  assert.ok(html.includes("Not established"));
+  assert.ok(html.includes('aria-label="Open driver D-2"'));
+  assert.doesNotMatch(html,/>Available<|>Eligible</);
+});
+test("driver profile retrieves only its own custody and whitelisted identity fields",()=>{
+  const driver={employee_id:"D-2",firstname:"Sample",lastname:"Driver",national_id:"PRIVATE",licence:"PRIVATE-LICENCE"};
+  const vehicles=[{vehicle_id:2,plate_number:"TEST-002",assigned_driver_id:"D-2",status:"in use"},{vehicle_id:3,plate_number:"OTHER-VEHICLE",assigned_driver_id:"D-3"}];
+  const html=renderToStaticMarkup(createElement(DriverProfile,{driver,vehicles}));
+  assert.ok(html.includes('data-driver-id="D-2"'));
+  assert.ok(html.includes("TEST-002"));
+  assert.ok(html.includes("Driving licence"));
+  assert.ok(html.includes("Not established"));
+  assert.doesNotMatch(html,/OTHER-VEHICLE|PRIVATE/);
 });

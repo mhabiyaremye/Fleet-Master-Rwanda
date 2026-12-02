@@ -13,6 +13,7 @@ import { validateMaintenanceStart, readMaintenanceHistory, readMaintenanceMutati
 import FuelPlanningPanel from "./fuel-planning/FuelPlanningPanel.jsx";
 import { buildFuelPlan, readFuelDrafts, readSavedFuelDraft } from "./fuel-planning/fuel-plan.js";
 import VehicleManagementPanel from "./vehicles/VehicleManagementPanel.jsx";
+import DriverWorkspace from "./drivers/DriverWorkspace.jsx";
 import { readAssignmentResponse, readApprovedDrivers } from "./vehicles/assignment-response.js";
 import FleetLoadState from "./components/FleetLoadState.jsx";
 import { readVehicleListResponse } from "./vehicles/vehicle-list-response.js";
@@ -28,6 +29,7 @@ function FleetManager() {
   // Vehicle records and dashboard navigation
   const [vehicles, setVehicles] = useState([]);
   const [fleetView, setFleetView] = useState("overview");
+  const [selectedDriverId, setSelectedDriverId] = useState(null);
   const [vehicleSaving, setVehicleSaving] = useState(false);
   const [vehicleSaveError, setVehicleSaveError] = useState("");
   const [vehicleSaveSuccess, setVehicleSaveSuccess] = useState("");
@@ -357,6 +359,7 @@ function FleetManager() {
 
   // Invalidate dependent views before replacing the authoritative fleet snapshot.
   function invalidateFleetDetails() {
+    setSelectedDriverId(null);
     driverLoadVersion.current += 1;
     maintenanceHistoryVersion.current += 1;
     setVehicleDetails(null);
@@ -646,6 +649,7 @@ function FleetManager() {
     if (vehicleSaveInFlight.current || assignmentInFlight.current || unassignmentInFlight.current ||
         maintenanceInFlight.current || fuelSaveInFlight.current) return false;
     if (view !== fleetView) closeVehicleDialog();
+    setSelectedDriverId(null);
     setFleetView(view);
     return true;
   }
@@ -655,6 +659,10 @@ function FleetManager() {
     closeVehicleDialog();
     setVehicleSearch("");
     setVehicleStatusFilter(status);
+  }
+
+  function openDriverProfile(id) {
+    if (typeof id === "string" && id.trim() && navigateFleet("drivers")) setSelectedDriverId(id);
   }
 
   function openOverviewVehicle(id) {
@@ -700,6 +708,7 @@ function FleetManager() {
                 onRetryDrivers={loadApprovedDrivers}
                 onCloseDialog={closeVehicleDialog}
                 onCloseAssignment={closeAssignmentDialog}
+                onOpenDriver={openDriverProfile}
                 onLoadMaintenance={handleLoadMaintenanceHistory}
                 onManageMaintenance={id => { if (navigateFleet("maintenance")) handleLoadMaintenanceHistory(id); }}
                 maintenanceVehicleId={maintenanceVehicleId}
@@ -731,6 +740,10 @@ function FleetManager() {
                 vehiclesInuse={vehiclesInuse}
                 vehiclesOutofService={vehiclesOutofService}
               />
+            )}
+
+            {vehicleLoadState === "ready" && fleetView === "drivers" && (
+              <DriverWorkspace vehicles={vehicles} selectedDriverId={selectedDriverId} onSelectDriver={setSelectedDriverId} onOpenVehicle={openOverviewVehicle} busy={operationPending}/>
             )}
 
             {/* =================================================

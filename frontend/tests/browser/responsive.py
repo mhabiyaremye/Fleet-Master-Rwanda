@@ -31,6 +31,7 @@ class Handler(SimpleHTTPRequestHandler):
         path = urlsplit(self.path).path
         mock = {
             "/vehicles": {"success": True, "vehicles": VEHICLES},
+            "/vehicles/approved-employees": {"success": True, "employees": [{"employee_id": "D-2", "firstname": "Sample", "lastname": "Driver"}, {"employee_id": "D-3", "firstname": "Other", "lastname": "Driver"}]},
             "/auth/me": {"success": True, "profile": {"firstname": "Sample Employee", "lastname": "Long Name For Wrapping", "role": "Fleet Manager" if self.headers.get("Authorization") == "Bearer layout-fleet" else "admin"}},
             "/get-pending-users": {"success": True, "users": accounts("pending")},
             "/get-all-users": {"success": True, "users": accounts("approved")},
@@ -182,7 +183,7 @@ def run():
             viewport(w,h,mobile)
             for path,role,token,views in [
                 ("/admin","admin","layout-admin",["Pending users","Approved accounts","Deactivated accounts","Overview"]),
-                ("/fleet-manager","Fleet Manager","layout-fleet",["Overview","Vehicles","Add Vehicle","Maintenance","Fuel Planning"]),
+                ("/fleet-manager","Fleet Manager","layout-fleet",["Overview","Vehicles","Drivers","Add Vehicle","Maintenance","Fuel Planning"]),
             ]:
                 page("/login",".fmr-login-form")
                 js("sessionStorage.setItem('role',arguments[0]);sessionStorage.setItem('token',arguments[1]);",role,token)
@@ -230,6 +231,32 @@ def run():
                     click_label(".fmr-operations__action-grid button","Prepare fuel budget")
                     until(lambda:js("return !!document.querySelector('.fmr-fuel__vehicle')"),"quick action")
                     measure(path+" / quick action",w)
+                    if w<1024:
+                        click_label(".fmr-dashboard__menu-toggle","Menu")
+                        until(lambda:js("return !!document.querySelector('.fmr-workspace-drawer[open]')"),"drawer opened")
+                    click_label(".fmr-dashboard__navigation button","Drivers")
+                    until(lambda:js("return document.querySelector('.fmr-driver-directory')?.textContent.includes('Showing 2 of 2')"),"approved driver directory")
+                    measure(path+" / driver directory",w)
+                    js("const e=document.querySelector('.fmr-driver__toolbar input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'D-2');e.dispatchEvent(new Event('input',{bubbles:true}));")
+                    until(lambda:js("return document.querySelector('.fmr-driver-directory')?.textContent.includes('Showing 1 of 2')"),"driver search")
+                    js("document.querySelector('[aria-label=\"Open driver D-2\"]').click()")
+                    until(lambda:js("return document.querySelector('.fmr-driver-profile')?.dataset.driverId==='D-2'"),"driver profile")
+                    assert js("return document.querySelector('.fmr-driver-profile').textContent.includes('TEST-002') && !document.querySelector('.fmr-driver-profile').textContent.includes('TEST-001') && !document.querySelector('.fmr-driver-profile').textContent.includes('Other Driver')"),"driver record scope"
+                    measure(path+" / driver profile",w)
+                    for tab in ("Driving licence","Documents","Assignments","Trips","Messages","Incidents"):
+                        click_label(".fmr-driver__tabs button",tab)
+                        until(lambda:js("return document.querySelector('.fmr-driver__tabs button[aria-pressed=true]')?.textContent.trim()===arguments[0]",tab),tab)
+                        if tab=="Documents":
+                            assert js("return document.querySelector('[data-driver-document-owner]').dataset.driverDocumentOwner==='D-2'"),"driver document scope"
+                        measure(path+" / driver "+tab,w)
+                    click_label(".fmr-driver__tabs button","Assignments")
+                    js("document.querySelector('[aria-label=\"Open vehicle TEST-002\"]').click()")
+                    until(lambda:js("return document.querySelector('.fmr-vehicle-profile')?.dataset.vehicleId==='2'"),"driver-to-vehicle navigation")
+                    assert js("return !document.querySelector('.fmr-driver-profile') && !document.querySelector('[data-driver-document-owner]')"),"private document separation"
+                    measure(path+" / driver-to-vehicle",w)
+                    click_label(".fmr-vehicle-profile__section button","Open driver profile")
+                    until(lambda:js("return document.querySelector('.fmr-driver-profile')?.dataset.driverId==='D-2'"),"vehicle-to-driver navigation")
+                    measure(path+" / vehicle-to-driver",w)
                 else:
                     until(lambda:js("return !!document.querySelector('.fmr-admin__account')"),"account data")
                 if path=="/fleet-manager" and w>=1024:
@@ -255,6 +282,8 @@ def run():
                         until(lambda:js("return document.querySelector('.fmr-dashboard__breadcrumb strong')?.textContent===arguments[0] && !document.querySelector('.fmr-workspace-drawer')",view),view)
                     else:
                         until(lambda:js("return document.querySelector('.fmr-dashboard__navigation button[aria-current=page]')?.textContent.trim()===arguments[0]",view),view)
+                    if view=="Drivers":
+                        until(lambda:js("return document.querySelector('.fmr-driver-directory')?.textContent.includes('Showing 2 of 2')"),"driver records")
                     if view=="Vehicles":
                         until(lambda:js("return !!document.querySelector('.fmr-vehicle-card')"),"vehicle cards")
                     if view=="Fuel Planning":

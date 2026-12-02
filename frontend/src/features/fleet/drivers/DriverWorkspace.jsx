@@ -1,0 +1,69 @@
+import { useEffect, useId, useMemo, useState } from "react";
+import { apiFetch } from "../../../services/api.js";
+import Card from "../../../shared/components/Card.jsx";
+import Button from "../../../shared/components/Button.jsx";
+import Icon from "../../../shared/components/Icon.jsx";
+import Alert from "../../../shared/components/Alert.jsx";
+import EmptyState from "../../../shared/components/EmptyState.jsx";
+import StatusBadge from "../../../shared/components/StatusBadge.jsx";
+import DriverProfile from "./DriverProfile.jsx";
+import { readDriverDirectory, driverName, driverVehicles, filterDrivers } from "./driver-directory.js";
+import "./driver-workspace.css";
+
+export function DriverDirectory({drivers, vehicles, onOpen, busy=false}) {
+  const id=useId();
+  const [query,setQuery]=useState("");
+  const [custody,setCustody]=useState("all");
+  const filtered=useMemo(()=>filterDrivers(drivers,vehicles,query,custody),[drivers,vehicles,query,custody]);
+  return <section className="fmr-driver-directory" aria-label="Driver directory">
+    <header><h2>Driver management</h2><p>Browse approved driver accounts and retrieve their independent records.</p></header>
+    <Card className="fmr-driver__toolbar">
+      <div><label htmlFor={id+"-search"}>Search drivers</label><input id={id+"-search"} type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name or employee ID"/></div>
+      <div><label htmlFor={id+"-custody"}>Vehicle custody</label><select id={id+"-custody"} value={custody} onChange={e=>setCustody(e.target.value)}><option value="all">All approved drivers</option><option value="assigned">Vehicle reference recorded</option><option value="unassigned">No vehicle reference</option></select></div>
+      <p role="status">Showing {filtered.length} of {drivers.length} approved drivers</p>
+    </Card>
+    <p className="fmr-driver__note">Account approval and vehicle custody do not establish driver availability or licence eligibility.</p>
+    {filtered.length ? <div className="fmr-driver__directory-grid" role="list">{filtered.map(driver=>{
+      const assigned=driverVehicles(vehicles,driver.employee_id);
+      return <Card key={driver.employee_id} className="fmr-driver__card" role="listitem">
+        <div className="fmr-driver__card-header"><span className="fmr-driver__symbol"><Icon name="user"/></span><div><h3>{driverName(driver)}</h3><p>{driver.employee_id}</p></div></div>
+        <div><StatusBadge variant="success">Approved account</StatusBadge></div>
+        <dl className="fmr-driver__facts"><div><dt>Current vehicle custody</dt><dd>{assigned.length ? assigned.map(v=>v.plate_number || "Registration not recorded").join(", ") : "No vehicle reference"}</dd></div><div><dt>Driving eligibility</dt><dd>Not established</dd></div></dl>
+        <Button variant="secondary" icon="details" disabled={busy} onClick={()=>onOpen(driver.employee_id)} aria-label={"Open driver "+driver.employee_id}>View driver profile</Button>
+      </Card>;
+    })}</div> : <EmptyState title={drivers.length?"No matching drivers":"No approved drivers returned"} description={drivers.length?"Try another name, employee ID or custody filter.":"Only accounts approved with the Driver role are included."} action={drivers.length?<Button variant="secondary" onClick={()=>{setQuery("");setCustody("all");}}>Clear filters</Button>:undefined}/>}
+  </section>;
+}
+
+export default function DriverWorkspace({vehicles,selectedDriverId,onSelectDriver,onOpenVehicle,busy=false}) {
+  const [attempt,setAttempt]=useState(0);
+  const [result,setResult]=useState({state:"loading",drivers:[]});
+  useEffect(()=>{
+    const controller=new AbortController();
+    let active=true;
+    async function load() {
+      try {
+        const token=sessionStorage.getItem("token");
+        if(!token) throw new Error("Session unavailable");
+        const response=await apiFetch("/vehicles/approved-employees",{headers:{Authorization:"Bearer "+token},signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)])});
+        const drivers=await readDriverDirectory(response);
+        if(active) setResult({state:"ready",drivers});
+      } catch {
+        if(active) setResult({state:"error",drivers:[]});
+      }
+    }
+    load();
+    return ()=>{active=false;controller.abort();};
+  },[attempt]);
+  function retry(){setResult({state:"loading",drivers:[]});setAttempt(value=>value+1);}
+  const selected=selectedDriverId!==null ? result.drivers.find(driver=>driver.employee_id===selectedDriverId):null;
+  return <div className="fmr-driver-workspace">
+    <div className="fmr-driver__refresh"><Button variant="secondary" icon="refresh" disabled={busy||result.state==="loading"} onClick={retry}>Refresh driver records</Button></div>
+    {result.state==="loading" && <Alert variant="info" title="Loading drivers">Retrieving approved driver records…</Alert>}
+    {result.state==="error" && <Card><Alert variant="error" title="Driver records unavailable">Unable to retrieve approved drivers. Retry or sign in again.</Alert><Button variant="secondary" onClick={retry} disabled={busy}>Retry drivers</Button></Card>}
+    {result.state==="ready" && (selectedDriverId!==null ? selected ?
+      <DriverProfile key={selected.employee_id} driver={selected} vehicles={vehicles} busy={busy} onBack={()=>onSelectDriver(null)} onOpenVehicle={onOpenVehicle}/> :
+      <EmptyState title="Driver profile unavailable" description="This reference is not in the current approved-driver directory. It may no longer be approved or accessible." action={<Button variant="secondary" onClick={()=>onSelectDriver(null)}>Back to drivers</Button>}/> :
+      <DriverDirectory drivers={result.drivers} vehicles={vehicles} onOpen={onSelectDriver} busy={busy}/>)}
+  </div>;
+}
