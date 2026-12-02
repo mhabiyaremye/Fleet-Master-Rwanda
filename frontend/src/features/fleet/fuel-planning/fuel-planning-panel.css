@@ -47,3 +47,10 @@
 
 .fmr-fuel__breakdown{margin:0;display:grid;gap:0}.fmr-fuel__breakdown>div{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--fmr-color-border)}.fmr-fuel__breakdown>div:last-child{border-bottom:0}.fmr-fuel__breakdown dt{min-width:0;font-weight:500}.fmr-fuel__breakdown small{display:block;color:var(--fmr-color-text-muted);font-weight:400}.fmr-fuel__breakdown dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .fmr-fuel__table-identity{display:grid;gap:5px;min-width:125px}.fmr-fuel__table-identity>span:not(.fmr-status-badge){color:var(--fmr-color-text-muted)}.fmr-fuel__table-check{display:flex;align-items:center;gap:6px;white-space:nowrap}.fmr-fuel__table-check input{accent-color:var(--fmr-color-primary)}.fmr-fuel__table-cost{white-space:nowrap;font-variant-numeric:tabular-nums}.fmr-fuel__form .fmr-data-table td:has(.fmr-field){min-width:155px}.fmr-fuel__form .fmr-data-table .fmr-field__label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* Keep the editable register inside its scroll region, including mobile grid tracks. */
+.fleet-manager-dashboard .fmr-fuel,.fmr-fuel__form,.fmr-fuel__saved,.fmr-fuel__details{grid-template-columns:minmax(0,1fr);min-width:0;max-width:100%}
+.fmr-fuel .fmr-data-table{width:100%;max-width:100%;min-width:0;contain:inline-size}
+.fmr-fuel .fmr-data-table__scroll{position:relative;width:100%;min-width:0;max-width:100%;overflow-x:auto}
+.fmr-fuel__form .fmr-data-table .fmr-field{position:relative}
+.fmr-fuel__form .fmr-data-table .fmr-field__label{inset:0 auto auto 0;margin:0;padding:0;border:0}
