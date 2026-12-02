@@ -427,6 +427,36 @@ test("organization context binds session, user, company and live membership with
  }finally{try{await client.query("ROLLBACK");}finally{client.release();await pool.end();}}
 });
 
+test("organization session creation binds verified membership and denies unauthorized organizations",async()=>{
+ const database="fleet_master_assignment_test",pool=new Pool({...databaseConfig,database}),client=await pool.connect();
+ try{
+  assert.equal((await client.query("SELECT current_database() AS name")).rows[0].name,database);
+  await client.query("BEGIN");
+  const tag=require("node:crypto").randomUUID();
+  const {createOrganizationSession}=require("../src/modules/auth/organization-session.js");
+  const {resolveOrganizationContext}=require("../src/middleware/organization-context.js");
+  const u=(await client.query("INSERT INTO public.users(email,password,role,status) VALUES ($1,'synthetic-only','admin','approved') RETURNING id",[tag+"@example.invalid"])).rows[0].id;
+  const a=(await client.query("INSERT INTO public.organizations(display_name,slug,status) VALUES ('Session A',$1,'active') RETURNING organization_id",[tag+"-a"])).rows[0].organization_id;
+  const b=(await client.query("INSERT INTO public.organizations(display_name,slug,status) VALUES ('Session B',$1,'active') RETURNING organization_id",[tag+"-b"])).rows[0].organization_id;
+  const ma=(await client.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,'EMP-001','Driver','approved') RETURNING membership_id",[a,u])).rows[0].membership_id;
+  const create=organizationId=>createOrganizationSession(client,{verifiedUserId:u,organizationId,deviceInfo:"synthetic"});
+  assert.equal(await create(b),null);
+  const session=await create(a);
+  assert.equal(session.role,"Driver");assert.equal(session.membershipId,ma);
+  assert.equal((await resolveOrganizationContext(client,{userId:u,sid:session.sid},a)).role,"Driver");
+  assert.equal(await resolveOrganizationContext(client,{userId:u,sid:session.sid},b),null);
+  assert.equal((await client.query("SELECT count(*)::int AS n FROM public.user_sessions WHERE user_id=$1",[u])).rows[0].n,1);
+  await client.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,'EMP-001','Finance Manager','approved')",[b,u]);
+  const second=await create(b);assert.equal(second.role,"Finance Manager");assert.notEqual(second.sid,session.sid);
+  assert.equal(await resolveOrganizationContext(client,{userId:u,sid:second.sid},a),null);
+  await client.query("UPDATE public.organization_memberships SET status='deactivated' WHERE membership_id=$1",[ma]);assert.equal(await create(a),null);
+  await client.query("UPDATE public.organizations SET status='suspended' WHERE organization_id=$1",[b]);assert.equal(await create(b),null);
+  await client.query("UPDATE public.organizations SET status='active' WHERE organization_id=$1",[b]);
+  await client.query("UPDATE public.users SET status='deactivated' WHERE id=$1",[u]);assert.equal(await create(b),null);
+  assert.equal((await client.query("SELECT count(*)::int AS n FROM public.user_sessions WHERE user_id=$1",[u])).rows[0].n,2);
+ }finally{try{await client.query("ROLLBACK");}finally{client.release();await pool.end();}}
+});
+
 // Close both database pools after all tests finish.
 test.after(async () => {
   await Promise.all([baselinePool.end(), runnerPool.end()]);
