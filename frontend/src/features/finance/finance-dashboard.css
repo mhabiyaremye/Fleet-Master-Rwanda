@@ -8,3 +8,5 @@
 .fmr-finance-preview{border:1px solid var(--fmr-color-border);background:var(--fmr-color-surface-soft);border-radius:var(--fmr-radius-sm);padding:1rem;margin:.75rem 0;white-space:pre-wrap}
 
 .fmr-finance-workspace :is(h2,h3,h4,p){margin-block:0 .5rem;}
+
+.fmr-finance-workspace{grid-template-columns:minmax(0,1fr)}.fmr-finance-register-fields{display:flex;flex-wrap:wrap;gap:8px 20px;padding:12px 0;border-block:1px solid var(--fmr-color-border);font-size:.875rem;color:var(--fmr-color-text-muted);font-weight:500}
