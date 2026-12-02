@@ -217,10 +217,10 @@ def run():
                         if tab=="Documents":
                             assert js("return document.querySelector('[data-document-owner]').dataset.documentOwner==='4' && !!document.querySelector('input[type=file]') && [...document.querySelectorAll('.fmr-vehicle-profile button')].some(b=>b.disabled&&b.textContent.includes('Upload unavailable'))"),"document scope"
                         if tab=="Maintenance":
-                            until(lambda:js("return document.querySelector('.fmr-vehicle-profile__records')?.textContent.includes('Sample scoped repair')"),"scoped history")
+                            until(lambda:js("return document.querySelector('.fmr-vehicle-profile table[aria-label=\"Maintenance history\"]')?.textContent.includes('Sample scoped repair')"),"scoped history")
                         measure(path+" / profile "+tab,w)
                     click_label(".fmr-vehicle-profile__tabs button","Maintenance")
-                    until(lambda:js("return document.querySelector('.fmr-vehicle-profile__records')?.textContent.includes('Sample scoped repair')"),"scoped history restored")
+                    until(lambda:js("return document.querySelector('.fmr-vehicle-profile table[aria-label=\"Maintenance history\"]')?.textContent.includes('Sample scoped repair')"),"scoped history restored")
                     click_label(".fmr-vehicle-profile__section button","Manage this vehicle")
                     until(lambda:js("return document.querySelector('#maintenance-vehicle')?.value==='4'"),"maintenance handoff")
                     measure(path+" / profile maintenance handoff",w)
