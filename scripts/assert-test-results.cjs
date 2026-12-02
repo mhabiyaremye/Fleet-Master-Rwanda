@@ -6,7 +6,7 @@ function verifyTestResults(text){
  const groups=[];
  let group=null;
  for(const line of lines){
-  const match=line.match(/^# (tests|pass|fail|cancelled|skipped|todo)\s+(\d+)\s*$/);
+  const match=line.match(/^(?:#|ℹ) (tests|pass|fail|cancelled|skipped|todo)\s+(\d+)\s*$/);
   if(!match)continue;
   const [,key,count]=match;
   if(key==="tests"){if(group)groups.push(group);group={};}
