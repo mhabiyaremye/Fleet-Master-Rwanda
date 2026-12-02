@@ -317,6 +317,50 @@ test("ownership dry run reads real database without creating organizations or me
  }finally{client.release();await pool.end();}
 });
 
+
+test("tenant relationship migration preserves legacy data and rejects cross-organization scoped links",async()=>{
+ const client=await baselinePool.connect();
+ try{
+  assert.equal((await client.query("SELECT current_database() AS name")).rows[0].name,BASELINE_DATABASE);
+  await client.query("BEGIN");
+  const u=(await client.query("INSERT INTO public.users(email,password,employee_id,role,status) VALUES ('scope-test@example.invalid','synthetic-only','SCOPE-001','Driver','approved') RETURNING id")).rows[0].id;
+  const v=(await client.query("INSERT INTO public.vehicles(plate_number,make,model,year,assigned_driver_id,status) VALUES ('SCOPE-TEST','Test','Test',2020,'SCOPE-001','in use') RETURNING vehicle_id")).rows[0].vehicle_id;
+  for(const name of ["0002_vehicle_assignment_history.sql","0003_maintenance_integrity.sql","0004_user_email_identity.sql","0005_organization_foundation.sql","0006_tenant_relationships.sql"])await client.query(fs.readFileSync(path.resolve(__dirname,"../database/migrations",name),"utf8"));
+  assert.deepEqual((await client.query("SELECT organization_id,assigned_membership_id,assigned_driver_id FROM public.vehicles WHERE vehicle_id=$1",[v])).rows[0],{organization_id:null,assigned_membership_id:null,assigned_driver_id:"SCOPE-001"});
+  const a=(await client.query("INSERT INTO public.organizations(display_name,slug) VALUES ('Scope A','scope-a') RETURNING organization_id")).rows[0].organization_id;
+  const b=(await client.query("INSERT INTO public.organizations(display_name,slug) VALUES ('Scope B','scope-b') RETURNING organization_id")).rows[0].organization_id;
+  const ma=(await client.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,'SCOPE-001','Driver','approved') RETURNING membership_id",[a,u])).rows[0].membership_id;
+  const mb=(await client.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,'SCOPE-001','Driver','approved') RETURNING membership_id",[b,u])).rows[0].membership_id;
+  const reject=async(sql,args,code)=>{await client.query("SAVEPOINT scope_probe");try{await assert.rejects(client.query(sql,args),e=>e.code===code);}finally{await client.query("ROLLBACK TO SAVEPOINT scope_probe");await client.query("RELEASE SAVEPOINT scope_probe");}};
+  await reject("UPDATE public.vehicles SET assigned_membership_id=$1 WHERE vehicle_id=$2",[ma,v],"23514");
+  await reject("UPDATE public.vehicles SET organization_id=$1,assigned_membership_id=$2 WHERE vehicle_id=$3",[a,mb,v],"23503");
+  await client.query("UPDATE public.vehicles SET organization_id=$1,assigned_membership_id=$2 WHERE vehicle_id=$3",[a,ma,v]);
+  await reject("UPDATE public.vehicle_assignment_history SET organization_id=$1,driver_membership_id=$2 WHERE vehicle_id=$3",[b,mb,v],"23503");
+  await reject("UPDATE public.vehicle_assignment_history SET organization_id=$1,driver_membership_id=$2 WHERE vehicle_id=$3",[a,mb,v],"23503");
+  await client.query("UPDATE public.vehicle_assignment_history SET organization_id=$1,driver_membership_id=$2 WHERE vehicle_id=$3",[a,ma,v]);
+  const session=require("node:crypto").randomUUID();
+  await client.query("INSERT INTO public.user_sessions(id,user_id,expires_at) VALUES ($1,$2,now()+interval '1 hour')",[session,u]);
+  await reject("UPDATE public.user_sessions SET organization_id=$1 WHERE id=$2",[a,session],"23514");
+  await reject("UPDATE public.user_sessions SET organization_id=$1,membership_id=$2 WHERE id=$3",[a,mb,session],"23503");
+  await client.query("UPDATE public.user_sessions SET organization_id=$1,membership_id=$2 WHERE id=$3",[a,ma,session]);
+  const other=(await client.query("INSERT INTO public.users(email,password) VALUES ('scope-other@example.invalid','synthetic-only') RETURNING id")).rows[0].id;
+  await reject("UPDATE public.user_sessions SET user_id=$1 WHERE id=$2",[other,session],"23503");
+  assert.equal((await client.query("SELECT organization_id FROM public.vehicle_assignment_history WHERE vehicle_id=$1",[v])).rows[0].organization_id,a);
+ }finally{try{await client.query("ROLLBACK");}finally{client.release();}}
+});
+test("tenant relationship migration recorded and legacy rows remain unscoped",async()=>{
+ const database="fleet_master_assignment_test",pool=new Pool({...databaseConfig,database});
+ try{
+  assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name,database);
+  const before=(await pool.query("SELECT filename,checksum FROM public.schema_migrations ORDER BY filename")).rows;
+  assert.ok(before.some(r=>r.filename==="0006_tenant_relationships.sql"));
+  for(const name of ["vehicles","vehicle_assignment_history","maintenance_records","fuel_budget_proposals","fuel_budget_items","user_sessions"])assert.equal((await pool.query("SELECT count(*)::int AS n FROM public."+name+" WHERE organization_id IS NOT NULL")).rows[0].n,0);
+  const result=spawnSync(process.execPath,[path.resolve(__dirname,"../scripts/migrate.cjs"),"apply",database],{encoding:"utf8",timeout:15000});
+  assert.equal(result.status,0,result.stderr);assert.match(result.stdout,/Applied: 0/);
+  assert.deepEqual((await pool.query("SELECT filename,checksum FROM public.schema_migrations ORDER BY filename")).rows,before);
+ }finally{await pool.end();}
+});
+
 // Close both database pools after all tests finish.
 test.after(async () => {
   await Promise.all([baselinePool.end(), runnerPool.end()]);
