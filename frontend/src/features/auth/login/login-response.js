@@ -4,5 +4,6 @@ export function resolveLoginDestination(data) {
   if (data.role === "admin") return "/admin";
   if (data.role === "Fleet Manager") return "/fleet-manager";
   if (data.role === "Driver") return "/driver";
+  if (data.role === "Finance Manager") return "/finance-manager";
   return null;
 }

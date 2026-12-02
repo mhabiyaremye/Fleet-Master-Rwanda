@@ -50,7 +50,7 @@ export default function DriverDashboard(){
     load();return()=>{active=false;controller.abort();};
   },[attempt]);
   const heading=driverSections.find(s=>s.id===section).label;
-  return <DashboardLayout title="Driver Dashboard" currentSection={heading} navigation={close=><DashboardNavigation items={driverSections} active={section} disabled={identity.state!=="ready"} label="Driver navigation" onChange={id=>{setSection(id);close();}}/>}>
+  return <DashboardLayout title="Driver Dashboard" workspaceLabel="Driver operations" currentSection={heading} navigation={close=><DashboardNavigation items={driverSections} active={section} disabled={identity.state!=="ready"} label="Driver navigation" onChange={id=>{setSection(id);close();}}/>}>
     {identity.state==="loading"&&<Alert variant="info">Verifying driver account…</Alert>}
     {identity.state==="error"&&<Card><Alert variant="error">Driver account could not be verified. Sign in with an authorized driver account.</Alert><Button variant="secondary" onClick={()=>{setIdentity({state:"loading"});setAttempt(v=>v+1);}}>Retry account verification</Button></Card>}
     {identity.state==="ready"&&<DriverContent key={section} section={section} profile={identity.profile} onNavigate={setSection}/>}

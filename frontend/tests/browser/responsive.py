@@ -32,7 +32,7 @@ class Handler(SimpleHTTPRequestHandler):
         mock = {
             "/vehicles": {"success": True, "vehicles": VEHICLES},
             "/vehicles/approved-employees": {"success": True, "employees": [{"employee_id": "D-2", "firstname": "Sample", "lastname": "Driver"}, {"employee_id": "D-3", "firstname": "Other", "lastname": "Driver"}]},
-            "/auth/me": {"success": True, "profile": {"firstname": "Sample Employee", "lastname": "Long Name For Wrapping", "role": {"Bearer layout-fleet":"Fleet Manager","Bearer layout-driver":"Driver"}.get(self.headers.get("Authorization"),"admin")}},
+            "/auth/me": {"success": True, "profile": {"firstname": "Sample Employee", "lastname": "Long Name For Wrapping", "role": {"Bearer layout-fleet":"Fleet Manager","Bearer layout-driver":"Driver","Bearer layout-finance":"Finance Manager"}.get(self.headers.get("Authorization"),"admin")}},
             "/get-pending-users": {"success": True, "users": accounts("pending")},
             "/get-all-users": {"success": True, "users": accounts("approved")},
             "/get-deactivated-users": {"success": True, "users": accounts("deactivated")},
@@ -48,7 +48,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
-        if path in ("/", "/login", "/create-account", "/admin", "/fleet-manager", "/driver"):
+        if path in ("/", "/login", "/create-account", "/admin", "/fleet-manager", "/driver", "/finance-manager"):
             self.path = "/index.html"
         super().do_GET()
 
@@ -347,6 +347,26 @@ def run():
             page("/driver",".fmr-dashboard__header")
             until(lambda:js("return document.querySelector('main').textContent.includes('Driver account could not be verified')"),"server role mismatch")
             assert js("return !document.querySelector('.fmr-driver-own-workspace')"),"role mismatch blocks workspace"
+            js("sessionStorage.clear()")
+        for w,h,mobile in [(320,568,True),(390,844,True),(768,1024,False),(1440,900,False)]:
+            viewport(w,h,mobile)
+            page("/login",".fmr-login-form")
+            js("sessionStorage.setItem('role','Finance Manager');sessionStorage.setItem('token','layout-finance');")
+            page("/finance-manager",".fmr-finance-workspace")
+            for view in ("Overview","Budget requests","Fuel budgets","Maintenance budgets","Trip budgets","Financial decisions","Reconciliation","Communications","Financial reports"):
+                if w<1024:
+                    click_label(".fmr-dashboard__menu-toggle","Menu")
+                    until(lambda:js("return !!document.querySelector('.fmr-workspace-drawer[open]')"),"finance drawer")
+                click_label(".fmr-dashboard__navigation button",view)
+                until(lambda:js("return document.querySelector('.fmr-finance-workspace h2')?.textContent===arguments[0]",view),view)
+                assert js("return !document.querySelector('.fmr-driver-directory') && !document.querySelector('input[type=file]') && !document.querySelector('.fmr-vehicle-card')"),"finance record isolation"
+                if view=="Financial decisions":
+                    assert js("return [...document.querySelectorAll('.fmr-finance-workspace button')].some(b=>b.disabled&&b.textContent.includes('Record decision unavailable'))"),"finance write guard"
+                measure("/finance-manager / "+view,w)
+            js("sessionStorage.setItem('role','Finance Manager');sessionStorage.setItem('token','layout-driver');")
+            page("/finance-manager",".fmr-dashboard__header")
+            until(lambda:js("return document.querySelector('main').textContent.includes('Finance account could not be verified')"),"finance role mismatch")
+            assert js("return !document.querySelector('.fmr-finance-workspace')"),"role mismatch blocks finance"
             js("sessionStorage.clear()")
         print("RESPONSIVE_BROWSER_CHECKS_PASSED",flush=True)
     finally:

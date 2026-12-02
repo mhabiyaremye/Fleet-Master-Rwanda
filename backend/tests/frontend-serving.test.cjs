@@ -112,6 +112,7 @@ test("serves known React browser routes", async () => {
       "/admin",
       "/fleet-manager",
       "/driver",
+      "/finance-manager",
     ]) {
       const response = await fetch(base + route, {
         headers: { Accept: "text/html" },

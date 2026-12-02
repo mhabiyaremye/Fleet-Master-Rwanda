@@ -59,3 +59,7 @@ Vehicle-scoped approval details and disabled authorized-work action, with direct
 ## Independent Driver workspace
 
 Implemented `/driver` for Driver login responses and an explicit Express browser shell route. Workspace content requires a matching authenticated `/auth/me` role; no Fleet Manager directory or financial API is called. Own profile display, sample document preparation, inspection and report previews, and explicit unavailable assignment/trip/message services. No backend business endpoints or migrations changed. Browser tests verify role mismatch and all nine sections.
+
+## Independent Finance workspace
+
+Implemented `/finance-manager` browser shell and role-specific login destination, verified `/auth/me` role before workspace content, nine financial modules, sample decision and exact variance previews. Existing fuel API remains Fleet Manager-only; no unrestricted directory or private files retrieved, no real decisions or financial writes enabled. Browser tests cover all sections and mismatched roles. Shared breadcrumb labels now identify each workspace.

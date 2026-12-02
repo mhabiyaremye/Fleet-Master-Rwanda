@@ -39,6 +39,7 @@ function configureFrontendServing(
     "/admin",
     "/fleet-manager",
     "/driver",
+    "/finance-manager",
   ];
 
   app.get(frontendRoutes, (req, res, next) => {

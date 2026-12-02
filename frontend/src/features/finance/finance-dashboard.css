@@ -1,0 +1,8 @@
+.fmr-finance-workspace{display:grid;gap:1rem;min-width:0;overflow-wrap:anywhere}
+.fmr-finance-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:1rem}
+.fmr-finance-grid dd{margin:0}
+.fmr-finance-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.fmr-finance-form{display:grid;gap:.5rem;min-width:0}
+.fmr-finance-form input,.fmr-finance-form select,.fmr-finance-form textarea{box-sizing:border-box;width:100%;min-width:0;min-height:44px;font:inherit;font-size:16px;padding:.5rem;border:1px solid currentColor;border-radius:.4rem;background:transparent;color:inherit}
+.fmr-finance-workspace button{max-width:100%;white-space:normal;margin-top:.4rem}
+.fmr-finance-preview{border:1px solid currentColor;border-radius:.5rem;padding:1rem;margin:.75rem 0;white-space:pre-wrap}
