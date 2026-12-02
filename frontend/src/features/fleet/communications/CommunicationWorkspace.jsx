@@ -48,8 +48,8 @@ export default function CommunicationWorkspace({busy=false}){
   function retry(){setResult({state:"loading",drivers:[]});setAttempt(v=>v+1);}
   return <section className="fmr-communication-workspace" aria-label="Communication centre">
     <header><h2>Communication centre</h2><p>Coordinate operational messages with drivers and financial enquiries with Finance.</p></header>
-    <div className="fmr-message-metrics">{["Inbox","Sent messages","Awaiting reply"].map(label=><Card key={label}><h3>{label}</h3><p>Not connected</p></Card>)}</div>
+
     <MessageComposer drivers={result.drivers} driverState={result.state} onRetry={retry} busy={busy}/>
-    <Card><h3>Conversation history</h3><p>Private message retrieval, replies and delivery status are not connected.</p></Card>
+    <Card><h3>Conversation register</h3><p role="status">Private inbox, sent messages, replies and delivery status have not been retrieved. This is not an empty inbox.</p><p>Future conversations will be scoped to the recipient, related trip, document or financial request.</p></Card>
   </section>;
 }

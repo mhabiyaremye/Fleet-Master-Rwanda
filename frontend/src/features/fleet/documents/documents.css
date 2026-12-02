@@ -8,3 +8,5 @@
 .fmr-document-local>div{flex:1;min-width:0}
 .fmr-document-review dd{margin:0}
 .fmr-document-actions button{max-width:100%;white-space:normal}
+
+.fmr-document-workspace{grid-template-columns:minmax(0,1fr)}.fmr-document-workspace .fmr-data-table{width:100%;max-width:100%;contain:inline-size}.fmr-document-workspace .fmr-data-table__scroll{position:relative;width:100%}.fmr-document-workspace input[type=search]{display:block;width:100%;min-width:0;min-height:44px;margin:6px 0 12px;padding:8px 12px;border:1px solid var(--fmr-color-control-border);border-radius:var(--fmr-radius-sm);background:var(--fmr-color-surface);color:var(--fmr-color-text);font:inherit}.fmr-document-workspace select,.fmr-document-preparation input,.fmr-document-preparation select{border-color:var(--fmr-color-control-border);background:var(--fmr-color-surface)}
