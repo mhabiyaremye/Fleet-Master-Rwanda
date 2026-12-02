@@ -2,6 +2,7 @@ import {useEffect,useState} from "react";
 import DashboardLayout from "../../shared/layouts/DashboardLayout.jsx";
 import DashboardNavigation from "../../shared/components/DashboardNavigation.jsx";
 import Card from "../../shared/components/Card.jsx";
+import WorkspaceActions from "../../shared/components/WorkspaceActions.jsx";
 import Button from "../../shared/components/Button.jsx";
 import Alert from "../../shared/components/Alert.jsx";
 import {apiFetch} from "../../services/api.js";
@@ -28,12 +29,26 @@ function Reconciliation(){
  <label htmlFor="reconcile-actual">Actual expense (RWF)</label><input id="reconcile-actual" required inputMode="decimal" value={actual} onChange={e=>{setActual(e.target.value);setResult(null);setError("");}}/><Button type="submit">Calculate sample variance</Button></form>
  {error&&<Alert variant="error">{error}</Alert>}{result&&<section className="fmr-finance-preview"><p>Actual minus approved: {money(result.variance)}</p><p>{result.variance>0n?"Over budget":result.variance<0n?"Under budget":"On budget"} — sample only, not reconciled.</p></section>}<Button disabled variant="secondary">Record reconciliation unavailable</Button></Card>;
 }
-const budgetDescriptions={requests:"Submitted requests across authorized financial categories.",fuel:"Monthly fuel proposals and supporting vehicle-level cost evidence.",maintenance:"Repair estimates, vehicle references and requested spending authorization.",trips:"Journey budgets, trip references and supporting expense evidence."};
+const budgetDescriptions={requests:"Submitted requests across authorized financial categories.",fuel:"Monthly fuel proposals and supporting vehicle-level cost evidence.",maintenance:"Repair estimates, vehicle references and requested spending authorization.",trips:"Journey budgets, trip references, accommodation, meals, other driver expense requests and supporting evidence."};
 export function FinanceContent({section,onNavigate}){
  const heading=financeSections.find(s=>s.id===section)?.label||"Overview";
  return <section className="fmr-finance-workspace" aria-label={heading}><header><h2>{heading}</h2><p>Financial review workspace. Financial records and write services are not connected.</p></header>
- {section==="overview"&&<><div className="fmr-finance-grid">{["Awaiting review","Approved budgets","Actual expenditure","Pending reconciliation"].map(label=><Card key={label}><h3>{label}</h3><p>Not connected</p></Card>)}</div><Card><h3>Quick actions</h3><div className="fmr-finance-actions">{financeSections.filter(s=>["requests","decisions","reconciliation","messages"].includes(s.id)).map(s=><Button key={s.id} variant="secondary" icon={s.icon} onClick={()=>onNavigate(s.id)}>{s.label}</Button>)}</div></Card></>}
- {Object.hasOwn(budgetDescriptions,section)&&<Card><h3>{heading} review queue</h3><p>{budgetDescriptions[section]} No records retrieved; this is not an empty queue.</p><dl className="fmr-finance-grid">{["Request reference","Requested amount","Supporting evidence","Submission status","Request version"].map(label=><div key={label}><dt>{label}</dt><dd>Not retrieved</dd></div>)}</dl><Button disabled>Retrieve requests unavailable</Button><Button variant="secondary" onClick={()=>onNavigate("decisions")}>Open decision preview</Button></Card>}
+ {section==="overview"&&<>
+   <Alert variant="info" title="Financial records not retrieved">Budget submissions, approved amounts, expenditure and reconciliation records are unavailable. No balances or queue counts are inferred.</Alert>
+   <WorkspaceActions title="Budget review" onNavigate={onNavigate} items={[
+     {id:"requests",icon:"wallet",label:"Budget requests",description:"Review the planned consolidated request register."},
+     {id:"fuel",icon:"fuel",label:"Fuel budgets",description:"Monthly proposals and vehicle allocation evidence."},
+     {id:"maintenance",icon:"maintenance",label:"Maintenance budgets",description:"Vehicle-specific estimates and spending authorization."},
+     {id:"trips",icon:"route",label:"Trip budgets and expenses",description:"Journey budgets, accommodation, meals and supporting evidence."},
+   ]}/>
+   <WorkspaceActions title="Financial controls" onNavigate={onNavigate} items={[
+     {id:"decisions",icon:"check",label:"Financial decisions",description:"Preview approval, rejection or return for correction using sample data."},
+     {id:"reconciliation",icon:"details",label:"Reconciliation",description:"Preview approved-versus-actual variance calculations."},
+     {id:"messages",icon:"mail",label:"Communications",description:"Coordinate with Fleet Management when message services are connected."},
+     {id:"reports",icon:"details",label:"Financial reports",description:"Review the planned reporting and export interface."},
+   ]}/>
+ </>}
+ {Object.hasOwn(budgetDescriptions,section)&&<Card><h3>{heading} review queue</h3><p>{budgetDescriptions[section]} No records retrieved; this is not an empty queue.</p><div className="fmr-finance-register-fields" aria-label="Planned register fields">{["Request reference","Requested amount","Supporting evidence","Submission status","Request version"].map(label=><span key={label}>{label}</span>)}</div><p role="status">Not retrieved. Financial decisions must be linked to an authorized request version.</p><Button disabled>Retrieve requests unavailable</Button><Button variant="secondary" onClick={()=>onNavigate("decisions")}>Open decision preview</Button></Card>}
  {section==="decisions"&&<DecisionPreview/>}
  {section==="reconciliation"&&<Reconciliation/>}
  {section==="messages"&&<Card><h3>Fleet Management communications</h3><p>Conversation retrieval, recipient routing and message delivery are not connected. No messages have been sent.</p><Button disabled>Send message unavailable</Button></Card>}

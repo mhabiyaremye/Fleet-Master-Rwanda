@@ -2,6 +2,7 @@ import {useEffect,useState} from "react";
 import DashboardLayout from "../../shared/layouts/DashboardLayout.jsx";
 import DashboardNavigation from "../../shared/components/DashboardNavigation.jsx";
 import Card from "../../shared/components/Card.jsx";
+import WorkspaceActions from "../../shared/components/WorkspaceActions.jsx";
 import Button from "../../shared/components/Button.jsx";
 import Alert from "../../shared/components/Alert.jsx";
 import {apiFetch} from "../../services/api.js";
@@ -34,7 +35,20 @@ function Report({kind}){
 export function DriverContent({section,profile,onNavigate}){
   const heading=driverSections.find(item=>item.id===section)?.label||"Overview";
   return <section className="fmr-driver-own-workspace" aria-label={heading}><header><h2>{heading}</h2><p>Own-account workspace. Operational records are not connected yet.</p></header>
-    {section==="overview"&&<><div className="fmr-driver-own-grid">{["Assigned vehicle","Upcoming trips","Document reviews","Unread messages"].map(label=><Card key={label}><h3>{label}</h3><p>Not connected</p></Card>)}</div><Card><h3>Quick actions</h3><div className="fmr-driver-own-actions">{driverSections.filter(s=>["documents","inspection","incidents","messages"].includes(s.id)).map(s=><Button key={s.id} variant="secondary" icon={s.icon} onClick={()=>onNavigate(s.id)}>{s.label}</Button>)}</div></Card></>}
+    {section==="overview"&&<>
+      <Card><h3>My operational workspace</h3><p>{profile.name} · Driver</p><Alert variant="info">Assigned vehicle, trips, document decisions and messages have not been retrieved. This does not establish that you have no assignments.</Alert></Card>
+      <WorkspaceActions title="Trip and vehicle operations" onNavigate={onNavigate} items={[
+        {id:"trips",icon:"route",label:"My trips",description:"Review the assigned-trip interface and journey responsibilities."},
+        {id:"vehicle",icon:"vehicle",label:"Assigned vehicle",description:"Access the independent vehicle assignment interface."},
+        {id:"expenses",icon:"wallet",label:"Trip expense requests",description:"Prepare accommodation, meals, fuel and other journey expenses."},
+        {id:"inspection",icon:"shield",label:"Vehicle inspection",description:"Prepare pre-trip or post-trip inspection observations."},
+      ]}/>
+      <WorkspaceActions title="Personal records and support" onNavigate={onNavigate} items={[
+        {id:"documents",icon:"details",label:"My documents",description:"Prepare personal driving documents for future secure upload."},
+        {id:"incidents",icon:"alert",label:"Incident reporting",description:"Prepare incident details; use immediate reporting procedures for emergencies."},
+        {id:"messages",icon:"mail",label:"Communications",description:"Prepare correspondence with Fleet Management."},
+      ]}/>
+    </>}
     {section==="profile"&&<Card><h3>My account</h3><p>{profile.name}</p><p>Role: Driver</p><dl><dt>Employee ID</dt><dd>Not connected</dd><dt>Driving eligibility</dt><dd>Not established</dd><dt>Licence verification</dt><dd>Not connected</dd></dl></Card>}
     {section==="documents"&&<Card><h3>My driver documents</h3><p>Stored documents, verification and renewal requests are not connected. Only your own documents will be available here.</p><DocumentPreparation ownerType="driver"/></Card>}
     {section==="vehicle"&&<Card><h3>My assigned vehicle</h3><p>Assignment, authorized vehicle details and documents are not connected. No fleet-wide vehicle directory is requested.</p></Card>}

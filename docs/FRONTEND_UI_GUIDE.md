@@ -173,3 +173,7 @@ Trip register is explicitly unavailable until persisted trip retrieval exists; n
 ## Document and communication consolidation
 
 Document owners use a searchable, paginated directory with explicit vehicle/driver selection. Existing owner-scoped upload preparation and review interfaces remain independent. No file records, verification status or expiry metrics are invented. Communication preparation retains existing recipient checks and disabled sending; topic choices include trip expense approvals and accommodation/meals. No invented inbox counts. Private evidence and conversation persistence remain backend work.
+
+## Role-specific overview consolidation
+
+Driver and Finance Manager overviews share a compact navigation action list rather than disconnected KPI cards. Driver overview exposes own-trip expense preparation, inspection, personal documents and incident reporting. Finance overview exposes budget categories, trip expenses, decisions, reconciliation and reporting. No new data fetching or authorization; inaccessible records are explicitly not retrieved. Real approvals, submissions and evidence access remain backend work.
