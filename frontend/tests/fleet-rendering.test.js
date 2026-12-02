@@ -247,10 +247,13 @@ test("fleet navigation and metrics use decorative inline icons without replacing
   const navigation = renderToStaticMarkup(createElement(FleetNavigation, { fleetView: "overview" }));
   assert.equal((navigation.match(/<svg /g) || []).length, 5);
   assert.equal((navigation.match(/aria-hidden="true" focusable="false"/g) || []).length, 5);
-  const overview = renderToStaticMarkup(createElement(FleetOverview, { availableVehicles: 1, vehiclesInuse: 2, vehiclesOutofService: 0, vehiclesInmaintenance: 3 }));
-  assert.equal((overview.match(/class="fmr-stat-card__icon"/g) || []).length, 4);
+  const overview = renderToStaticMarkup(createElement(FleetOverview, { vehicles: [
+    { vehicle_id: 1, status: "available" }, { vehicle_id: 2, status: "maintenance" }
+  ] }));
+  assert.equal((overview.match(/class="fmr-stat-card__icon"/g) || []).length, 6);
   assert.ok(overview.includes('data-icon="maintenance"'));
-  assert.ok(overview.includes("Under Maintenance"));
+  assert.ok(overview.includes("Under maintenance"));
+  assert.equal((overview.match(/<svg /g) || []).length, (overview.match(/aria-hidden="true" focusable="false"/g) || []).length);
 });
 
 test("vehicle cards present actual details, assigned driver and accessible actions", () => {
