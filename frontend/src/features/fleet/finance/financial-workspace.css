@@ -8,3 +8,9 @@
 .fmr-financial-preview{border:1px solid currentColor;padding:1rem;border-radius:.5rem;margin:.75rem 0}
 .fmr-financial-workspace button{max-width:100%;white-space:normal}
 .fmr-financial-stages>div{border:1px solid currentColor;border-radius:.4rem;padding:.75rem}
+
+.fmr-financial-workspace{grid-template-columns:minmax(0,1fr)}
+.fmr-financial-workspace .fmr-data-table{width:100%;max-width:100%;contain:inline-size}
+.fmr-financial-workspace .fmr-data-table__scroll{width:100%;min-width:0;position:relative}
+.fmr-financial-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:12px;margin:12px 0}.fmr-financial-filters label{display:grid;gap:6px;font-size:.875rem;font-weight:500;min-width:0}.fmr-financial-filters :is(input,select){width:100%;min-width:0;min-height:44px;border:1px solid var(--fmr-color-control-border);border-radius:var(--fmr-radius-sm);background:var(--fmr-color-surface);color:var(--fmr-color-text);font:inherit;font-size:1rem;padding:8px 12px}.fmr-financial-amount{white-space:nowrap;font-variant-numeric:tabular-nums}.fmr-financial-lifecycle{line-height:1.8;color:var(--fmr-color-text-muted)}
+.fmr-financial-form :is(input,select,textarea){border-color:var(--fmr-color-control-border);background:var(--fmr-color-surface)}.fmr-financial-preview{border-color:var(--fmr-color-border);background:var(--fmr-color-surface-soft)}

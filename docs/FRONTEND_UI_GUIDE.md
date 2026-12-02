@@ -161,3 +161,7 @@ The management module and vehicle-specific read-only history share one chronolog
 ## Fuel planning register
 
 Fuel planning uses editable paginated vehicle rows and compact energy-category breakdown. Existing controlled values, full-fleet BigInt calculation and save payload remain outside the paginated table. Invalid entries on hidden pages block saving via existing global validity and a visible error. Saved proposals and vehicle items use independent paginated tables; submission to Finance remains disabled. No API change.
+
+## Financial request register
+
+Recorded fuel proposals use searchable, status-filtered, paginated tables. Metrics are derived exclusively from successfully loaded proposal records; draft value includes all draft proposals, not only the displayed page. Failed or loading retrieval suppresses stale totals and records. Local request preparation and vehicle handoff remain unchanged. The financial lifecycle is informational; approval, payment and actual expenditure are not inferred or enabled.
