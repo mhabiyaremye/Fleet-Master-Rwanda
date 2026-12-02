@@ -7,7 +7,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function validOrganizationId(value){
  return typeof value==="string"&&/^[1-9]\d{0,18}$/.test(value)&&BigInt(value)<=9223372036854775807n;
 }
-async function resolveOrganizationContext(client,identity,organizationId){
+async function resolveOrganizationContext(client,identity,organizationId,{lock=false}={}){
  if(!identity||!Number.isSafeInteger(identity.userId)||identity.userId<1||identity.userId>2147483647||
     typeof identity.sid!=="string"||!uuid.test(identity.sid)||!validOrganizationId(organizationId))return null;
  const result=await client.query(`
@@ -19,9 +19,10 @@ async function resolveOrganizationContext(client,identity,organizationId){
   AND m.organization_id=s.organization_id AND m.user_id=s.user_id
  JOIN public.organizations o ON o.organization_id=s.organization_id
  WHERE s.id=$1 AND s.user_id=$2 AND s.organization_id=$3
-  AND s.revoked_at IS NULL AND s.expires_at>NOW()
-  AND s.last_activity_at>NOW()-INTERVAL '10 minutes'
+  AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()
+  AND s.last_activity_at>clock_timestamp()-INTERVAL '10 minutes'
   AND u.status='approved' AND m.status='approved' AND o.status='active'
+ ${lock===true?"FOR SHARE OF u,m,o,s":""}
  `,[identity.sid,identity.userId,organizationId]);
  if(result.rows.length!==1)return null;
  const row=result.rows[0];

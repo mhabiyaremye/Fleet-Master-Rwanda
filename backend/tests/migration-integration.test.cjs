@@ -457,6 +457,41 @@ test("organization session creation binds verified membership and denies unautho
  }finally{try{await client.query("ROLLBACK");}finally{client.release();await pool.end();}}
 });
 
+test("tenant transaction serializes revocation, rolls back work and clears pooled context",async()=>{
+ const database="fleet_master_assignment_test",pool=new Pool({...databaseConfig,database,max:1}),revoker=new Pool({...databaseConfig,database,max:1});
+ const {withTenantTransaction,TenantAccessDenied}=require("../src/middleware/tenant-transaction.js");
+ const {createOrganizationSession}=require("../src/modules/auth/organization-session.js");
+ const tag=require("node:crypto").randomUUID();let org,user,membership;
+ try{
+  assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name,database);
+  org=(await pool.query("INSERT INTO public.organizations(display_name,slug,status) VALUES ('Transaction test',$1,'active') RETURNING organization_id",[tag])).rows[0].organization_id;
+  user=(await pool.query("INSERT INTO public.users(email,password,role,status) VALUES ($1,'synthetic-only','admin','approved') RETURNING id",[tag+"@example.invalid"])).rows[0].id;
+  membership=(await pool.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,'EMP-1','Driver','approved') RETURNING membership_id",[org,user])).rows[0].membership_id;
+  const session=await createOrganizationSession(pool,{verifiedUserId:user,organizationId:org});
+  const args={identity:{userId:user,sid:session.sid},organizationId:org,allowedRoles:["Driver"]};
+  await assert.rejects(withTenantTransaction(pool,{...args,allowedRoles:["admin"]},()=>{throw Error("Unexpected work");}),TenantAccessDenied);
+  await assert.rejects(withTenantTransaction(pool,args,async(client)=>{
+   await client.query("UPDATE public.organizations SET display_name='Rolled back' WHERE organization_id=$1",[org]);throw Error("probe rollback");
+  }),/probe rollback/);
+  assert.equal((await pool.query("SELECT display_name FROM public.organizations WHERE organization_id=$1",[org])).rows[0].display_name,"Transaction test");
+  await withTenantTransaction(pool,args,async(client,context)=>{
+   assert.equal(context.role,"Driver");
+   assert.equal((await client.query("SELECT current_setting('fmr.organization_id') AS id")).rows[0].id,org);
+   const other=await revoker.connect();
+   try{
+    await other.query("BEGIN");await other.query("SET LOCAL lock_timeout = '200ms'");
+    await assert.rejects(other.query("UPDATE public.organization_memberships SET status='deactivated' WHERE membership_id=$1",[membership]),e=>e.code==="55P03");
+   }finally{try{await other.query("ROLLBACK");}finally{other.release();}}
+  });
+  const after=(await pool.query("SELECT current_setting('fmr.organization_id',true) AS org,current_setting('fmr.membership_id',true) AS member")).rows[0];
+  assert.ok(!after.org&&!after.member);
+  await revoker.query("UPDATE public.organization_memberships SET status='deactivated' WHERE membership_id=$1",[membership]);
+  await assert.rejects(withTenantTransaction(pool,args,()=>{throw Error("Unexpected work");}),TenantAccessDenied);
+ }finally{
+  try{if(user){await pool.query("DELETE FROM public.user_sessions WHERE user_id=$1",[user]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=$1",[user]);await pool.query("DELETE FROM public.users WHERE id=$1",[user]);}if(org)await pool.query("DELETE FROM public.organizations WHERE organization_id=$1",[org]);}finally{await Promise.all([pool.end(),revoker.end()]);}
+ }
+});
+
 // Close both database pools after all tests finish.
 test.after(async () => {
   await Promise.all([baselinePool.end(), runnerPool.end()]);
