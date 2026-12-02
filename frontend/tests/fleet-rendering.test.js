@@ -262,7 +262,7 @@ test("maintenance distinguishes loading, failed and genuinely empty history", ()
 
 test("maintenance shows readiness action only for latest completed record", () => {
   const records = [1, 2].map((id) => ({ maintenance_id: id, vehicle_id: 1, status: "completed", created_at: `2026-12-0${id}T00:00:00Z`, odometer_reading: 10, cost: "0" }));
-  const html = renderToStaticMarkup(createElement(MaintenancePanel, { vehicles: [{ vehicle_id: 1, status: "maintenance", current_odometer: 10 }], maintenanceVehicleId: "1", maintenanceHistoryReady: true, maintenanceRecords: records }));
+  const html = renderToStaticMarkup(createElement(MaintenancePanel, { vehicles: [{ vehicle_id: 1, status: "maintenance", current_odometer: 10 }], maintenanceVehicleId: "1", maintenanceHistoryReady: true, maintenanceRecords: records, handleConfirmVehicleReady:()=>{} }));
   assert.equal((html.match(/>Confirm vehicle ready</g) || []).length, 1);
   assert.ok(!html.includes(">Complete maintenance<"));
 });
@@ -325,14 +325,14 @@ test("vehicle directory table presents actual details, assigned driver and acces
   assert.doesNotMatch(html, /class="vehicle-header"|class="vehicle-row"/);
 });
 
-test("maintenance cards separate status and record identity without changing readiness action", () => {
+test("maintenance table separates status and record identity without changing readiness action", () => {
   const records = [{ maintenance_id: 1, vehicle_id: 1, maintenance_type: "Routine Service", status: "completed", created_at:"2026-12-01", odometer_reading:0, cost:"0", description:"Inspection completed" }];
-  const html = renderToStaticMarkup(createElement(MaintenancePanel, { vehicles:[{vehicle_id:1,plate_number:"TEST-1",status:"maintenance",current_odometer:0}], maintenanceVehicleId:"1", maintenanceHistoryReady:true, maintenanceRecords:records }));
+  const html = renderToStaticMarkup(createElement(MaintenancePanel, { vehicles:[{vehicle_id:1,plate_number:"TEST-1",status:"maintenance",current_odometer:0}], maintenanceVehicleId:"1", maintenanceHistoryReady:true, maintenanceRecords:records, handleConfirmVehicleReady:()=>{} }));
   assert.ok(html.includes("Routine Service"));
   assert.ok(html.includes("Awaiting readiness"));
   assert.ok(html.includes("0 RWF"));
   assert.ok(html.includes("Confirm vehicle ready"));
-  assert.match(html,/class="fmr-maintenance__record-status"/);
+  assert.match(html,/<table aria-label="Maintenance history"/);
 });
 test("fuel budget overview includes semantic icons and explicit vehicle inclusion labels", () => {
   const vehicles=[{vehicle_id:1,plate_number:"TEST-1",status:"available",make:"Toyota",model:"Rush"}];
@@ -391,3 +391,5 @@ test("maintenance authorization is vehicle scoped and never invents an approved 
 test("financial handoff preselects only an existing vehicle",()=>{const html=renderToStaticMarkup(createElement(FinancialWorkspace,{vehicles:[{vehicle_id:1,plate_number:"TEST-1"},{vehicle_id:2,plate_number:"TEST-2"}],initialVehicleId:"2"}));assert.match(html,/<option value="2" selected="">TEST-2/);});
 
 test("vehicle and driver directories bound large lists to fifteen rows without exposing private data",()=>{const vehicles=Array.from({length:100},(_,i)=>({vehicle_id:i+1,plate_number:"PLATE-"+i,status:"available",driver_licence:"SECRET"}));const drivers=Array.from({length:100},(_,i)=>({employee_id:"D-"+i,firstname:"Test",lastname:"Driver",licence:"SECRET"}));for(const html of [renderToStaticMarkup(createElement(VehicleManagementPanel,{vehicles,filteredVehicles:vehicles,vehicleStatusFilter:"all"})),renderToStaticMarkup(createElement(DriverDirectory,{drivers,vehicles}))]){assert.equal((html.match(/<tbody>[\s\S]*?<\/tbody>/)[0].match(/<tr>/g)||[]).length,15);assert.ok(html.includes("1–15 of 100 records"));assert.doesNotMatch(html,/SECRET/);}});
+
+test("maintenance register bounds large histories and keeps latest actionable record on first page",()=>{const records=Array.from({length:100},(_,i)=>({maintenance_id:i+1,vehicle_id:1,maintenance_type:"Service "+i,status:"completed",created_at:new Date(Date.UTC(2026,0,i+1)).toISOString(),odometer_reading:i,cost:"0",ready_confirmed_at:i===99?null:"2026-05-01"}));const html=renderToStaticMarkup(createElement(MaintenancePanel,{vehicles:[{vehicle_id:1,plate_number:"TEST",status:"maintenance",current_odometer:100}],maintenanceVehicleId:"1",maintenanceHistoryReady:true,maintenanceRecords:records,handleConfirmVehicleReady:()=>{}}));assert.equal((html.match(/<tbody>[\s\S]*?<\/tbody>/)[0].match(/<tr>/g)||[]).length,15);assert.ok(html.includes("1–15 of 100 records"));assert.equal((html.match(/>Confirm vehicle ready</g)||[]).length,1);assert.ok(html.includes("Service 99"));});

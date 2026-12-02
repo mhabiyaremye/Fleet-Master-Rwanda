@@ -153,3 +153,7 @@ Vehicle and approved driver lists reuse the native paginated data table, with a 
 ## Interaction consistency
 
 Navigation selection changes color and border, not font weight or control size. Legacy button hover is pointer-only; touch filters restore their normal appearance outside active presses. Shared cards own KPI geometry instead of competing icon styles. Main workspace spacing and table focus-within feedback are standardized. Chromium dispatches a real pointer hover in all four dashboards and asserts changed background with unchanged dimensions, weight and transform. Visual acceptance remains separate.
+
+## Maintenance history register
+
+The management module and vehicle-specific read-only history share one chronological paginated table with service date, type, recorded cost, odometer, status and readiness confirmation. Long descriptions and completion dates are in a separate details dialog. Actionable maintenance records appear first; completion/readiness actions retain the existing maintenanceActions eligibility checks and handlers. No financial authorization or maintenance state machine change. Unknown/cancelled status is not interpreted as completed. Client pagination only.

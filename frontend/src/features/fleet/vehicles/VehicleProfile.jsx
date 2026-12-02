@@ -7,6 +7,7 @@ import Alert from "../../../shared/components/Alert.jsx";
 import EmptyState from "../../../shared/components/EmptyState.jsx";
 import { describeVehicleStatus } from "./vehicle-status.js";
 import VehicleDocuments from "./VehicleDocuments.jsx";
+import MaintenanceHistoryTable from "../maintenance/MaintenanceHistoryTable.jsx";
 import "./vehicle-profile.css";
 
 const sections = [
@@ -15,14 +16,8 @@ const sections = [
   ["fuel","Fuel records","fuel"], ["trips","Trips","route"], ["gps","GPS tracking","location"],
 ];
 const integer = new Intl.NumberFormat("en-RW");
-const money = new Intl.NumberFormat("en-RW",{ maximumFractionDigits:2 });
 const text = value => typeof value === "string" && value.trim() ? value.trim() : "Not recorded";
-const date = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0,10) : "Not recorded";
 const odometer = value => Number.isSafeInteger(value) && value >= 0 ? integer.format(value) + " km" : "Not recorded";
-function cost(value) {
-  return (typeof value === "number" || (typeof value === "string" && /^\d+(\.\d{1,2})?$/.test(value))) && Number.isFinite(Number(value)) && Number(value)>=0
-    ? money.format(Number(value)) + " RWF" : "Not recorded";
-}
 function Details({ fields }) {
   return <dl className="fmr-vehicle-profile__details">
     {fields.map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
@@ -36,15 +31,7 @@ export function VehicleMaintenanceHistory({ records, loading, ready, error, onRe
     <Button icon="maintenance" variant="secondary" onClick={onManage} disabled={busy}>Manage this vehicle's maintenance</Button>
     {loading ? <Alert variant="info">Loading maintenance history…</Alert> : error ?
       <><Alert variant="error">{error}</Alert><Button variant="secondary" icon="refresh" onClick={onRetry} disabled={busy}>Retry history</Button></> :
-      ready ? (records.length ? <div className="fmr-vehicle-profile__records">{records.map(record =>
-        <article key={record.maintenance_id} className="fmr-vehicle-profile__record">
-          <h4>{text(record.maintenance_type)}</h4>
-          <StatusBadge variant={record.status==="in progress" || (record.status==="completed" && !record.ready_confirmed_at) ? "warning" : record.status==="completed" ? "success" : "neutral"}>
-            {record.status==="completed" && !record.ready_confirmed_at ? "Awaiting readiness" : record.status==="completed" ? "Completed" : record.status==="in progress" ? "In progress" : "Cancelled"}
-          </StatusBadge>
-          <p>{text(record.description)}</p>
-          <Details fields={[["Service date",date(record.maintenance_date)],["Odometer",odometer(record.odometer_reading)],["Recorded cost",cost(record.cost)],["Readiness confirmed",date(record.ready_confirmed_at)]]}/>
-        </article>)}</div> : <EmptyState title="No maintenance records" description="No service records were returned for this vehicle." />) :
+      ready ? (records.length ? <MaintenanceHistoryTable records={records} busy={busy}/> : <EmptyState title="No maintenance records" description="No service records were returned for this vehicle." />) :
       <p>History has not been retrieved.</p>}
   </Card>;
 }

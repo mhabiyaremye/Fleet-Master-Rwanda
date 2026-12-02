@@ -1,0 +1,5 @@
+.fmr-maintenance-table__actions{display:flex;flex-wrap:wrap;gap:6px;min-width:8rem}
+.fmr-maintenance-table__details{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:16px;margin:0 0 16px}
+.fmr-maintenance-table__details dt{font-size:.875rem;color:var(--fmr-color-text-muted)}
+.fmr-maintenance-table__details dd{margin:4px 0 0;overflow-wrap:anywhere;white-space:pre-wrap}
+.fmr-maintenance-table__details>div:last-child{grid-column:1/-1}

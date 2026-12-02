@@ -10,10 +10,10 @@ import EmptyState from "../../../shared/components/EmptyState.jsx";
 import { describeVehicleStatus } from "../vehicles/vehicle-status.js";
 import { maintenanceActions } from "./maintenance-workflow.js";
 import MaintenanceAuthorization from "./MaintenanceAuthorization.jsx";
+import MaintenanceHistoryTable from "./MaintenanceHistoryTable.jsx";
 import "./maintenance-panel.css";
 
 const types = ["Routine Service", "Oil Change", "Repair", "Tire Replacement", "Inspection", "Other"];
-const dateText = (value) => value ? String(value).slice(0, 10) : "Not recorded";
 
 export default function MaintenancePanel({
   vehicles = [], maintenanceVehicleId = "", maintenanceRecords = [],
@@ -77,28 +77,9 @@ export default function MaintenancePanel({
         {maintenanceLoading && <Alert variant="info">Loading maintenance history…</Alert>}
         {maintenanceHistoryError && <><Alert variant="error">{maintenanceHistoryError}</Alert><Button icon="refresh" variant="secondary" disabled={busy} onClick={() => handleLoadMaintenanceHistory(maintenanceVehicleId, true)}>Retry history</Button></>}
         {vehicle && maintenanceHistoryReady && !maintenanceLoading && maintenanceRecords.length === 0 && <EmptyState title="No maintenance records" description="Service and repair records will appear here." />}
-        {maintenanceHistoryReady && maintenanceRecords.length > 0 && (
-          <div className="fmr-maintenance__records">
-            {maintenanceRecords.map((record) => {
-              const tone = record.status === "in progress" ? "warning" : record.status === "completed" ? "success" : "neutral";
-              return (
-                <article className="fmr-maintenance__record" key={record.maintenance_id}>
-                  <div className="fmr-maintenance__record-header"><span className="fmr-maintenance__icon"><Icon name="maintenance" /></span><h4>{record.maintenance_type}</h4></div>
-                  <div className="fmr-maintenance__record-status"><StatusBadge variant={record.status === "completed" && !record.ready_confirmed_at ? "warning" : tone}>{record.status === "completed" && !record.ready_confirmed_at ? "Awaiting readiness" : record.status === "completed" ? "Completed" : record.status === "in progress" ? "In progress" : "Unknown"}</StatusBadge></div>
-                  <p className="fmr-maintenance__record-description">{record.description}</p>
-                  <dl className="fmr-maintenance__record-details">
-                    <div><dt>Date</dt><dd>{dateText(record.maintenance_date)}</dd></div>
-                    <div><dt>Odometer</dt><dd>{record.odometer_reading} km</dd></div>
-                    <div><dt>Cost</dt><dd>{record.cost != null && record.cost !== "" && Number.isFinite(Number(record.cost)) ? Number(record.cost).toLocaleString("en-RW", { maximumFractionDigits: 2 }) + " RWF" : "Not recorded"}</dd></div>
-                    <div><dt>Completed</dt><dd>{dateText(record.completed_at)}</dd></div>
-                    <div><dt>Readiness confirmed</dt><dd>{dateText(record.ready_confirmed_at)}</dd></div>
-                  </dl>
-                  {actions.completeId === record.maintenance_id && <Button icon="check" disabled={busy || maintenanceLoading} loading={maintenanceSaving === "complete"} loadingLabel="Completing…" onClick={() => handleCompleteMaintenance(record)}>Complete maintenance</Button>}
-                  {actions.readyId === record.maintenance_id && <Button icon="shield" variant="success" disabled={busy || maintenanceLoading} loading={maintenanceSaving === "ready"} loadingLabel="Confirming…" onClick={() => handleConfirmVehicleReady(record)}>Confirm vehicle ready</Button>}
-                </article>
-              );
-            })}
-          </div>
+        {vehicle && maintenanceHistoryReady && !maintenanceLoading && !maintenanceHistoryError && maintenanceRecords.length > 0 && (
+          <MaintenanceHistoryTable key={vehicle.vehicle_id} records={maintenanceRecords} actions={actions}
+            onComplete={handleCompleteMaintenance} onReady={handleConfirmVehicleReady} busy={busy} saving={maintenanceSaving}/>
         )}
       </Card>
     </section>
