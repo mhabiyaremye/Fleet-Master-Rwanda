@@ -232,6 +232,57 @@ test("failed migration rolls back schema and history", async () => {
   }
 });
 
+
+test("organization migration upgrades a populated legacy schema without assigning ownership", async () => {
+  // Use a transaction on the baseline-only database, with rollback even on failure.
+  const client = await baselinePool.connect();
+  try {
+    assert.equal((await client.query("SELECT current_database() AS name")).rows[0].name, BASELINE_DATABASE);
+    await client.query("BEGIN");
+    const legacy = (await client.query("INSERT INTO public.users(email,password,employee_id,role,status) VALUES ('tenant-fixture@example.invalid','synthetic-only','LEGACY-001','Driver','approved') RETURNING id")).rows[0];
+    const vehicle = (await client.query("INSERT INTO public.vehicles(plate_number,make,model,year,assigned_driver_id,status) VALUES ('TENANT-TEST','Test','Test',2020,'LEGACY-001','in use') RETURNING vehicle_id")).rows[0];
+    // Apply the actual migration SQL; runner history/idempotence checked separately.
+    for (const name of ["0002_vehicle_assignment_history.sql","0003_maintenance_integrity.sql","0004_user_email_identity.sql","0005_organization_foundation.sql"]) {
+      await client.query(fs.readFileSync(path.resolve(__dirname,"../database/migrations",name),"utf8"));
+    }
+    assert.equal((await client.query("SELECT count(*)::int AS n FROM public.organizations")).rows[0].n,0);
+    assert.equal((await client.query("SELECT count(*)::int AS n FROM public.organization_memberships")).rows[0].n,0);
+    assert.equal((await client.query("SELECT assigned_driver_id FROM public.vehicles WHERE vehicle_id=$1",[vehicle.vehicle_id])).rows[0].assigned_driver_id,"LEGACY-001");
+    assert.equal((await client.query("SELECT employee_id FROM public.users WHERE id=$1",[legacy.id])).rows[0].employee_id,"LEGACY-001");
+    const a=(await client.query("INSERT INTO public.organizations(display_name,slug) VALUES ('Sample A','sample-a') RETURNING organization_id")).rows[0].organization_id;
+    const b=(await client.query("INSERT INTO public.organizations(display_name,slug) VALUES ('Sample B','sample-b') RETURNING organization_id")).rows[0].organization_id;
+    const other=(await client.query("INSERT INTO public.users(email,password) VALUES ('tenant-other@example.invalid','synthetic-only') RETURNING id")).rows[0].id;
+    await client.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,'EMP-001','Driver','approved'),($3,$4,'EMP-001','Driver','approved')",[a,legacy.id,b,other]);
+    const reject = async (sql,params,code) => {
+      await client.query("SAVEPOINT constraint_probe");
+      try {await assert.rejects(client.query(sql,params),error=>error.code===code);}
+      finally {await client.query("ROLLBACK TO SAVEPOINT constraint_probe");await client.query("RELEASE SAVEPOINT constraint_probe");}
+    };
+    await reject("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id) VALUES ($1,$2,'EMP-001')",[a,other],"23505");
+    await reject("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id) VALUES ($1,$2,'EMP-002')",[a,legacy.id],"23505");
+    await reject("INSERT INTO public.organization_memberships(organization_id,user_id,status) VALUES ($1,$2,'approved')",[b,legacy.id],"23514");
+    await reject("INSERT INTO public.organization_memberships(organization_id,user_id) VALUES (-1,$1)",[legacy.id],"23503");
+    await reject("INSERT INTO public.organizations(display_name,slug) VALUES ('Duplicate','sample-a')",[],"23505");
+    await reject("INSERT INTO public.organizations(display_name,slug) VALUES ('Invalid','Invalid Slug')",[],"23514");
+    await reject("INSERT INTO public.organization_memberships(organization_id,user_id,role) VALUES ($1,$2,'superuser')",[b,legacy.id],"23514");
+  } finally {
+    try {await client.query("ROLLBACK");} finally {client.release();}
+  }
+});
+test("organization migration is recorded and runner reapplication is idempotent",async()=>{
+  const database="fleet_master_assignment_test";
+  const pool=new Pool({...databaseConfig,database});
+  try {
+    assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name,database);
+    const before=(await pool.query("SELECT filename,checksum FROM public.schema_migrations ORDER BY filename")).rows;
+    assert.ok(before.some(row=>row.filename==="0005_organization_foundation.sql"));
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM public.organizations")).rows[0].n,0);
+    const result=spawnSync(process.execPath,[path.resolve(__dirname,"../scripts/migrate.cjs"),"apply",database],{encoding:"utf8",timeout:15000});
+    assert.equal(result.status,0,result.stderr);assert.match(result.stdout,/Applied: 0/);
+    assert.deepEqual((await pool.query("SELECT filename,checksum FROM public.schema_migrations ORDER BY filename")).rows,before);
+  } finally {await pool.end();}
+});
+
 // Close both database pools after all tests finish.
 test.after(async () => {
   await Promise.all([baselinePool.end(), runnerPool.end()]);

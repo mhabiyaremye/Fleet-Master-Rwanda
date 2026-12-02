@@ -36,3 +36,7 @@ Two organizations with overlapping employee IDs; distinct users and explicit mem
 ## Pending product decisions
 
 Confirm shared SaaS model, whether one user can actively belong to multiple companies, tenant provisioning and administrator bootstrap, employee ID normalization, vehicle transfer policy, platform support access and legacy ownership mapping. Do not activate organization registration, change production databases, or launch customer tenancy until these are resolved and verified.
+
+## 0005 implementation checkpoint
+
+Additive organization and membership tables implemented. Slugs are lowercase ASCII; employee IDs are trimmed and case-sensitive for now. Approved membership requires a role and employee ID. No default organization, automatic backfill, session changes, tenant access, or RLS activation. Test migration on populated baseline within rollback-only transaction and verify runner idempotence on CI assignment database. Staging application requires separate explicit approval.
