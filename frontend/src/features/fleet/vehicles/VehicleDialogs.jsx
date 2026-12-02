@@ -11,7 +11,8 @@ export default function VehicleDialogs({
   driversLoading, driversLoaded,
   onClose, onRetryDrivers, onSubmitAssignment, onSelectDriver,
 }) {
-  return <Dialog title="Assign driver" busy={assignmentSaving} onClose={onClose}>
+  const busy = Boolean(assignmentSaving);
+  return <Dialog title="Assign driver" busy={busy} onClose={onClose}>
     <p className="fmr-vehicle-dialog__subtitle">{selectedVehicle.plate_number}</p>
     {assignmentSuccess ? (
           <>
