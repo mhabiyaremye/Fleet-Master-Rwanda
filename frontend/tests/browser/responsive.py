@@ -114,7 +114,7 @@ def run():
             result=js("""
             const w=document.documentElement.clientWidth;
             const rect=e=>e.getBoundingClientRect();
-            const offenders=[...document.querySelectorAll('main button:not(.fmr-data-table__scroll button),main input:not([type=radio]):not([type=checkbox]),main select,main textarea, .fmr-vehicle-card,.fmr-admin__account,.fmr-auth-panel')]
+            const offenders=[...document.querySelectorAll('main button:not(.fmr-data-table__scroll button),main input:not([type=radio]):not([type=checkbox]):not(.fmr-data-table__scroll input),main select:not(.fmr-data-table__scroll select),main textarea:not(.fmr-data-table__scroll textarea), .fmr-vehicle-card,.fmr-admin__account,.fmr-auth-panel')]
               .filter(e=>rect(e).width>0 && (rect(e).left < -1 || rect(e).right > w+1))
               .map(e=>({tag:e.tagName,label:(e.textContent||e.getAttribute('name')||'').trim().slice(0,50),left:rect(e).left,right:rect(e).right}));
             const footer=document.querySelector('footer[aria-label="Product ownership"]');
@@ -230,7 +230,7 @@ def run():
                     click_label(".fmr-dashboard__navigation button","Overview")
                     until(lambda:js("return !!document.querySelector('.fmr-operations')"),"overview restored")
                     click_label(".fmr-operations__action-grid button","Prepare fuel budget")
-                    until(lambda:js("return !!document.querySelector('.fmr-fuel__vehicle')"),"quick action")
+                    until(lambda:js("return !!document.querySelector('.fmr-fuel__form .fmr-data-table tbody tr')"),"quick action")
                     measure(path+" / quick action",w)
                     if w<1024:
                         click_label(".fmr-dashboard__menu-toggle","Menu")
@@ -318,7 +318,7 @@ def run():
                     if view=="Vehicles":
                         until(lambda:js("return !!document.querySelector('table[aria-label=\"Vehicle directory\"] tbody tr')"),"vehicle table")
                     if view=="Fuel Planning":
-                        until(lambda:js("return !!document.querySelector('.fmr-fuel__vehicle')"),"fuel cards")
+                        until(lambda:js("return !!document.querySelector('.fmr-fuel__form .fmr-data-table tbody tr')"),"fuel table")
                     if view=="Maintenance":
                         until(lambda:js("return !!document.querySelector('#maintenance-vehicle')"),"maintenance selector")
                         js("const s=document.querySelector('#maintenance-vehicle');s.value='1';s.dispatchEvent(new Event('change',{bubbles:true}));")

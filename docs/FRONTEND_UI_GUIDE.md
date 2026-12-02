@@ -157,3 +157,7 @@ Navigation selection changes color and border, not font weight or control size. 
 ## Maintenance history register
 
 The management module and vehicle-specific read-only history share one chronological paginated table with service date, type, recorded cost, odometer, status and readiness confirmation. Long descriptions and completion dates are in a separate details dialog. Actionable maintenance records appear first; completion/readiness actions retain the existing maintenanceActions eligibility checks and handlers. No financial authorization or maintenance state machine change. Unknown/cancelled status is not interpreted as completed. Client pagination only.
+
+## Fuel planning register
+
+Fuel planning uses editable paginated vehicle rows and compact energy-category breakdown. Existing controlled values, full-fleet BigInt calculation and save payload remain outside the paginated table. Invalid entries on hidden pages block saving via existing global validity and a visible error. Saved proposals and vehicle items use independent paginated tables; submission to Finance remains disabled. No API change.
