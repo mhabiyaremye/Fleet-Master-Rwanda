@@ -17,6 +17,7 @@ import DriverWorkspace from "./drivers/DriverWorkspace.jsx";
 import TripWorkspace from "./trips/TripWorkspace.jsx";
 import DocumentWorkspace from "./documents/DocumentWorkspace.jsx";
 import CommunicationWorkspace from "./communications/CommunicationWorkspace.jsx";
+import FinancialWorkspace from "./finance/FinancialWorkspace.jsx";
 import { readAssignmentResponse, readApprovedDrivers } from "./vehicles/assignment-response.js";
 import FleetLoadState from "./components/FleetLoadState.jsx";
 import { readVehicleListResponse } from "./vehicles/vehicle-list-response.js";
@@ -269,7 +270,7 @@ function FleetManager() {
   }, [unassignMessage]);
 
   useEffect(() => {
-    if (vehicleLoadState !== "ready" || fleetView !== "fuel-planning") return;
+    if (vehicleLoadState !== "ready" || !["fuel-planning","financial-requests"].includes(fleetView)) return;
 
     // Defer the request so its initial state updates run outside the effect.
     // Cleanup cancels a queued request and invalidates responses after leaving.
@@ -748,6 +749,8 @@ function FleetManager() {
             {vehicleLoadState === "ready" && fleetView === "drivers" && (
               <DriverWorkspace vehicles={vehicles} selectedDriverId={selectedDriverId} onSelectDriver={setSelectedDriverId} onOpenVehicle={openOverviewVehicle} busy={operationPending}/>
             )}
+
+            {vehicleLoadState === "ready" && fleetView === "financial-requests" && (<FinancialWorkspace vehicles={vehicles} drafts={savedFuelDrafts} loading={fuelDraftsLoading} ready={fuelDraftsReady} error={fuelDraftsMessage} onRefresh={loadFuelDrafts} onNavigate={navigateFleet} busy={operationPending}/>)}
 
             {vehicleLoadState === "ready" && fleetView === "communications" && (<CommunicationWorkspace busy={operationPending}/>)}
 

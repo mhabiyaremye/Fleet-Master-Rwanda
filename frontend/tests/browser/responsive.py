@@ -183,7 +183,7 @@ def run():
             viewport(w,h,mobile)
             for path,role,token,views in [
                 ("/admin","admin","layout-admin",["Pending users","Approved accounts","Deactivated accounts","Overview"]),
-                ("/fleet-manager","Fleet Manager","layout-fleet",["Overview","Trips","Communications","Vehicles","Drivers","Documents","Add Vehicle","Maintenance","Fuel Planning"]),
+                ("/fleet-manager","Fleet Manager","layout-fleet",["Overview","Trips","Communications","Vehicles","Drivers","Documents","Add Vehicle","Maintenance","Fuel Planning","Financial Requests"]),
             ]:
                 page("/login",".fmr-login-form")
                 js("sessionStorage.setItem('role',arguments[0]);sessionStorage.setItem('token',arguments[1]);",role,token)
@@ -307,6 +307,11 @@ def run():
                         click_label(".fmr-message-channels button","Finance")
                         until(lambda:js("return document.querySelector('.fmr-message-composer').textContent.includes('Individual account routing is not connected') && !document.querySelector('.fmr-message-recipient')"),"finance channel separation")
                         assert js("return [...document.querySelectorAll('.fmr-message-composer button')].some(b=>b.disabled&&b.textContent.includes('Send message unavailable'))"),"no unsupported sending"
+                    if view=="Financial Requests":
+                        until(lambda:js("return !!document.querySelector('.fmr-financial-workspace') && !document.querySelector('.fmr-financial-workspace').textContent.includes('Loading fuel proposals')"),"financial requests")
+                        assert js("return document.querySelector('#financial-vehicle').required && [...document.querySelectorAll('.fmr-financial-workspace button')].some(b=>b.disabled&&b.textContent.includes('Submit financial request unavailable'))"),"financial request guard"
+                        js("const s=document.querySelector('#financial-category');s.value='Other';s.dispatchEvent(new Event('change',{bubbles:true}));")
+                        until(lambda:js("return !document.querySelector('#financial-vehicle').required"),"optional vehicle for other expenditure")
                     if view=="Drivers":
                         until(lambda:js("return document.querySelector('.fmr-driver-directory')?.textContent.includes('Showing 2 of 2')"),"driver records")
                     if view=="Vehicles":

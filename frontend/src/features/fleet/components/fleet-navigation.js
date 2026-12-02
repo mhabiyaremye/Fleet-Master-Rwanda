@@ -14,6 +14,7 @@ export const fleetNavigationGroups = [
   ] },
   { id:"financial", label:"Financial operations", items:[
     { id:"fuel-planning", icon:"fuel", label:"Fuel Planning" },
+    { id:"financial-requests", icon:"wallet", label:"Financial Requests" },
   ] },
 ];
 

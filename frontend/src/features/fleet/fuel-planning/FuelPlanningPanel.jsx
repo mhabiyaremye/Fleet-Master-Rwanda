@@ -93,6 +93,7 @@ export default function FuelPlanningPanel({
             <strong>{money(savedDraftTotal([item]))}</strong></div>
           </article>)}
           <Button variant="secondary" onClick={() => setSelectedFuelDraft(null)}>Close details</Button>
+          <Button variant="secondary" disabled>Submit to Finance unavailable</Button>
         </div>}
       </Card>
     </section>

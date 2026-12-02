@@ -53,6 +53,7 @@ export default function FleetOverview({ vehicles, onNavigate, onFilter, onOpenVe
         <Button variant="secondary" icon="maintenance" disabled={busy} onClick={() => onNavigate("maintenance")}>Manage maintenance</Button>
         <Button variant="secondary" icon="route" disabled={busy} onClick={() => onNavigate("trips")}>Plan trip</Button>
         <Button variant="secondary" icon="mail" disabled={busy} onClick={() => onNavigate("communications")}>Prepare message</Button>
+        <Button variant="secondary" icon="wallet" disabled={busy} onClick={() => onNavigate("financial-requests")}>Review financial requests</Button>
         <Button variant="secondary" icon="fuel" disabled={busy} onClick={() => onNavigate("fuel-planning")}>Prepare fuel budget</Button>
       </div>
     </section>

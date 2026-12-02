@@ -12,6 +12,7 @@ let FleetOverview;
 let TripPlanner;
 let DocumentDirectory;
 let MessageComposer;
+let FinancialWorkspace;
 let DriverDocuments;
 let TripLifecycle;
 let FleetNavigation;
@@ -37,6 +38,7 @@ before(async () => {
     server: { middlewareMode: true, watch: null, ws: false },
   });
 
+  ({ default: FinancialWorkspace } = await vite.ssrLoadModule("/src/features/fleet/finance/FinancialWorkspace.jsx"));
   ({ MessageComposer } = await vite.ssrLoadModule("/src/features/fleet/communications/CommunicationWorkspace.jsx"));
   ({ DocumentDirectory } = await vite.ssrLoadModule("/src/features/fleet/documents/DocumentWorkspace.jsx"));
   ({ default: DriverDocuments } = await vite.ssrLoadModule("/src/features/fleet/documents/DriverDocuments.jsx"));
@@ -94,7 +96,7 @@ test("empty fleet availability is undefined, not zero percent, and unconnected s
   assert.doesNotMatch(html,/>0%<|No pending approvals/);
 });
 
-test("fleet navigation exposes nine explicitly typed buttons", () => {
+test("fleet navigation exposes ten explicitly typed buttons", () => {
   const html = renderToStaticMarkup(createElement(FleetNavigation, {
     fleetView: "overview",
     setFleetView: () => {},
@@ -103,8 +105,8 @@ test("fleet navigation exposes nine explicitly typed buttons", () => {
   assert.ok(html.includes('aria-label="Fleet manager navigation"'));
   for (const label of ["Operations", "Fleet resources", "Financial operations"]) assert.ok(html.includes(`role="group" aria-label="${label}"`));
   assert.doesNotMatch(html, /Driver management|Financial approvals|GPS tracking/);
-  assert.equal((html.match(/<button type="button"/g) || []).length, 9);
-  for (const label of ["Overview", "Trips", "Communications", "Vehicles", "Drivers", "Documents", "Add Vehicle", "Maintenance", "Fuel Planning"]) {
+  assert.equal((html.match(/<button type="button"/g) || []).length, 10);
+  for (const label of ["Overview", "Trips", "Communications", "Vehicles", "Drivers", "Documents", "Add Vehicle", "Maintenance", "Fuel Planning", "Financial Requests"]) {
     assert.ok(html.includes(`<span>${label}</span></button>`));
   }
 });
@@ -120,6 +122,7 @@ test("fleet navigation renders exactly one active item for each valid view", () 
     ["add-vehicle", "Add Vehicle"],
     ["maintenance", "Maintenance"],
     ["fuel-planning", "Fuel Planning"],
+    ["financial-requests", "Financial Requests"],
   ]) {
     const html = renderToStaticMarkup(createElement(FleetNavigation, {
       fleetView: view,
@@ -280,7 +283,7 @@ test("fuel form exposes uncertainty review before another save", () => {
 
 test("fleet navigation disables every view while a write is pending", () => {
   const html = renderToStaticMarkup(createElement(FleetNavigation, { fleetView: "vehicles", disabled: true }));
-  assert.equal((html.match(/disabled=""/g) || []).length, 9);
+  assert.equal((html.match(/disabled=""/g) || []).length, 10);
 });
 
 test("fleet refresh and retry controls cannot interrupt pending operations", () => {
@@ -298,8 +301,8 @@ test("vehicle list provides a section heading and announces filtered record coun
 
 test("fleet navigation and metrics use decorative inline icons without replacing labels", () => {
   const navigation = renderToStaticMarkup(createElement(FleetNavigation, { fleetView: "overview" }));
-  assert.equal((navigation.match(/<svg /g) || []).length, 9);
-  assert.equal((navigation.match(/aria-hidden="true" focusable="false"/g) || []).length, 9);
+  assert.equal((navigation.match(/<svg /g) || []).length, 10);
+  assert.equal((navigation.match(/aria-hidden="true" focusable="false"/g) || []).length, 10);
   const overview = renderToStaticMarkup(createElement(FleetOverview, { vehicles: [
     { vehicle_id: 1, status: "available" }, { vehicle_id: 2, status: "maintenance" }
   ] }));
@@ -380,3 +383,6 @@ test("document directory initially exposes vehicle owners without driver identit
 test("driver document review is owner scoped and cannot upload or verify",()=>{const html=renderToStaticMarkup(createElement(DriverDocuments,{employeeId:"D-1"}));assert.ok(html.includes('data-driver-document-owner="D-1"'));assert.doesNotMatch(html,/type="file"|carte jaune/);assert.equal((html.match(/disabled=""/g)||[]).length,4);});
 
 test("contextual driver composer locks recipient and never enables sending",()=>{const driver={employee_id:"D-1",firstname:"Sample",lastname:"Driver"};const html=renderToStaticMarkup(createElement(MessageComposer,{fixedDriver:driver,drivers:[driver,{employee_id:"OTHER",firstname:"Other",lastname:"Driver"}]}));assert.ok(html.includes('data-message-owner="D-1"'));assert.ok(html.includes("Document request"));assert.doesNotMatch(html,/OTHER|Recipient driver|Finance<\/span>/);assert.match(html,/<button[^>]*disabled=""[^>]*>.*Send message unavailable/);});
+
+test("financial workspace displays genuine fuel proposals without enabling approval or submission",()=>{const html=renderToStaticMarkup(createElement(FinancialWorkspace,{ready:true,drafts:[{proposal_id:12,budget_month:"2026-12",status:"draft",justification:"Sample",items:[{is_included:true,estimated_cost:"123.45"}]}]}));assert.ok(html.includes("Proposal #12"));assert.ok(html.includes("123.45 RWF"));assert.ok(html.includes("New requests are local previews only"));assert.match(html,/<button[^>]*disabled=""[^>]*>.*Submit financial request unavailable/);});
+test("financial loading and empty proposal states remain distinct",()=>{assert.doesNotMatch(renderToStaticMarkup(createElement(FinancialWorkspace,{loading:true})),/No fuel proposals returned/);assert.ok(renderToStaticMarkup(createElement(FinancialWorkspace,{ready:true})).includes("No fuel proposals returned"));});

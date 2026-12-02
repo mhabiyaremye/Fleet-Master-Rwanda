@@ -47,3 +47,7 @@ Independent owner-scoped document directory with vehicle local preparation, samp
 ## Communication centre
 
 Independent driver and Finance channels, approved-driver references, contextual driver profile composer, local validated message preview, and unavailable inbox, delivery and history states. Finance routing is role-only until account lookup exists. No message transmission, persistent storage, document verification or financial approval is implied.
+
+## Financial requests
+
+Central Fleet Manager financial workspace reads existing fuel proposals without changing the fuel service, and prepares local maintenance, trip and other requests with exact RWF validation. Maintenance requests require a registered vehicle reference. Submission, approvals, payment and reconciliation remain unconnected. Backend enforcement and Finance dashboard are separate milestones.

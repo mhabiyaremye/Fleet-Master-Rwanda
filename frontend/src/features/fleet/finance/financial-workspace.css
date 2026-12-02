@@ -1,0 +1,10 @@
+.fmr-financial-workspace{display:grid;gap:1rem;min-width:0;overflow-wrap:anywhere}
+.fmr-financial-metrics,.fmr-financial-stages{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:1rem}
+.fmr-financial-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin:.75rem 0}
+.fmr-financial-form fieldset{display:grid;gap:.5rem;border:0;margin:0 0 1rem;padding:0;min-width:0}
+.fmr-financial-form input,.fmr-financial-form select,.fmr-financial-form textarea{box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;font:inherit;font-size:16px;padding:.5rem;border:1px solid currentColor;border-radius:.4rem;background:transparent;color:inherit}
+.fmr-financial-record{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem;border-top:1px solid currentColor;padding:.75rem 0}
+.fmr-financial-record>div{min-width:0}
+.fmr-financial-preview{border:1px solid currentColor;padding:1rem;border-radius:.5rem;margin:.75rem 0}
+.fmr-financial-workspace button{max-width:100%;white-space:normal}
+.fmr-financial-stages>div{border:1px solid currentColor;border-radius:.4rem;padding:.75rem}
