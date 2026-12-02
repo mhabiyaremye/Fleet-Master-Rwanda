@@ -132,14 +132,15 @@
   overflow-wrap: anywhere;
   cursor: pointer;
   transition:
-  background-color 160ms ease,
-  border-color 160ms ease,
-  box-shadow 160ms ease;
+  background-color 150ms ease,
+  color 150ms ease,
+  border-color 150ms ease;
 }
 
-.fleet-manager-dashboard button:where(:not(.fmr-button, .fmr-dashboard__navigation button)):hover:not(:disabled) {
-  background: var(--fm-blue-700);
-  box-shadow: var(--fm-shadow-sm);
+@media (hover:hover) {
+  .fleet-manager-dashboard button:where(:not(.fmr-button, .fmr-dashboard__navigation button)):hover:not(:disabled) {
+    background: var(--fm-blue-700);
+  }
 }
 
 .fleet-manager-dashboard button:where(:not(.fmr-button, .fmr-dashboard__navigation button)):active:not(:disabled) {
@@ -266,7 +267,7 @@
   border-color: var(--fmr-workspace-nav-border);
   background: var(--fmr-workspace-selection-bg);
   color: var(--fmr-workspace-selection-text);
-  font-weight:700;
+  font-weight:600;
 }
 .fleet-manager-dashboard .vehicle-filter-button[aria-pressed="true"]:hover:not(:disabled),
 .fleet-manager-dashboard .vehicle-filter-button[aria-pressed="true"]:active:not(:disabled) {
@@ -398,9 +399,9 @@
   background:var(--button-bg); color:var(--button-fg); border-color:var(--button-border);
 }
 
-.fleet-manager-dashboard :is(.fmr-fleet-refresh,.fmr-fleet-load-error) .fmr-button:not(:disabled):hover {
+@media (hover:hover) { .fleet-manager-dashboard :is(.fmr-fleet-refresh,.fmr-fleet-load-error) .fmr-button:not(:disabled):hover {
   background:var(--button-hover-bg); color:var(--button-hover-fg);
-}
+} }
 
 .fleet-manager-dashboard :is(.fmr-fleet-refresh,.fmr-fleet-load-error) .fmr-button:disabled {
   background:var(--fmr-color-background); color:var(--fmr-color-text-muted);
@@ -412,4 +413,9 @@
   .fleet-manager-dashboard .vehicle-filter-button[aria-pressed="true"] {
     background:Highlight; color:HighlightText; border-color:Highlight;
   }
+}
+
+@media (hover:none) {
+ .fleet-manager-dashboard .vehicle-search-clear:hover:not(:active):not(:disabled) { background:var(--fm-surface);color:var(--fm-text);border-color:var(--fm-border); }
+ .fleet-manager-dashboard .vehicle-filter-button:not([aria-pressed="true"]):hover:not(:active):not(:disabled) { background:var(--fm-surface);color:var(--fm-muted);border-color:var(--fm-border); }
 }

@@ -9,7 +9,7 @@
 .fmr-fuel__estimate strong { color:var(--fmr-color-heading); font-variant-numeric:tabular-nums; }
 .fmr-fuel__details { border-top:1px solid var(--fmr-color-border); padding-top:var(--fmr-space-4); }
 .fleet-manager-dashboard .fmr-fuel .fmr-button { background:var(--button-bg); color:var(--button-fg); border-color:var(--button-border); }
-.fleet-manager-dashboard .fmr-fuel .fmr-button:not(:disabled):hover { background:var(--button-hover-bg); color:var(--button-hover-fg); }
+@media (hover:hover) { .fleet-manager-dashboard .fmr-fuel .fmr-button:not(:disabled):hover { background:var(--button-hover-bg); color:var(--button-hover-fg); } }
 .fleet-manager-dashboard .fmr-fuel .fmr-button:disabled { background:var(--fmr-color-background); color:var(--fmr-color-text-muted); opacity:1; }
 .fleet-manager-dashboard .fmr-fuel .fmr-field__control { border-color:var(--fmr-color-control-border); }
 .fleet-manager-dashboard .fmr-fuel :is(.fmr-button,.fmr-field__control):focus-visible { outline:2px solid var(--fmr-color-focus); outline-offset:2px; }

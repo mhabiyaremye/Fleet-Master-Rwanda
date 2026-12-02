@@ -182,3 +182,20 @@
 .fmr-dashboard .fmr-stat-card__label { font-size:.875rem; font-weight:500; }
 .fmr-dashboard .fmr-stat-card__value { font-size:clamp(1.5rem,3vw,2rem); font-weight:600; letter-spacing:-.025em; }
 .fmr-dashboard .fmr-stat-card__detail { font-size:.8125rem; line-height:1.5; }
+
+/* Stable geometry in every interaction state; dashboard-only control styling. */
+.fmr-dashboard .fmr-dashboard__navigation button { font-weight:500; }
+.fmr-dashboard .fmr-dashboard__navigation button[aria-current="page"] { font-weight:500; }
+.fmr-dashboard .fmr-dashboard__navigation button:not(:disabled):hover,
+.fmr-dashboard .fmr-dashboard__navigation button:not(:disabled):active { transform:none; }
+.fmr-dashboard .fmr-button:not(:disabled):active { transform:none; }
+.fmr-dashboard .fmr-dashboard__main { gap:var(--fmr-space-5); }
+.fmr-dashboard .fmr-dashboard__main > section > header > p { margin:4px 0 0;color:var(--fmr-color-text-muted);line-height:1.55; }
+.fmr-dashboard .fmr-dashboard__main > section > header > h2 { margin:0; }
+.fmr-dashboard .fmr-dashboard__navigation button:disabled { opacity:.7; cursor:not-allowed; }
+@media (hover:none) {
+ .fmr-dashboard .fmr-button:not(:disabled):hover:not(:active) { background:var(--button-bg);color:var(--button-fg);border-color:var(--button-border); }
+}
+@media (forced-colors:active) {
+ .fmr-dashboard .fmr-dashboard__navigation button[aria-current="page"] { color:HighlightText;background:Highlight; }
+}

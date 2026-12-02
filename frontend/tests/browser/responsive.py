@@ -389,6 +389,20 @@ def run():
             js("sessionStorage.setItem('role',arguments[0]);sessionStorage.setItem('token',arguments[1]);",role,token)
             page(target,selector)
             typography.append(js("const s=getComputedStyle(document.querySelector('.fmr-dashboard'));const h=getComputedStyle(document.querySelector('main h2'));return [s.fontFamily,s.fontSize,s.lineHeight,h.fontSize,h.fontWeight];"))
+            # Exercise actual desktop pointer hover on a non-selected navigation control.
+            target_rect=js("""
+              const e=document.querySelector('.fmr-dashboard__navigation button:not([aria-current]):not(:disabled)');
+              e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect(),s=getComputedStyle(e);
+              return {x:r.x+r.width/2,y:r.y+r.height/2,width:r.width,height:r.height,bg:s.backgroundColor,weight:s.fontWeight};
+            """)
+            cdp("Input.dispatchMouseEvent",{"type":"mouseMoved","x":target_rect["x"],"y":target_rect["y"]})
+            hovered=js("""
+              const e=document.querySelector('.fmr-dashboard__navigation button:not([aria-current]):not(:disabled)'),r=e.getBoundingClientRect(),s=getComputedStyle(e);
+              return {width:r.width,height:r.height,bg:s.backgroundColor,weight:s.fontWeight,hover:e.matches(':hover'),transform:s.transform};
+            """)
+            assert hovered["hover"] and hovered["bg"]!=target_rect["bg"],(role,"hover feedback",hovered,target_rect)
+            assert hovered["width"]==target_rect["width"] and hovered["height"]==target_rect["height"] and hovered["weight"]==target_rect["weight"] and hovered["transform"]=="none",(role,"hover geometry",hovered)
+            cdp("Input.dispatchMouseEvent",{"type":"mouseMoved","x":1400,"y":5})
             js("sessionStorage.clear()")
         assert all(t==typography[0] for t in typography),("inconsistent workspace typography",typography)
         assert typography[0][1:]==["15px","23.25px","20px","600"],("workspace typography scale",typography[0])

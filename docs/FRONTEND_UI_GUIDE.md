@@ -149,3 +149,7 @@ Rejected accounts are retrievable by administrator only. Permanent deletion requ
 ## Fleet directories
 
 Vehicle and approved driver lists reuse the native paginated data table, with a 15-row cap, status/custody filters, search and sorting. Existing independent profiles, assignment actions, and document ownership boundaries are retained. The driver table does not infer driving eligibility or availability. Pagination remains client-side. Mobile tables use contained horizontal scroll.
+
+## Interaction consistency
+
+Navigation selection changes color and border, not font weight or control size. Legacy button hover is pointer-only; touch filters restore their normal appearance outside active presses. Shared cards own KPI geometry instead of competing icon styles. Main workspace spacing and table focus-within feedback are standardized. Chromium dispatches a real pointer hover in all four dashboards and asserts changed background with unchanged dimensions, weight and transform. Visual acceptance remains separate.

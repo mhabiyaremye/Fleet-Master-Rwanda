@@ -9,7 +9,7 @@
 .fmr-maintenance__record-details dt { color: var(--fmr-color-text-muted); font-size: 0.875rem; }
 .fmr-maintenance__record-details dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .fleet-manager-dashboard .fmr-maintenance .fmr-button { background: var(--button-bg); color: var(--button-fg); border-color: var(--button-border); }
-.fleet-manager-dashboard .fmr-maintenance .fmr-button:not(:disabled):hover { background: var(--button-hover-bg); color: var(--button-hover-fg); }
+@media (hover:hover) { .fleet-manager-dashboard .fmr-maintenance .fmr-button:not(:disabled):hover { background: var(--button-hover-bg); color: var(--button-hover-fg); } }
 .fleet-manager-dashboard .fmr-maintenance .fmr-button:disabled { background: var(--fmr-color-background); color: var(--fmr-color-text-muted); opacity: 1; }
 .fleet-manager-dashboard .fmr-maintenance .fmr-field__control { border-color: var(--fmr-color-control-border); }
 .fleet-manager-dashboard .fmr-maintenance :is(.fmr-button, .fmr-field__control):focus-visible { outline: 2px solid var(--fmr-color-focus); outline-offset: 2px; }
