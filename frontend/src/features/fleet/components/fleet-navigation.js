@@ -7,6 +7,7 @@ export const fleetNavigationGroups = [
   { id:"resources", label:"Fleet resources", items:[
     { id:"vehicles", icon:"vehicle", label:"Vehicles" },
     { id:"drivers", icon:"users", label:"Drivers" },
+    { id:"documents", icon:"details", label:"Documents" },
     { id:"add-vehicle", icon:"add", label:"Add Vehicle" },
     { id:"maintenance", icon:"maintenance", label:"Maintenance" },
   ] },

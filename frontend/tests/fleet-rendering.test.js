@@ -10,6 +10,8 @@ import { createServer } from "vite";
 let vite;
 let FleetOverview;
 let TripPlanner;
+let DocumentDirectory;
+let DriverDocuments;
 let TripLifecycle;
 let FleetNavigation;
 let VehicleManagementPanel;
@@ -34,6 +36,8 @@ before(async () => {
     server: { middlewareMode: true, watch: null, ws: false },
   });
 
+  ({ DocumentDirectory } = await vite.ssrLoadModule("/src/features/fleet/documents/DocumentWorkspace.jsx"));
+  ({ default: DriverDocuments } = await vite.ssrLoadModule("/src/features/fleet/documents/DriverDocuments.jsx"));
   ({ TripPlanner } = await vite.ssrLoadModule("/src/features/fleet/trips/TripWorkspace.jsx"));
   ({ default: TripLifecycle } = await vite.ssrLoadModule("/src/features/fleet/trips/TripLifecycle.jsx"));
   ({ default: FleetOverview } = await vite.ssrLoadModule(
@@ -88,7 +92,7 @@ test("empty fleet availability is undefined, not zero percent, and unconnected s
   assert.doesNotMatch(html,/>0%<|No pending approvals/);
 });
 
-test("fleet navigation exposes seven explicitly typed buttons", () => {
+test("fleet navigation exposes eight explicitly typed buttons", () => {
   const html = renderToStaticMarkup(createElement(FleetNavigation, {
     fleetView: "overview",
     setFleetView: () => {},
@@ -97,8 +101,8 @@ test("fleet navigation exposes seven explicitly typed buttons", () => {
   assert.ok(html.includes('aria-label="Fleet manager navigation"'));
   for (const label of ["Operations", "Fleet resources", "Financial operations"]) assert.ok(html.includes(`role="group" aria-label="${label}"`));
   assert.doesNotMatch(html, /Driver management|Financial approvals|GPS tracking/);
-  assert.equal((html.match(/<button type="button"/g) || []).length, 7);
-  for (const label of ["Overview", "Trips", "Vehicles", "Drivers", "Add Vehicle", "Maintenance", "Fuel Planning"]) {
+  assert.equal((html.match(/<button type="button"/g) || []).length, 8);
+  for (const label of ["Overview", "Trips", "Vehicles", "Drivers", "Documents", "Add Vehicle", "Maintenance", "Fuel Planning"]) {
     assert.ok(html.includes(`<span>${label}</span></button>`));
   }
 });
@@ -109,6 +113,7 @@ test("fleet navigation renders exactly one active item for each valid view", () 
     ["trips", "Trips"],
     ["vehicles", "Vehicles"],
     ["drivers", "Drivers"],
+    ["documents", "Documents"],
     ["add-vehicle", "Add Vehicle"],
     ["maintenance", "Maintenance"],
     ["fuel-planning", "Fuel Planning"],
@@ -272,7 +277,7 @@ test("fuel form exposes uncertainty review before another save", () => {
 
 test("fleet navigation disables every view while a write is pending", () => {
   const html = renderToStaticMarkup(createElement(FleetNavigation, { fleetView: "vehicles", disabled: true }));
-  assert.equal((html.match(/disabled=""/g) || []).length, 7);
+  assert.equal((html.match(/disabled=""/g) || []).length, 8);
 });
 
 test("fleet refresh and retry controls cannot interrupt pending operations", () => {
@@ -290,8 +295,8 @@ test("vehicle list provides a section heading and announces filtered record coun
 
 test("fleet navigation and metrics use decorative inline icons without replacing labels", () => {
   const navigation = renderToStaticMarkup(createElement(FleetNavigation, { fleetView: "overview" }));
-  assert.equal((navigation.match(/<svg /g) || []).length, 7);
-  assert.equal((navigation.match(/aria-hidden="true" focusable="false"/g) || []).length, 7);
+  assert.equal((navigation.match(/<svg /g) || []).length, 8);
+  assert.equal((navigation.match(/aria-hidden="true" focusable="false"/g) || []).length, 8);
   const overview = renderToStaticMarkup(createElement(FleetOverview, { vehicles: [
     { vehicle_id: 1, status: "available" }, { vehicle_id: 2, status: "maintenance" }
   ] }));
@@ -367,3 +372,6 @@ test("trip lifecycle exposes six sections without fabricated financial decisions
   assert.match(html,/<button[^>]*disabled=""[^>]*>.*Request authorization unavailable/);
   assert.doesNotMatch(html,/>Approved<|>Paid<|>Dispatched</);
 });
+
+test("document directory initially exposes vehicle owners without driver identities",()=>{const html=renderToStaticMarkup(createElement(DocumentDirectory,{vehicles:[{vehicle_id:1,plate_number:"TEST-1"}],drivers:[{employee_id:"PRIVATE-DRIVER",firstname:"Sample",lastname:"Driver"}],driverState:"ready"}));assert.ok(html.includes("TEST-1"));assert.doesNotMatch(html,/PRIVATE-DRIVER|data-document-owner=/);assert.ok(html.includes("No files have been retrieved"));});
+test("driver document review is owner scoped and cannot upload or verify",()=>{const html=renderToStaticMarkup(createElement(DriverDocuments,{employeeId:"D-1"}));assert.ok(html.includes('data-driver-document-owner="D-1"'));assert.doesNotMatch(html,/type="file"|carte jaune/);assert.equal((html.match(/disabled=""/g)||[]).length,4);});

@@ -1,0 +1,10 @@
+.fmr-document-workspace,.fmr-document-preparation{display:grid;gap:1rem;min-width:0}
+.fmr-document-metrics,.fmr-document-review{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:1rem}
+.fmr-document-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin:.75rem 0}
+.fmr-document-workspace h2,.fmr-document-workspace h3,.fmr-document-preparation h4{margin:0 0 .5rem}
+.fmr-document-preparation fieldset{display:grid;gap:.5rem;border:0;margin:0;padding:0;min-width:0}
+.fmr-document-workspace select,.fmr-document-preparation input,.fmr-document-preparation select{display:block;box-sizing:border-box;max-width:100%;width:100%;min-width:0;min-height:44px;font:inherit;font-size:16px;padding:.5rem;border:1px solid currentColor;border-radius:.4rem;background:transparent;color:inherit}
+.fmr-document-local{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;overflow-wrap:anywhere;min-width:0}
+.fmr-document-local>div{flex:1;min-width:0}
+.fmr-document-review dd{margin:0}
+.fmr-document-actions button{max-width:100%;white-space:normal}

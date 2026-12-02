@@ -183,7 +183,7 @@ def run():
             viewport(w,h,mobile)
             for path,role,token,views in [
                 ("/admin","admin","layout-admin",["Pending users","Approved accounts","Deactivated accounts","Overview"]),
-                ("/fleet-manager","Fleet Manager","layout-fleet",["Overview","Trips","Vehicles","Drivers","Add Vehicle","Maintenance","Fuel Planning"]),
+                ("/fleet-manager","Fleet Manager","layout-fleet",["Overview","Trips","Vehicles","Drivers","Documents","Add Vehicle","Maintenance","Fuel Planning"]),
             ]:
                 page("/login",".fmr-login-form")
                 js("sessionStorage.setItem('role',arguments[0]);sessionStorage.setItem('token',arguments[1]);",role,token)
@@ -291,6 +291,16 @@ def run():
                             until(lambda:js("return document.querySelector('.fmr-trip-lifecycle__tabs button[aria-pressed=true]')?.textContent.trim()===arguments[0]",stage),stage)
                             assert js("return document.querySelector('.fmr-trip-lifecycle__section').textContent.includes('Not retrieved') && document.querySelector('.fmr-trip-lifecycle__section button').disabled"),"unconnected trip lifecycle safety"
                             measure(path+" / trip "+stage,w)
+                    if view=="Documents":
+                        until(lambda:js("return !!document.querySelector('#document-owner')"),"document directory")
+                        js("const s=document.querySelector('#document-owner');s.value='1';s.dispatchEvent(new Event('change',{bubbles:true}));")
+                        until(lambda:js("return document.querySelector('[data-document-owner]')?.dataset.documentOwner==='1'"),"vehicle document selection")
+                        measure(path+" / vehicle documents",w)
+                        click_label(".fmr-document-actions button","Driver documents")
+                        until(lambda:js("return document.querySelector('#document-owner')?.options.length===3"),"driver document owners")
+                        js("const s=document.querySelector('#document-owner');s.value='D-2';s.dispatchEvent(new Event('change',{bubbles:true}));")
+                        until(lambda:js("return document.querySelector('[data-driver-document-owner]')?.dataset.driverDocumentOwner==='D-2'"),"driver document selection")
+                        assert js("return !document.querySelector('[data-document-owner]') && !document.querySelector('input[type=file]')"),"document ownership separation"
                     if view=="Drivers":
                         until(lambda:js("return document.querySelector('.fmr-driver-directory')?.textContent.includes('Showing 2 of 2')"),"driver records")
                     if view=="Vehicles":

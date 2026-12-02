@@ -5,9 +5,10 @@ import Icon from "../../../shared/components/Icon.jsx";
 import StatusBadge from "../../../shared/components/StatusBadge.jsx";
 import { describeVehicleStatus } from "../vehicles/vehicle-status.js";
 import { driverName, driverVehicles } from "./driver-directory.js";
+import DriverDocuments from "../documents/DriverDocuments.jsx";
 
 const sections=[["overview","Overview","overview"],["licence","Driving licence","identity"],["documents","Documents","details"],["assignments","Assignments","vehicle"],["trips","Trips","route"],["messages","Messages","mail"],["incidents","Incidents","alert"]];
-const documentTypes=["Driving licence","National identity document (if required)","Professional driving certificate","Other required driver document"];
+
 function DriverFacts({fields}) {
   return <dl className="fmr-driver__facts">{fields.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 }
@@ -38,7 +39,7 @@ export default function DriverProfile({driver,vehicles,onBack,onOpenVehicle,busy
     <div className="fmr-driver__body" id={bodyId} aria-label={sections.find(item=>item[0]===section)[1]}>
       {section==="overview" && <><Card className="fmr-driver__section"><h3>Employee information</h3><DriverFacts fields={[["Employee ID",driver.employee_id],["First name",driver.firstname || "Not recorded"],["Last name",driver.lastname || "Not recorded"],["Role","Driver"],["Account status","Approved"],["Operational availability","Not established"],["Driving eligibility","Not established"],["Contact details","Not connected"]]}/><p>Account approval is not verification of licence validity, fitness to drive or availability.</p></Card>{assignment}</>}
       {section==="licence" && <Card className="fmr-driver__section"><h3>Driving licence and eligibility</h3><DriverFacts fields={[["Licence number","Not connected"],["Licence categories","Not connected"],["Issuing authority","Not connected"],["Expiry date","Not connected"],["Verification","Not connected"],["Eligibility","Not established"]]}/><p>Licence records and verification will be retrieved for this driver only. Do not infer eligibility from account approval.</p></Card>}
-      {section==="documents" && <Card className="fmr-driver__section" data-driver-document-owner={driver.employee_id}><h3>Driver documents</h3><p>Private document retrieval and review are not connected. These are document categories, not uploaded files.</p><div className="fmr-driver__document-types">{documentTypes.map(label=><div key={label}><Icon name="details"/><span>{label}<small>Record unavailable</small></span></div>)}</div><p>Document requests, authorized downloads, expiry tracking and verification will be added through the shared document workflow.</p></Card>}
+      {section==="documents" && <DriverDocuments key={driver.employee_id} employeeId={driver.employee_id}/>}
       {section==="assignments" && assignment}
       {section==="trips" && <Card className="fmr-driver__section"><h3>Driver trip records</h3><p>Not connected. Assigned journeys, completed trips and dispatch instructions will be retrieved by this employee ID.</p></Card>}
       {section==="messages" && <Card className="fmr-driver__section"><h3>Communications</h3><p>Not connected. Document requests, instructions and replies will reference this driver. No messages have been sent.</p></Card>}
