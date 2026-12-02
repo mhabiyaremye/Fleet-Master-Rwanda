@@ -1,0 +1,9 @@
+// Interface definitions only. These are not persisted trip states or transition permissions.
+export const tripLifecycle = Object.freeze([
+  {id:"authorization",label:"Authorization",owner:"Finance Manager",description:"Review the estimated trip budget and applicable financial authorization.",fields:["Trip reference","Requested amount (RWF)","Approval decision","Approved amount (RWF)","Decision notes"],action:"Request authorization"},
+  {id:"dispatch",label:"Scheduling and dispatch",owner:"Fleet Manager",description:"Confirm the schedule, vehicle and driver references and dispatch readiness.",fields:["Trip reference","Scheduled departure","Vehicle reference","Driver reference","Starting odometer (km)"],action:"Confirm dispatch"},
+  {id:"execution",label:"Trip execution",owner:"Driver",description:"Receive driver updates, delays and incident reports during the trip.",fields:["Trip reference","Update time","Location","Progress report","Incident reference"],action:"Record trip update"},
+  {id:"completion",label:"Completion",owner:"Driver and Fleet Manager",description:"Review the actual journey and its operational completion.",fields:["Trip reference","Actual return time","Final odometer (km)","Actual distance (km)","Completion notes"],action:"Confirm completion"},
+  {id:"reconciliation",label:"Reconciliation",owner:"Finance Manager",description:"Compare approved costs with actual expenses and supporting evidence.",fields:["Trip reference","Approved amount (RWF)","Actual expenses (RWF)","Variance (RWF)","Expense evidence"],action:"Reconcile expenses"},
+  {id:"history",label:"Trip history",owner:"Fleet Manager",description:"Retrieve independent trip records by reference, date, driver or vehicle.",fields:["Trip reference","Date range","Vehicle reference","Driver reference","Recorded status"],action:"Retrieve trip history"},
+].map(stage=>Object.freeze({...stage,fields:Object.freeze(stage.fields)})));

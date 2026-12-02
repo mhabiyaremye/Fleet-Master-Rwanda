@@ -5,6 +5,7 @@ import Alert from "../../../shared/components/Alert.jsx";
 import { apiFetch } from "../../../services/api.js";
 import { readDriverDirectory, driverName } from "../drivers/driver-directory.js";
 import { emptyTripPlan, planningVehicles, validateTripPlan } from "./trip-planning.js";
+import TripLifecycle from "./TripLifecycle.jsx";
 import "./trip-workspace.css";
 
 export function TripPlanner({vehicles=[],drivers=[],driverState="loading",onRetry,busy=false}) {
@@ -46,7 +47,7 @@ export function TripPlanner({vehicles=[],drivers=[],driverState="loading",onRetr
       {review && <section aria-label="Local trip preview" className="fmr-trip-preview"><h3>Local trip preview</h3><p>{review.purpose}: {review.origin} → {review.destination}</p><p>{review.departure} to {review.returnDate}</p><p>Vehicle reference: {review.vehicleId}; Driver reference: {review.driverId}</p><p>Estimated budget: {new Intl.NumberFormat("en-RW").format(review.budget)} RWF</p><p role="status">Not saved or submitted. Preview is lost when leaving this workspace.</p></section>}
       <Button variant="secondary" disabled>Submit trip unavailable</Button>
     </Card>
-    <Card><h3>Trip records and lifecycle</h3><p>Trip history, approval, dispatch, completion and reconciliation are not connected.</p></Card>
+    <TripLifecycle busy={busy}/>
   </section>;
 }
 

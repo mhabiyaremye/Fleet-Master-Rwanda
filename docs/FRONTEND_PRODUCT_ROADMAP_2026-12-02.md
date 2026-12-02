@@ -37,3 +37,5 @@ Connected approved-driver directory and independent profile sections; exact empl
 ## Trip planning interface
 
 Independent Trips navigation and local planning preview using current vehicle records and approved driver references. No persistent trip creation, dispatch, approval or eligibility is implied. Regression and responsive browser checks cover the new workspace. Trip lifecycle API and database work remain deferred.
+
+Trip lifecycle UI: authorization, scheduling/dispatch, driver execution, completion, reconciliation and history sections identify responsible roles and required record fields. No backend transitions, persisted data or financial decisions are simulated. Browser checks exercise each section at all dashboard widths.

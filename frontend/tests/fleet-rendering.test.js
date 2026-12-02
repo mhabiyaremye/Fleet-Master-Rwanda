@@ -10,6 +10,7 @@ import { createServer } from "vite";
 let vite;
 let FleetOverview;
 let TripPlanner;
+let TripLifecycle;
 let FleetNavigation;
 let VehicleManagementPanel;
 let FleetLoadState;
@@ -34,6 +35,7 @@ before(async () => {
   });
 
   ({ TripPlanner } = await vite.ssrLoadModule("/src/features/fleet/trips/TripWorkspace.jsx"));
+  ({ default: TripLifecycle } = await vite.ssrLoadModule("/src/features/fleet/trips/TripLifecycle.jsx"));
   ({ default: FleetOverview } = await vite.ssrLoadModule(
     "/src/features/fleet/components/FleetOverview.jsx",
   ));
@@ -356,4 +358,12 @@ test("driver profile retrieves only its own custody and whitelisted identity fie
 test("trip planner uses recorded resources and discloses unavailable persistence",()=>{
   const html=renderToStaticMarkup(createElement(TripPlanner,{vehicles:[{vehicle_id:1,plate_number:"TEST-READY",status:"available"},{vehicle_id:2,plate_number:"TEST-UNSAFE",status:"maintenance"}],drivers:[{employee_id:"D-1",firstname:"Sample",lastname:"Driver"}],driverState:"ready"}));
   assert.ok(html.includes("TEST-READY"));assert.ok(html.includes("D-1"));assert.doesNotMatch(html,/TEST-UNSAFE/);assert.ok(html.includes("No trip is saved or submitted"));assert.ok(html.includes("Submit trip unavailable"));assert.ok(html.includes('for="trip-purpose"'));
+});
+
+test("trip lifecycle exposes six sections without fabricated financial decisions or enabled writes",()=>{
+  const html=renderToStaticMarkup(createElement(TripLifecycle));
+  for(const label of ["Authorization","Scheduling and dispatch","Trip execution","Completion","Reconciliation","Trip history","Finance Manager","Not retrieved","Request authorization unavailable"]) assert.ok(html.includes(label),label);
+  assert.equal((html.match(/aria-pressed="true"/g)||[]).length,1);
+  assert.match(html,/<button[^>]*disabled=""[^>]*>.*Request authorization unavailable/);
+  assert.doesNotMatch(html,/>Approved<|>Paid<|>Dispatched</);
 });

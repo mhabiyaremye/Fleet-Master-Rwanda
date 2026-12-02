@@ -285,6 +285,12 @@ def run():
                     if view=="Trips":
                         until(lambda:js("return !!document.querySelector('.fmr-trip-workspace') && document.querySelector('#trip-driverId')?.options.length===3"),"trip planning resources")
                         assert js("return document.querySelector('#trip-vehicleId').options.length===3 && [...document.querySelectorAll('.fmr-trip-workspace button')].some(b=>b.disabled&&b.textContent.includes('Submit trip unavailable'))"),"trip planning safety"
+                    if view=="Trips":
+                        for stage in ("Authorization","Scheduling and dispatch","Trip execution","Completion","Reconciliation","Trip history"):
+                            click_label(".fmr-trip-lifecycle__tabs button",stage)
+                            until(lambda:js("return document.querySelector('.fmr-trip-lifecycle__tabs button[aria-pressed=true]')?.textContent.trim()===arguments[0]",stage),stage)
+                            assert js("return document.querySelector('.fmr-trip-lifecycle__section').textContent.includes('Not retrieved') && document.querySelector('.fmr-trip-lifecycle__section button').disabled"),"unconnected trip lifecycle safety"
+                            measure(path+" / trip "+stage,w)
                     if view=="Drivers":
                         until(lambda:js("return document.querySelector('.fmr-driver-directory')?.textContent.includes('Showing 2 of 2')"),"driver records")
                     if view=="Vehicles":
