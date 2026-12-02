@@ -10,6 +10,7 @@ import ProtectedRoute from "./routes/ProtectedRoute";
 
 const AdminDashboard = lazy(() => import("./features/administration/admin.jsx"));
 const FleetManager = lazy(() => import("./features/fleet/fleet-manager.jsx"));
+const DriverDashboard = lazy(() => import("./features/driver/DriverDashboard.jsx"));
 
 function App() {
   const { pathname } = useLocation();
@@ -31,6 +32,9 @@ function App() {
               {/* Fleet Manager protected route */}
               <Route element={<ProtectedRoute allowedRoles={["Fleet Manager"]} />}>
                 <Route path="/fleet-manager" element={<FleetManager />} />
+              </Route>
+              <Route element={<ProtectedRoute allowedRoles={["Driver"]} />}>
+                <Route path="/driver" element={<DriverDashboard />} />
               </Route>
               <Route path="/" element={<Navigate to="/login" replace />} />
             </Routes>

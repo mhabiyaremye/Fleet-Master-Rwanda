@@ -32,7 +32,7 @@ class Handler(SimpleHTTPRequestHandler):
         mock = {
             "/vehicles": {"success": True, "vehicles": VEHICLES},
             "/vehicles/approved-employees": {"success": True, "employees": [{"employee_id": "D-2", "firstname": "Sample", "lastname": "Driver"}, {"employee_id": "D-3", "firstname": "Other", "lastname": "Driver"}]},
-            "/auth/me": {"success": True, "profile": {"firstname": "Sample Employee", "lastname": "Long Name For Wrapping", "role": "Fleet Manager" if self.headers.get("Authorization") == "Bearer layout-fleet" else "admin"}},
+            "/auth/me": {"success": True, "profile": {"firstname": "Sample Employee", "lastname": "Long Name For Wrapping", "role": {"Bearer layout-fleet":"Fleet Manager","Bearer layout-driver":"Driver"}.get(self.headers.get("Authorization"),"admin")}},
             "/get-pending-users": {"success": True, "users": accounts("pending")},
             "/get-all-users": {"success": True, "users": accounts("approved")},
             "/get-deactivated-users": {"success": True, "users": accounts("deactivated")},
@@ -48,7 +48,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
-        if path in ("/", "/login", "/create-account", "/admin", "/fleet-manager"):
+        if path in ("/", "/login", "/create-account", "/admin", "/fleet-manager", "/driver"):
             self.path = "/index.html"
         super().do_GET()
 
@@ -328,6 +328,26 @@ def run():
                         until(lambda:js("return document.querySelector('#financial-vehicle')?.value==='1'"),"maintenance budget handoff")
                     measure(path+" / "+view,w)
                 js("sessionStorage.clear()")
+        for w,h,mobile in [(320,568,True),(390,844,True),(768,1024,False),(1440,900,False)]:
+            viewport(w,h,mobile)
+            page("/login",".fmr-login-form")
+            js("sessionStorage.setItem('role','Driver');sessionStorage.setItem('token','layout-driver');")
+            page("/driver",".fmr-driver-own-workspace")
+            for view in ("Overview","My profile","My documents","Assigned vehicle","My trips","Vehicle inspection","Fuel and expenses","Incident reporting","Communications"):
+                if w<1024:
+                    click_label(".fmr-dashboard__menu-toggle","Menu")
+                    until(lambda:js("return !!document.querySelector('.fmr-workspace-drawer[open]')"),"driver drawer")
+                click_label(".fmr-dashboard__navigation button",view)
+                until(lambda:js("return document.querySelector('.fmr-driver-own-workspace h2')?.textContent===arguments[0]",view),view)
+                if view=="My documents":
+                    assert js("return !!document.querySelector('input[type=file]') && document.querySelector('.fmr-driver-own-workspace').textContent.includes('Driving licence') && !document.querySelector('.fmr-driver-own-workspace').textContent.includes('carte jaune')"),"own document categories"
+                assert js("return !document.querySelector('.fmr-driver-directory') && !document.querySelector('.fmr-vehicle-card')"),"driver record isolation"
+                measure("/driver / "+view,w)
+            js("sessionStorage.setItem('role','Driver');sessionStorage.setItem('token','layout-fleet');")
+            page("/driver",".fmr-dashboard__header")
+            until(lambda:js("return document.querySelector('main').textContent.includes('Driver account could not be verified')"),"server role mismatch")
+            assert js("return !document.querySelector('.fmr-driver-own-workspace')"),"role mismatch blocks workspace"
+            js("sessionStorage.clear()")
         print("RESPONSIVE_BROWSER_CHECKS_PASSED",flush=True)
     finally:
         if session:

@@ -5,9 +5,10 @@ import { resolveLoginDestination } from "../src/features/auth/login/login-respon
 test("supported login roles navigate to implemented dashboards", () => {
   assert.equal(resolveLoginDestination({ success: true, token: "test", role: "admin" }), "/admin");
   assert.equal(resolveLoginDestination({ success: true, token: "test", role: "Fleet Manager" }), "/fleet-manager");
+  assert.equal(resolveLoginDestination({ success: true, token: "test", role: "Driver" }), "/driver");
 });
 test("unsupported roles never navigate to missing or arbitrary routes", () => {
-  for (const role of ["Driver", "Finance Manager", "/admin", "__proto__", null]) {
+  for (const role of ["Finance Manager", "/admin", "__proto__", null]) {
     assert.equal(resolveLoginDestination({ success: true, token: "test", role }), null);
   }
 });

@@ -111,6 +111,7 @@ test("serves known React browser routes", async () => {
       "/create-account",
       "/admin",
       "/fleet-manager",
+      "/driver",
     ]) {
       const response = await fetch(base + route, {
         headers: { Accept: "text/html" },

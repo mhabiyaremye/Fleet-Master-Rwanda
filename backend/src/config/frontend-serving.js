@@ -38,6 +38,7 @@ function configureFrontendServing(
     "/create-account",
     "/admin",
     "/fleet-manager",
+    "/driver",
   ];
 
   app.get(frontendRoutes, (req, res, next) => {

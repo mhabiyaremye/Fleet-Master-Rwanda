@@ -55,3 +55,7 @@ Central Fleet Manager financial workspace reads existing fuel proposals without 
 ## Maintenance financial authorization interface
 
 Vehicle-scoped approval details and disabled authorized-work action, with direct handoff to the financial request form preselecting the exact vehicle. Existing maintenance recording, completion and readiness remain connected and explicitly labelled legacy; this is not server-side financial enforcement. Independent safety withdrawal and approved-work enforcement are mandatory before pilot use.
+
+## Independent Driver workspace
+
+Implemented `/driver` for Driver login responses and an explicit Express browser shell route. Workspace content requires a matching authenticated `/auth/me` role; no Fleet Manager directory or financial API is called. Own profile display, sample document preparation, inspection and report previews, and explicit unavailable assignment/trip/message services. No backend business endpoints or migrations changed. Browser tests verify role mismatch and all nine sections.
