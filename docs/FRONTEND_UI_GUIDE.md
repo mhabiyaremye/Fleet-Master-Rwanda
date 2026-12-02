@@ -135,3 +135,5 @@ Drivers is a connected read-only directory using GET /vehicles/approved-employee
 ## Cross-dashboard visual refinement — 2026-12-02
 
 Use a dependable system font stack, 15px body text, 22px section and 17px subsection headings, consistent 44px control heights, and restrained color-based hover states with no moving controls. Driver/Finance native form and preview surfaces align with shared tokens. Browser regression compares computed root typography in all four role dashboards. This is the first refinement increment, not visual acceptance; review real staging screenshots and meaningful module content next. Account deletion requires separate dependency-aware authorization and tests.
+
+Typography refinement: preserve public authentication font and document defaults after mobile composition regression. Workspace-local system font; 15px regular body (1.55 line height), 24px maximum dashboard title, 20px section headings and 16px card headings, semibold 600. Browser check compares computed section heading size and weight as well as root typography. Existing layout checks remain mandatory.

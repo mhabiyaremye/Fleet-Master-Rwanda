@@ -20,7 +20,7 @@
 .fmr-admin__account-title { display:grid; grid-template-columns:44px minmax(0,1fr); align-items:start; gap:var(--fmr-space-3); }
 .fmr-admin__avatar { display:grid; place-items:center; width:44px; height:44px; border-radius:var(--fmr-radius-md); background:var(--fmr-color-primary-subtle); color:var(--fmr-color-primary-hover); font-weight:700; }
 .fmr-admin__identity { min-width:0; }
-.fmr-admin__identity h3 { font-size:1.05rem; line-height:1.4; }
+.fmr-admin__identity h3 { font-size:var(--fmr-text-subheading); line-height:1.4; }
 .fmr-admin__identity p { margin:4px 0 0; font-size:.875rem; color:var(--fmr-color-text-muted); overflow-wrap:anywhere; }
 .fmr-admin__account-status { display:flex; align-items:center; }
 .fmr-admin__details { grid-template-columns:minmax(0,1fr); gap:var(--fmr-space-3); border-top:1px solid var(--fmr-color-border); padding-top:var(--fmr-space-3); }
@@ -29,13 +29,13 @@
 .fmr-admin__account .fmr-admin__actions { margin-top:auto; padding-top:var(--fmr-space-3); border-top:1px solid var(--fmr-color-border); justify-content:stretch; }
 .fmr-admin__account .fmr-admin__actions > button { flex:1 1 100px; }
 .fmr-admin__deactivate { --button-fg:var(--fmr-color-danger); --button-border:var(--fmr-color-danger); --button-hover-bg:var(--fmr-color-danger-bg); }
-.fmr-admin__section > h2 { font-size:1.25rem; letter-spacing:-.02em; }
+.fmr-admin__section > h2 { font-size:var(--fmr-text-heading); letter-spacing:-.02em; }
 .fmr-admin__muted { margin:0; font-size:.875rem; }
 
 /* Keep headings and filters consistent with fleet workspace density. */
 .fmr-admin__toolbar { gap:var(--fmr-space-3); }
 .fmr-admin__toolbar p { font-size:.9rem; }
-.fmr-admin__section > h2 { font-size:1.35rem; line-height:1.3; }
+.fmr-admin__section > h2 { font-size:var(--fmr-text-heading); line-height:1.3; }
 .fmr-admin__stats { grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:var(--fmr-space-4); }
 .fmr-admin__stats .fmr-stat-card { padding:clamp(14px,2vw,20px); }
 .fmr-admin__filters { padding:var(--fmr-space-4); background:var(--fmr-color-surface); border:1px solid var(--fmr-color-border); border-radius:var(--fmr-radius-md); }

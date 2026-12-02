@@ -5,13 +5,14 @@
  */
 :root {
   /* Typography */
-  --fmr-font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --fmr-font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --fmr-dashboard-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 
   --fmr-text-body: .9375rem;
   --fmr-text-small: .875rem;
-  --fmr-text-heading: 1.375rem;
-  --fmr-text-subheading: 1.0625rem;
-  --fmr-weight-heading: 650;
+  --fmr-text-heading: 1.25rem;
+  --fmr-text-subheading: 1rem;
+  --fmr-weight-heading: 600;
 
   /* Brand and navigation */
   --fmr-color-brand: #101a2c;

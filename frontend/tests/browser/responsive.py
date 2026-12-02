@@ -387,9 +387,10 @@ def run():
             page("/login",".fmr-login-form")
             js("sessionStorage.setItem('role',arguments[0]);sessionStorage.setItem('token',arguments[1]);",role,token)
             page(target,selector)
-            typography.append(js("const s=getComputedStyle(document.querySelector('.fmr-dashboard'));return [s.fontFamily,s.fontSize,s.lineHeight];"))
+            typography.append(js("const s=getComputedStyle(document.querySelector('.fmr-dashboard'));const h=getComputedStyle(document.querySelector('main h2'));return [s.fontFamily,s.fontSize,s.lineHeight,h.fontSize,h.fontWeight];"))
             js("sessionStorage.clear()")
         assert all(t==typography[0] for t in typography),("inconsistent workspace typography",typography)
+        assert typography[0][1:]==["15px","23.25px","20px","600"],("workspace typography scale",typography[0])
         print("RESPONSIVE_BROWSER_CHECKS_PASSED",flush=True)
     finally:
         if session:
