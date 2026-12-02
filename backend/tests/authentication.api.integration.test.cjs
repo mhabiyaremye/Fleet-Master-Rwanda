@@ -605,7 +605,7 @@ if (process.env.RUN_AUTHENTICATION_API_INTEGRATION !== "1") {
     const records=(await listed.json()).users;
     assert.ok(records.some(u=>u.employee_id===target.employeeId));
     assert.ok(records.every(u=>!Object.hasOwn(u,"password")));
-    const vehicle=(await pool.query("INSERT INTO public.vehicles(plate_number,make,model,year,status,assigned_driver_id) VALUES ($1,'Test','Test',2020,'in use',$2) RETURNING vehicle_id",[fixturePrefix+"-DEL",blocked.employeeId])).rows[0].vehicle_id;
+    const vehicle=(await pool.query("INSERT INTO public.vehicles(plate_number,make,model,year,status,assigned_driver_id) VALUES ($1,'Test','Test',2020,'in use',$2) RETURNING vehicle_id",[fixturePrefix,blocked.employeeId])).rows[0].vehicle_id;
     try{
       const result=await del(token,blocked.employeeId,"deactivated");
       assert.equal(result.status,409);assert.equal((await result.json()).code,"ACCOUNT_HAS_DEPENDENCIES");
