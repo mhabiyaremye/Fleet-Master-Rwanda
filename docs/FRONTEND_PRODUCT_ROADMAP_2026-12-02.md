@@ -63,3 +63,9 @@ Implemented `/driver` for Driver login responses and an explicit Express browser
 ## Independent Finance workspace
 
 Implemented `/finance-manager` browser shell and role-specific login destination, verified `/auth/me` role before workspace content, nine financial modules, sample decision and exact variance previews. Existing fuel API remains Fleet Manager-only; no unrestricted directory or private files retrieved, no real decisions or financial writes enabled. Browser tests cover all sections and mismatched roles. Shared breadcrumb labels now identify each workspace.
+
+## CI acceptance and backend handoff
+
+Both workflows retain their existing checks and now reject missing, skipped, cancelled or incomplete mandatory test summaries. Backend adds dependency audit and suite registration checks; browser tests cover anonymous and cross-role navigation. Real HTTP tests verify Driver and Finance cannot retrieve existing fleet or administration resources. Browser mocks do not constitute full-stack workflow verification.
+
+Before pilot: agree tenant identity and isolation; enforce tenant-scoped queries and composite relationships; secure account administration and recovery; implement exact financial arithmetic and versioned approval transactions; implement separate safety withdrawal and approval-gated maintenance; add private document storage, authorization and audit; implement trips, inspections, incidents and communications; test real cross-role flows against disposable PostgreSQL and deployed staging; verify backup/restore and security gates. No claim of production readiness is made.

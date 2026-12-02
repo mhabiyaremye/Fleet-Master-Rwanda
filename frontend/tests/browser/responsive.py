@@ -368,6 +368,19 @@ def run():
             until(lambda:js("return document.querySelector('main').textContent.includes('Finance account could not be verified')"),"finance role mismatch")
             assert js("return !document.querySelector('.fmr-finance-workspace')"),"role mismatch blocks finance"
             js("sessionStorage.clear()")
+        viewport(1440,900,False)
+        for role,token,own in [("admin","layout-admin","/admin"),("Fleet Manager","layout-fleet","/fleet-manager"),("Driver","layout-driver","/driver"),("Finance Manager","layout-finance","/finance-manager")]:
+            for target in ("/admin","/fleet-manager","/driver","/finance-manager"):
+                if target==own:
+                    continue
+                page("/login",".fmr-login-form")
+                js("sessionStorage.setItem('role',arguments[0]);sessionStorage.setItem('token',arguments[1]);",role,token)
+                page(target,".fmr-login-form")
+                assert js("return location.pathname==='/login'"),"cross-role route denied"
+                js("sessionStorage.clear()")
+        for target in ("/admin","/fleet-manager","/driver","/finance-manager"):
+            page(target,".fmr-login-form")
+            assert js("return location.pathname==='/login'"),"anonymous route denied"
         print("RESPONSIVE_BROWSER_CHECKS_PASSED",flush=True)
     finally:
         if session:

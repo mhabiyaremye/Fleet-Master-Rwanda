@@ -80,6 +80,8 @@ if (process.env.RUN_AUTHENTICATION_API_INTEGRATION !== "1") {
       "current", "Driver", "approved", currentHash
     );
 
+    users.finance = await createUser("finance", "Finance Manager", "approved", legacyHash);
+
     users.pending = await createUser(
       "pending", "Driver", "pending", legacyHash
     );
@@ -545,6 +547,20 @@ if (process.env.RUN_AUTHENTICATION_API_INTEGRATION !== "1") {
     assert.equal(result.status, 200);
     assert.equal(result.headers.get("cache-control"), "no-store");
     assert.deepEqual(await result.json(), { success: true, profile: { firstname: "Authentication", lastname: "Fixture", role: "Fleet Manager" } });
+  });
+
+  test("Driver and Finance identities cannot access fleet or administrator data", async () => {
+    for (const user of [users.legacy, users.finance]) {
+      const { response } = await expectSuccessfulLogin(user);
+      const headers = { Authorization: "Bearer " + response.data.token };
+      const profile = await fetch(baseUrl + "/auth/me", { headers });
+      assert.equal(profile.status, 200);
+      assert.equal((await profile.json()).profile.role, user.role);
+      for (const route of ["/vehicles", "/vehicles/approved-employees", "/fuel-planning", "/get-all-users", "/get-pending-users", "/get-deactivated-users"]) {
+        const result = await fetch(baseUrl + route, { headers, signal: AbortSignal.timeout(10000) });
+        assert.equal(result.status, 403, user.role + " " + route);
+      }
+    }
   });
 
   test("profile rejects missing and invalid credentials without caching", async () => {

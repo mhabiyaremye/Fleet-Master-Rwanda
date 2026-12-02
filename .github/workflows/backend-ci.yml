@@ -51,6 +51,12 @@ jobs:
       - name: Install locked backend dependencies
         run: npm ci
 
+      - name: Audit locked backend dependencies
+        run: npm audit --audit-level=moderate
+
+      - name: Verify regression suite registration
+        run: node scripts/check-test-registration.cjs
+
       - name: Provision isolated test databases
         env:
           POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
@@ -88,4 +94,11 @@ jobs:
           node scripts/migrate.cjs apply fleet_master_admin_test
 
       - name: Run complete backend regression suite
-        run: npm run test:all
+        run: |
+          set -o pipefail
+          npm run test:all | tee "$RUNNER_TEMP/backend-tests.tap"
+          node ../scripts/assert-test-results.cjs "$RUNNER_TEMP/backend-tests.tap"
+
+      - name: Remove temporary test environment
+        if: always()
+        run: rm -f ../.env

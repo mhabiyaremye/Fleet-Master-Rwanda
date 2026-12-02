@@ -130,4 +130,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { createIntegrationPlan, runIntegrationSuite };
+module.exports = { createIntegrationPlan, runIntegrationSuite, integrationSuites };
