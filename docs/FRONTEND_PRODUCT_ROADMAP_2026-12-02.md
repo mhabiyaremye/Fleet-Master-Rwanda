@@ -51,3 +51,7 @@ Independent driver and Finance channels, approved-driver references, contextual 
 ## Financial requests
 
 Central Fleet Manager financial workspace reads existing fuel proposals without changing the fuel service, and prepares local maintenance, trip and other requests with exact RWF validation. Maintenance requests require a registered vehicle reference. Submission, approvals, payment and reconciliation remain unconnected. Backend enforcement and Finance dashboard are separate milestones.
+
+## Maintenance financial authorization interface
+
+Vehicle-scoped approval details and disabled authorized-work action, with direct handoff to the financial request form preselecting the exact vehicle. Existing maintenance recording, completion and readiness remain connected and explicitly labelled legacy; this is not server-side financial enforcement. Independent safety withdrawal and approved-work enforcement are mandatory before pilot use.

@@ -322,6 +322,10 @@ def run():
                         until(lambda:js("return !!document.querySelector('#maintenance-vehicle')"),"maintenance selector")
                         js("const s=document.querySelector('#maintenance-vehicle');s.value='1';s.dispatchEvent(new Event('change',{bubbles:true}));")
                         until(lambda:js("return !!document.querySelector('.fmr-maintenance__start')"),"maintenance form")
+                        assert js("return document.querySelector('[data-authorization-vehicle]')?.dataset.authorizationVehicle==='1' && [...document.querySelectorAll('.fmr-maintenance__authorization button')].some(b=>b.disabled&&b.textContent.includes('Start authorized work unavailable'))"),"maintenance authorization guard"
+                        measure(path+" / maintenance authorization",w)
+                        click_label(".fmr-maintenance__authorization button","Prepare maintenance budget")
+                        until(lambda:js("return document.querySelector('#financial-vehicle')?.value==='1'"),"maintenance budget handoff")
                     measure(path+" / "+view,w)
                 js("sessionStorage.clear()")
         print("RESPONSIVE_BROWSER_CHECKS_PASSED",flush=True)

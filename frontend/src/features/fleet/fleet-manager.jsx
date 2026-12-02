@@ -74,6 +74,7 @@ function FleetManager() {
 
   // Maintenance state
   const [maintenanceVehicleId, setMaintenanceVehicleId] = useState("");
+  const [financialVehicleId,setFinancialVehicleId]=useState("");
   const [maintenanceRecords, setMaintenanceRecords] = useState([]);
   const [maintenanceMessage, setMaintenanceMessage] = useState("");
   const [maintenanceLoading, setMaintenanceLoading] = useState(false);
@@ -654,6 +655,7 @@ function FleetManager() {
         maintenanceInFlight.current || fuelSaveInFlight.current) return false;
     if (view !== fleetView) closeVehicleDialog();
     setSelectedDriverId(null);
+    setFinancialVehicleId("");
     setFleetView(view);
     return true;
   }
@@ -750,7 +752,7 @@ function FleetManager() {
               <DriverWorkspace vehicles={vehicles} selectedDriverId={selectedDriverId} onSelectDriver={setSelectedDriverId} onOpenVehicle={openOverviewVehicle} busy={operationPending}/>
             )}
 
-            {vehicleLoadState === "ready" && fleetView === "financial-requests" && (<FinancialWorkspace vehicles={vehicles} drafts={savedFuelDrafts} loading={fuelDraftsLoading} ready={fuelDraftsReady} error={fuelDraftsMessage} onRefresh={loadFuelDrafts} onNavigate={navigateFleet} busy={operationPending}/>)}
+            {vehicleLoadState === "ready" && fleetView === "financial-requests" && (<FinancialWorkspace initialVehicleId={financialVehicleId} vehicles={vehicles} drafts={savedFuelDrafts} loading={fuelDraftsLoading} ready={fuelDraftsReady} error={fuelDraftsMessage} onRefresh={loadFuelDrafts} onNavigate={navigateFleet} busy={operationPending}/>)}
 
             {vehicleLoadState === "ready" && fleetView === "communications" && (<CommunicationWorkspace busy={operationPending}/>)}
 
@@ -787,6 +789,7 @@ function FleetManager() {
             ================================================= */}
             {vehicleLoadState === "ready" && fleetView === "maintenance" && (
               <MaintenancePanel
+                onPrepareBudget={id=>{if(navigateFleet("financial-requests"))setFinancialVehicleId(String(id));}}
                 vehicles={vehicles}
                 maintenanceVehicleId={maintenanceVehicleId}
                 maintenanceRecords={maintenanceRecords}

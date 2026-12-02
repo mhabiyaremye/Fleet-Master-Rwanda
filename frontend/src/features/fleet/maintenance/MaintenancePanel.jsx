@@ -9,6 +9,7 @@ import StatusBadge from "../../../shared/components/StatusBadge.jsx";
 import EmptyState from "../../../shared/components/EmptyState.jsx";
 import { describeVehicleStatus } from "../vehicles/vehicle-status.js";
 import { maintenanceActions } from "./maintenance-workflow.js";
+import MaintenanceAuthorization from "./MaintenanceAuthorization.jsx";
 import "./maintenance-panel.css";
 
 const types = ["Routine Service", "Oil Change", "Repair", "Tire Replacement", "Inspection", "Other"];
@@ -21,7 +22,7 @@ export default function MaintenancePanel({
   maintenanceType, setMaintenanceType, maintenanceDescription, setMaintenanceDescription,
   maintenanceDate, setMaintenanceDate, maintenanceOdometer, setMaintenanceOdometer,
   maintenanceCost, setMaintenanceCost, handleLoadMaintenanceHistory,
-  handleStartMaintenance, handleCompleteMaintenance, handleConfirmVehicleReady,
+  handleStartMaintenance, handleCompleteMaintenance, handleConfirmVehicleReady, onPrepareBudget,
 }) {
   const vehicle = vehicles.find((item) => item.vehicle_id === Number(maintenanceVehicleId));
   const status = describeVehicleStatus(vehicle?.status);
@@ -43,11 +44,13 @@ export default function MaintenancePanel({
         </Select>
         {vehicle && <div className="fmr-maintenance__vehicle"><div><strong>{vehicle.plate_number}</strong><p>{vehicle.make} {vehicle.model}</p></div><StatusBadge variant={status.variant}>{status.label}</StatusBadge><dl><dt>Current odometer</dt><dd>{vehicle.current_odometer ?? "Not available"}{vehicle.current_odometer != null ? " km" : ""}</dd></dl></div>}
       </Card>
+      {vehicle && <MaintenanceAuthorization vehicle={vehicle} busy={busy||maintenanceLoading} onPrepareBudget={onPrepareBudget}/>}
       <Alert variant="error">{maintenanceMessage}</Alert>
       <Alert variant="success">{maintenanceSuccess}</Alert>
       {vehicle && (
         <Card className="fmr-maintenance__start">
-          <div className="fmr-maintenance__section-heading"><span className="fmr-maintenance__icon"><Icon name="maintenance" /></span><h3>Start maintenance</h3></div>
+          <div className="fmr-maintenance__section-heading"><span className="fmr-maintenance__icon"><Icon name="maintenance" /></span><h3>Record maintenance (existing workflow)</h3></div>
+          <Alert variant="warning">Legacy recording workflow: not a Finance-authorized work order. Do not use this form to bypass financial approval.</Alert>
           {vehicle.status === "in use" && <Alert variant="warning">Starting maintenance will release the assigned driver and remove the vehicle from service.</Alert>}
           {!actions.canStart && <Alert variant="info">This vehicle is not currently eligible to start another maintenance record.</Alert>}
           <form className="fmr-maintenance__form" onSubmit={handleStartMaintenance}>

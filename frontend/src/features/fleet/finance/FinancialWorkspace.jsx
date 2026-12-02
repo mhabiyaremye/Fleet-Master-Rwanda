@@ -8,8 +8,8 @@ import {requestCategories,financialStages,validateFinancialPreview} from "./fina
 import "./financial-workspace.css";
 
 const fresh=category=>({category,title:"",justification:"",reference:"",amount:"",vehicleId:""});
-export default function FinancialWorkspace({vehicles=[],drafts=[],loading=false,ready=false,error="",onRefresh,onNavigate,busy=false}){
-  const [draft,setDraft]=useState(()=>fresh("Maintenance"));
+export default function FinancialWorkspace({vehicles=[],drafts=[],loading=false,ready=false,error="",onRefresh,onNavigate,busy=false,initialVehicleId=""}){
+  const [draft,setDraft]=useState(()=>({...fresh("Maintenance"),vehicleId:vehicles.some(v=>String(v.vehicle_id)===String(initialVehicleId))?String(initialVehicleId):""}));
   const [preview,setPreview]=useState(null),[feedback,setFeedback]=useState("");
   const [selected,setSelected]=useState(null);
   const selectedDraft=ready?drafts.find(item=>item.proposal_id===selected):null;
