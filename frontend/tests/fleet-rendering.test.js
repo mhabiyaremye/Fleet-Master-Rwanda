@@ -75,6 +75,8 @@ test("fleet navigation exposes five explicitly typed buttons", () => {
   }));
 
   assert.ok(html.includes('aria-label="Fleet manager navigation"'));
+  for (const label of ["Operations", "Fleet resources", "Financial operations"]) assert.ok(html.includes(`role="group" aria-label="${label}"`));
+  assert.doesNotMatch(html, /Driver management|Financial approvals|GPS tracking/);
   assert.equal((html.match(/<button type="button"/g) || []).length, 5);
   for (const label of ["Overview", "Vehicles", "Add Vehicle", "Maintenance", "Fuel Planning"]) {
     assert.ok(html.includes(`<span>${label}</span></button>`));

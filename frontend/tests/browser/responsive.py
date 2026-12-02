@@ -102,7 +102,7 @@ def run():
             command("/url",{"url":origin+path})
             until(lambda:js("return !!document.querySelector(arguments[0])",selector),path+" loaded")
         def click_label(selector,label):
-            ok=js("const el=[...document.querySelectorAll(arguments[0])].find(e=>e.textContent.trim().startsWith(arguments[1])); if(!el)return false; el.scrollIntoView({block:'center'}); el.click();return true;",selector,label)
+            ok=js("const el=[...document.querySelectorAll(arguments[0])].find(e=>e.textContent.trim().startsWith(arguments[1])); if(!el)return false; el.scrollIntoView({block:'center'}); el.focus(); el.click();return true;",selector,label)
             assert ok,label+" not found"
         def measure(label,width):
             result=js("""
@@ -182,15 +182,35 @@ def run():
             ]:
                 page("/login",".fmr-login-form")
                 js("sessionStorage.setItem('role',arguments[0]);sessionStorage.setItem('token',arguments[1]);",role,token)
-                page(path,".fmr-dashboard__navigation")
+                page(path,".fmr-dashboard__header")
                 until(lambda:js("return document.querySelector('.fmr-dashboard__profile-name')?.textContent.includes('Sample Employee')"),"profile")
                 if path=="/fleet-manager":
                     until(lambda:js("return !!document.querySelector('.fleet-status-overview')"),"fleet data")
                 else:
                     until(lambda:js("return !!document.querySelector('.fmr-admin__account')"),"account data")
+                if path=="/fleet-manager" and w>=1024:
+                    click_label(".fmr-dashboard__sidebar-toggle","Collapse")
+                    until(lambda:js("return document.querySelector('.fmr-dashboard--workspace').dataset.sidebarCollapsed==='true'"),"sidebar collapsed")
+                    measure(path+" / collapsed sidebar",w)
+                    click_label(".fmr-dashboard__sidebar-toggle","Expand")
+                    until(lambda:js("return document.querySelector('.fmr-dashboard--workspace').dataset.sidebarCollapsed==='false'"),"sidebar expanded")
+                if path=="/fleet-manager" and w<1024:
+                    click_label(".fmr-dashboard__menu-toggle","Menu")
+                    until(lambda:js("return !!document.querySelector('.fmr-workspace-drawer[open]')"),"drawer opened")
+                    # Native Escape dismissal, then test return focus and reopen.
+                    cdp("Input.dispatchKeyEvent",{"type":"keyDown","key":"Escape","code":"Escape","windowsVirtualKeyCode":27})
+                    cdp("Input.dispatchKeyEvent",{"type":"keyUp","key":"Escape","code":"Escape","windowsVirtualKeyCode":27})
+                    until(lambda:js("return !document.querySelector('.fmr-workspace-drawer') && document.activeElement?.classList.contains('fmr-dashboard__menu-toggle')"),"drawer dismissed and focus restored")
                 for view in views:
+                    if path=="/fleet-manager" and w<1024:
+                        click_label(".fmr-dashboard__menu-toggle","Menu")
+                        until(lambda:js("return !!document.querySelector('.fmr-workspace-drawer[open]')"),"drawer opened")
+                        measure(path+" / menu",w)
                     click_label(".fmr-dashboard__navigation button",view)
-                    until(lambda:js("return document.querySelector('.fmr-dashboard__navigation button[aria-current=page]')?.textContent.trim()===arguments[0]",view),view)
+                    if path=="/fleet-manager":
+                        until(lambda:js("return document.querySelector('.fmr-dashboard__breadcrumb strong')?.textContent===arguments[0] && !document.querySelector('.fmr-workspace-drawer')",view),view)
+                    else:
+                        until(lambda:js("return document.querySelector('.fmr-dashboard__navigation button[aria-current=page]')?.textContent.trim()===arguments[0]",view),view)
                     if view=="Vehicles":
                         until(lambda:js("return !!document.querySelector('.fmr-vehicle-card')"),"vehicle cards")
                     if view=="Fuel Planning":

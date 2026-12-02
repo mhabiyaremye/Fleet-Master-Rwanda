@@ -1,0 +1,18 @@
+// Only supported views appear here. Add new entries when their frontend module is ready.
+export const fleetNavigationGroups = [
+  { id:"operations", label:"Operations", items:[
+    { id:"overview", icon:"overview", label:"Overview" },
+  ] },
+  { id:"resources", label:"Fleet resources", items:[
+    { id:"vehicles", icon:"vehicle", label:"Vehicles" },
+    { id:"add-vehicle", icon:"add", label:"Add Vehicle" },
+    { id:"maintenance", icon:"maintenance", label:"Maintenance" },
+  ] },
+  { id:"financial", label:"Financial operations", items:[
+    { id:"fuel-planning", icon:"fuel", label:"Fuel Planning" },
+  ] },
+];
+
+export function fleetSectionLabel(id) {
+  return fleetNavigationGroups.flatMap(group => group.items).find(item => item.id === id)?.label ?? "Fleet operations";
+}

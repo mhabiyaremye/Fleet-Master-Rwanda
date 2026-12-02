@@ -3,7 +3,7 @@ import Button from "./Button.jsx";
 import "./Dialog.css";
 
 /** Mounted only while requested open. Native modal provides background inertness. */
-export default function Dialog({ title, children, busy = false, onClose }) {
+export default function Dialog({ title, children, busy = false, onClose, className = "" }) {
   const dialogRef = useRef(null);
   const headingRef = useRef(null);
   const titleId = useId();
@@ -27,7 +27,7 @@ export default function Dialog({ title, children, busy = false, onClose }) {
   }, [title]);
 
   return (
-    <dialog ref={dialogRef} className="fmr-dialog" aria-labelledby={titleId}
+    <dialog ref={dialogRef} className={["fmr-dialog",className].filter(Boolean).join(" ")} aria-labelledby={titleId}
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}>
       <header className="fmr-dialog__header">
         <h2 ref={headingRef} id={titleId} tabIndex={-1}>{title}</h2>

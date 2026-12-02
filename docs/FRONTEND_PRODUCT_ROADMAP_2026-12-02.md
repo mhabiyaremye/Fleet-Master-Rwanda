@@ -1,0 +1,23 @@
+# Frontend product delivery — 2026-12-02
+
+Baseline: 8ee09b9e6c564cdf8cff3f2bdae8a0ef9c171782 (122 frontend + 181 backend regression tests; 132 responsive checks). Frontend first, backend learn-by-building later. New interface work must not invent records, imply persistent uploads or approvals, or activate unsupported role routes.
+
+| Phase | Delivery | Exit evidence |
+|---|---|---|
+| A | Grouped fleet workspace, mobile drawer, collapsible desktop sidebar, breadcrumb | Existing five modules remain usable; responsive and keyboard tests |
+| B | Operational overview and quick actions | Genuine vehicle records, unknown states handled |
+| C | Independent vehicle profiles and vehicle-owned documents/history | Selected vehicle scoped; assigned driver reference only |
+| D | Independent driver directory and profiles | Selected driver scoped; approved accounts distinct from eligibility |
+| E | Shared document selection, review and contextual communication interfaces | Local preview only until private upload/retrieval and messaging APIs exist |
+| F | Shared financial request and decision interfaces | Draft, submitted, review, returned/rejected, approved, reconciliation; no fictitious decisions |
+| G | Maintenance and fuel interfaces | Preserve draft and existing maintenance integrations; explicitly identify approval enforcement as pending |
+| H | Driver and Finance workspace foundations | No unsupported routes or authorization bypass |
+| I | Validation and checkpoint | CI, browser layouts, contracts, deployment acceptance |
+
+## Record ownership and role coordination
+
+Vehicles own registration, technical/emissions inspection, insurance, maintenance and fuel history. Drivers own licence, personal documents and employee/operational records. Relationships use stable identifiers and explicit profile navigation; no automatic disclosure of driver licence or personal documents in vehicle profiles. Fleet Manager coordinates operations, Drivers upload their own documents and report activities, Finance reviews financial requests and reconciliation. Finance needs relevant cost evidence, not unrestricted personal-document access.
+
+Financial approval controls paid work, never delays removal of an unsafe vehicle from service. Maintenance initiation must ultimately be server-authorized against the approved amount and request version. Approval is distinct from payment. Current backend supports fuel drafts and direct maintenance; the new financial approval enforcement must be implemented separately before pilot use. No new storage, database, routes or security bypasses in Phase A.
+
+Backend learning sequence: tenant isolation and authorization, entity schema/relationships, API validation, private files and audit, state transitions and transactions, financial precision, notifications, end-to-end testing. Use synthetic fixtures only, never real private documents in GitHub. Existing January pilot target remains conditional.

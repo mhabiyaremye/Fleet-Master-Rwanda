@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { countFleetStatuses, filterFleetVehicles } from "./vehicles/fleet-selectors.js";
 import "./fleet-manager.css";
 import FleetNavigation from "./components/FleetNavigation.jsx";
+import { fleetSectionLabel } from "./components/fleet-navigation.js";
 import FleetOverview from "./components/FleetOverview.jsx";
 import VehicleRegistration from "./vehicles/VehicleRegistration.jsx";
 import { validateVehicleRegistration, readVehicleCreationResponse } from "./vehicles/vehicle-registration.js";
@@ -631,11 +632,14 @@ function FleetManager() {
 
   return (
     <DashboardLayout title="Fleet Manager Dashboard" className="fleet-manager-dashboard"
-      busy={operationPending}
-      navigation={<FleetNavigation fleetView={fleetView} disabled={operationPending}
+      busy={operationPending} currentSection={fleetSectionLabel(fleetView)}
+      navigation={(closeMenu) => <FleetNavigation fleetView={fleetView} disabled={operationPending}
         setFleetView={(view) => {
           if (!vehicleSaveInFlight.current && !assignmentInFlight.current && !unassignmentInFlight.current &&
-              !maintenanceInFlight.current && !fuelSaveInFlight.current) setFleetView(view);
+              !maintenanceInFlight.current && !fuelSaveInFlight.current) {
+            setFleetView(view);
+            closeMenu();
+          }
         }} />}>
             <FleetLoadState state={vehicleLoadState} message={vehicleLoadMessage} onRetry={retryVehicleLoad} busy={operationPending} />
             {/* =================================================
