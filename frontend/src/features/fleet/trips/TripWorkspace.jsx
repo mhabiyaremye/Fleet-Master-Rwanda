@@ -24,7 +24,7 @@ export function TripPlanner({vehicles=[],drivers=[],driverState="loading",onRetr
   return <section className="fmr-trip-workspace" aria-label="Trip management">
     <header><h2>Trip management</h2><p>Prepare operational trip plans using current fleet and approved driver records.</p></header>
     <Alert variant="info" title="Planning preview only">Trip storage, scheduling conflicts, driver eligibility, financial authorization and dispatch are not connected. No trip is saved or submitted.</Alert>
-    <div className="fmr-trip-metrics">{["Scheduled trips","Active trips","Completed trips","Awaiting approval"].map(label=><Card key={label}><h3>{label}</h3><p>Not connected</p></Card>)}</div>
+    <Card><h3>Trip register</h3><p role="status">Trip records have not been retrieved. Scheduling, dispatch and history require the trip service.</p><div className="fmr-trip-register"><span>Reference</span><span>Journey</span><span>Schedule</span><span>Assigned resources</span><span>Recorded status</span></div><p>No connected register — not an empty trip history.</p></Card>
     <Card><h3>Prepare trip plan</h3>
       {driverState==="loading" && <p role="status">Loading approved drivers…</p>}
       {driverState==="error" && <><Alert variant="error" title="Driver records unavailable">Unable to retrieve approved drivers.</Alert><Button variant="secondary" onClick={onRetry} disabled={busy}>Retry drivers</Button></>}
@@ -39,7 +39,7 @@ export function TripPlanner({vehicles=[],drivers=[],driverState="loading",onRetr
             <div><label htmlFor="trip-driverId">Driver</label><select id="trip-driverId" required disabled={driverState!=="ready"} value={plan.driverId} onChange={e=>change("driverId",e.target.value)}><option value="">Select approved driver</option>{drivers.map(d=><option key={d.employee_id} value={d.employee_id}>{driverName(d)} ({d.employee_id})</option>)}</select></div>
             <div><label htmlFor="trip-budget">Estimated budget (RWF)</label><input id="trip-budget" inputMode="numeric" pattern="[0-9]{1,12}" required value={plan.budget} onChange={e=>change("budget",e.target.value)}/></div>
           </div>
-          <p>Recorded vehicle status and account approval do not establish trip availability or legal driving eligibility.</p>
+          <p>Recorded vehicle status and account approval do not establish trip availability or legal driving eligibility.</p><p>Include expected accommodation, meals and other journey costs in the estimated budget. Driver expense requests will require separate trip-linked review and financial approval.</p>
           <Button type="submit" disabled={driverState!=="ready"||!drivers.length||!candidates.length}>Preview trip plan</Button>
         </fieldset>
       </form>

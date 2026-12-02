@@ -7,6 +7,7 @@ import Alert from "../../shared/components/Alert.jsx";
 import {apiFetch} from "../../services/api.js";
 import {readDisplayProfile} from "../../services/display-profile.js";
 import DocumentPreparation from "../fleet/documents/DocumentPreparation.jsx";
+import TripExpensePreparation from "./TripExpensePreparation.jsx";
 import {driverSections,inspectionItems,reviewInspection,reviewDriverReport} from "./driver-workspace.js";
 import "./driver-dashboard.css";
 
@@ -37,9 +38,10 @@ export function DriverContent({section,profile,onNavigate}){
     {section==="profile"&&<Card><h3>My account</h3><p>{profile.name}</p><p>Role: Driver</p><dl><dt>Employee ID</dt><dd>Not connected</dd><dt>Driving eligibility</dt><dd>Not established</dd><dt>Licence verification</dt><dd>Not connected</dd></dl></Card>}
     {section==="documents"&&<Card><h3>My driver documents</h3><p>Stored documents, verification and renewal requests are not connected. Only your own documents will be available here.</p><DocumentPreparation ownerType="driver"/></Card>}
     {section==="vehicle"&&<Card><h3>My assigned vehicle</h3><p>Assignment, authorized vehicle details and documents are not connected. No fleet-wide vehicle directory is requested.</p></Card>}
-    {section==="trips"&&<Card><h3>My assigned trips</h3><p>Trip instructions, schedule, dispatch and history are not connected.</p><Button disabled>Confirm departure unavailable</Button><Button disabled variant="secondary">Confirm return unavailable</Button></Card>}
+    {section==="trips"&&<Card><h3>My assigned trips</h3><p>Trip instructions, schedule, dispatch and history are not connected.</p><Button disabled>Confirm departure unavailable</Button><Button disabled variant="secondary">Confirm return unavailable</Button><Button variant="secondary" onClick={()=>onNavigate("expenses")}>Prepare trip expense request</Button></Card>}
     {section==="inspection"&&<Inspection/>}
-    {["expenses","incidents","messages"].includes(section)&&<Report key={section} kind={section}/>}
+    {section==="expenses"&&<TripExpensePreparation/>}
+    {["incidents","messages"].includes(section)&&<Report key={section} kind={section}/>}
   </section>;
 }
 export default function DriverDashboard(){

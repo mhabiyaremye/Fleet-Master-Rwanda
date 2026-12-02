@@ -17,7 +17,7 @@ export default function TripLifecycle({busy=false}) {
       <p><strong>Responsible role:</strong> {stage.owner}</p>
       <p>{stage.description}</p>
       <p role="status">Not connected — record values and actions are unavailable.</p>
-      <dl className="fmr-trip-fields">{stage.fields.map(field=><div key={field}><dt>{field}</dt><dd>Not retrieved</dd></div>)}</dl>
+      <p><strong>Required record fields:</strong> {stage.fields.join(" · ")}.</p><p>Not retrieved.</p>
       <Button variant="secondary" disabled>{stage.action} unavailable</Button>
     </section>
   </Card>;
