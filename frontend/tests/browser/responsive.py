@@ -316,7 +316,7 @@ def run():
                     if view=="Drivers":
                         until(lambda:js("return document.querySelector('.fmr-driver-directory')?.textContent.includes('Showing 2 of 2')"),"driver records")
                     if view=="Vehicles":
-                        until(lambda:js("return !!document.querySelector('.fmr-vehicle-card')"),"vehicle cards")
+                        until(lambda:js("return !!document.querySelector('table[aria-label=\"Vehicle directory\"] tbody tr')"),"vehicle table")
                     if view=="Fuel Planning":
                         until(lambda:js("return !!document.querySelector('.fmr-fuel__vehicle')"),"fuel cards")
                     if view=="Maintenance":

@@ -145,3 +145,7 @@ Shared KPI cards use compact metric-first layout and semantic icon accents. Admi
 ## Account lifecycle
 
 Rejected accounts are retrievable by administrator only. Permanent deletion requires exact employee ID confirmation and expected eligible status (pending/rejected/deactivated); approved and administrator accounts cannot be deleted through this route. Row locking and database foreign keys block destructive deletion of dependent business records. Session rows cascade by existing schema; no business data is deliberately cascaded. This is legacy administrator functionality, not tenant-scoped authorization. Audit retention and future tenant-specific deletion policy remain pending.
+
+## Fleet directories
+
+Vehicle and approved driver lists reuse the native paginated data table, with a 15-row cap, status/custody filters, search and sorting. Existing independent profiles, assignment actions, and document ownership boundaries are retained. The driver table does not infer driving eligibility or availability. Pagination remains client-side. Mobile tables use contained horizontal scroll.

@@ -1,7 +1,11 @@
 import { useId, useMemo, useState } from "react";
 import VehicleProfile from "./VehicleProfile.jsx";
 import Icon from "../../../shared/components/Icon.jsx";
-import VehicleCard from "./VehicleCard.jsx";
+import DataTable from "../../../shared/components/DataTable.jsx";
+import StatusBadge from "../../../shared/components/StatusBadge.jsx";
+import {describeVehicleStatus} from "./vehicle-status.js";
+const clean=value=>typeof value==="string"?value.trim():"";
+const numberFormat=new Intl.NumberFormat("en-RW");
 import EmptyState from "../../../shared/components/EmptyState.jsx";
 import Button from "../../../shared/components/Button.jsx";
 import VehicleDialogs from "./VehicleDialogs.jsx";
@@ -195,9 +199,15 @@ export default function VehicleManagementPanel({
           vehicles
         </p>
       </div>
-      <div className="vehicle-records" role="list">
-        {sortedVehicles.map(vehicle => <VehicleCard key={vehicle.vehicle_id} vehicle={vehicle} onView={handleViewVehicle} />)}
-      </div>
+      {sortedVehicles.length>0&&<DataTable key={JSON.stringify([vehicleSearch,vehicleStatusFilter,sort])} label="Vehicle directory" rows={sortedVehicles} rowKey={vehicle=>vehicle.vehicle_id} columns={[
+        {id:"plate",label:"Registration",render:v=><strong>{clean(v.plate_number)||"Not recorded"}</strong>},
+        {id:"model",label:"Make and model",render:v=>[clean(v.make),clean(v.model)].filter(Boolean).join(" ")||"Not available"},
+        {id:"year",label:"Year",render:v=>Number.isSafeInteger(v.year)?v.year:"Not available"},
+        {id:"odometer",label:"Odometer",render:v=>Number.isSafeInteger(v.current_odometer)&&v.current_odometer>=0?numberFormat.format(v.current_odometer)+" km":"Not available"},
+        {id:"status",label:"Status",render:v=>{const s=describeVehicleStatus(v.status);return <StatusBadge variant={s.variant}>{s.label}</StatusBadge>;}},
+        {id:"driver",label:"Assigned driver",render:v=>v.assigned_driver_id?[clean(v.firstname),clean(v.lastname)].filter(Boolean).join(" ")||"Name not available":"Unassigned"},
+        {id:"action",label:"Actions",render:v=><Button variant="secondary" size="sm" icon="details" disabled={busy} aria-label={"View details for "+(clean(v.plate_number)||"Registration not recorded")} onClick={()=>handleViewVehicle(v)}>View Details</Button>},
+      ]}/>} 
       {filteredVehicles.length === 0 && (
         <EmptyState
           title={vehicles.length === 0 ? "No vehicles registered" : "No matching vehicles"}

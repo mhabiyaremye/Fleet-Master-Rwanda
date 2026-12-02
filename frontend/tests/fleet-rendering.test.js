@@ -312,16 +312,16 @@ test("fleet navigation and metrics use decorative inline icons without replacing
   assert.equal((overview.match(/<svg /g) || []).length, (overview.match(/aria-hidden="true" focusable="false"/g) || []).length);
 });
 
-test("vehicle cards present actual details, assigned driver and accessible actions", () => {
+test("vehicle directory table presents actual details, assigned driver and accessible actions", () => {
   const vehicles = [
     { vehicle_id: 1, plate_number: "TEST-1", make: "Toyota", model: "RAV4", year: 2022, current_odometer: 0, status: "in use", assigned_driver_id: "D-1", firstname: "Test", lastname: "Driver" },
     { vehicle_id: 2, plate_number: "TEST-2", status: "available", assigned_driver_id: null }
   ];
   const html = renderToStaticMarkup(createElement(VehicleManagementPanel, { vehicles, filteredVehicles: vehicles, vehicleStatusFilter: "all" }));
-  assert.equal((html.match(/role="listitem"/g)||[]).length, 2);
+  assert.equal((html.match(/<tbody>[\s\S]*?<\/tbody>/)[0].match(/<tr>/g)||[]).length,2);
   for (const label of ["Toyota RAV4","2022","0 km","Test Driver","Unassigned","Not available"]) assert.ok(html.includes(label), label);
   assert.ok(html.includes('aria-label="View details for TEST-1"'));
-  assert.ok(html.includes('data-icon="vehicle"'));
+  assert.ok(html.includes('aria-label="Vehicle directory"'));
   assert.doesNotMatch(html, /class="vehicle-header"|class="vehicle-row"/);
 });
 
@@ -389,3 +389,5 @@ test("financial loading and empty proposal states remain distinct",()=>{assert.d
 
 test("maintenance authorization is vehicle scoped and never invents an approved amount",()=>{const html=renderToStaticMarkup(createElement(MaintenancePanel,{vehicles:[{vehicle_id:1,plate_number:"TEST-1",status:"available",current_odometer:10}],maintenanceVehicleId:"1",maintenanceHistoryReady:true}));assert.ok(html.includes('data-authorization-vehicle="1"'));assert.ok(html.includes("No verified Finance authorization"));assert.ok(html.includes("Operational safety"));assert.match(html,/<button[^>]*disabled=""[^>]*>.*Start authorized work unavailable/);});
 test("financial handoff preselects only an existing vehicle",()=>{const html=renderToStaticMarkup(createElement(FinancialWorkspace,{vehicles:[{vehicle_id:1,plate_number:"TEST-1"},{vehicle_id:2,plate_number:"TEST-2"}],initialVehicleId:"2"}));assert.match(html,/<option value="2" selected="">TEST-2/);});
+
+test("vehicle and driver directories bound large lists to fifteen rows without exposing private data",()=>{const vehicles=Array.from({length:100},(_,i)=>({vehicle_id:i+1,plate_number:"PLATE-"+i,status:"available",driver_licence:"SECRET"}));const drivers=Array.from({length:100},(_,i)=>({employee_id:"D-"+i,firstname:"Test",lastname:"Driver",licence:"SECRET"}));for(const html of [renderToStaticMarkup(createElement(VehicleManagementPanel,{vehicles,filteredVehicles:vehicles,vehicleStatusFilter:"all"})),renderToStaticMarkup(createElement(DriverDirectory,{drivers,vehicles}))]){assert.equal((html.match(/<tbody>[\s\S]*?<\/tbody>/)[0].match(/<tr>/g)||[]).length,15);assert.ok(html.includes("1–15 of 100 records"));assert.doesNotMatch(html,/SECRET/);}});
