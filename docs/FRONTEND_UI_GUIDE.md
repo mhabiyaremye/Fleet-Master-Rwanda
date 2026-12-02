@@ -165,3 +165,7 @@ Fuel planning uses editable paginated vehicle rows and compact energy-category b
 ## Financial request register
 
 Recorded fuel proposals use searchable, status-filtered, paginated tables. Metrics are derived exclusively from successfully loaded proposal records; draft value includes all draft proposals, not only the displayed page. Failed or loading retrieval suppresses stale totals and records. Local request preparation and vehicle handoff remain unchanged. The financial lifecycle is informational; approval, payment and actual expenditure are not inferred or enabled.
+
+## Trip operations and driver expenses
+
+Trip register is explicitly unavailable until persisted trip retrieval exists; no invented schedules or counts. The existing trip planner is preserved. Lifecycle details are compact. Driver expense preview supports accommodation, individual meals, fuel, parking/tolls, emergency and other expenses with a sample unverified trip reference, date, exact decimal amount and justification. No submission or assignment ownership is inferred. Future service must enforce organization, driver assignment, expense lifecycle, operational review, Finance authorization, evidence access and reconciliation. Development changes use a feature branch and PR checks before master promotion.
