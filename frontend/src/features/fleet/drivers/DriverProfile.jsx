@@ -6,6 +6,7 @@ import StatusBadge from "../../../shared/components/StatusBadge.jsx";
 import { describeVehicleStatus } from "../vehicles/vehicle-status.js";
 import { driverName, driverVehicles } from "./driver-directory.js";
 import DriverDocuments from "../documents/DriverDocuments.jsx";
+import {MessageComposer} from "../communications/CommunicationWorkspace.jsx";
 
 const sections=[["overview","Overview","overview"],["licence","Driving licence","identity"],["documents","Documents","details"],["assignments","Assignments","vehicle"],["trips","Trips","route"],["messages","Messages","mail"],["incidents","Incidents","alert"]];
 
@@ -42,7 +43,7 @@ export default function DriverProfile({driver,vehicles,onBack,onOpenVehicle,busy
       {section==="documents" && <DriverDocuments key={driver.employee_id} employeeId={driver.employee_id}/>}
       {section==="assignments" && assignment}
       {section==="trips" && <Card className="fmr-driver__section"><h3>Driver trip records</h3><p>Not connected. Assigned journeys, completed trips and dispatch instructions will be retrieved by this employee ID.</p></Card>}
-      {section==="messages" && <Card className="fmr-driver__section"><h3>Communications</h3><p>Not connected. Document requests, instructions and replies will reference this driver. No messages have been sent.</p></Card>}
+      {section==="messages" && <MessageComposer key={driver.employee_id} fixedDriver={driver} drivers={[driver]} busy={busy}/>}
       {section==="incidents" && <Card className="fmr-driver__section"><h3>Incident records</h3><p>Not connected. Driver-related incident reports and follow-up records will be retrieved independently.</p></Card>}
     </div>
   </section>;

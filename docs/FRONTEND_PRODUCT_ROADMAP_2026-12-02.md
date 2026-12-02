@@ -43,3 +43,7 @@ Trip lifecycle UI: authorization, scheduling/dispatch, driver execution, complet
 ## Document management interface
 
 Independent owner-scoped document directory with vehicle local preparation, sample expiry evaluation, driver-only review controls, and explicit unavailable states. Driver uploads remain reserved for the driver dashboard. No private files or review decisions are transmitted or persisted. Browser checks exercise owner switching and isolation.
+
+## Communication centre
+
+Independent driver and Finance channels, approved-driver references, contextual driver profile composer, local validated message preview, and unavailable inbox, delivery and history states. Finance routing is role-only until account lookup exists. No message transmission, persistent storage, document verification or financial approval is implied.

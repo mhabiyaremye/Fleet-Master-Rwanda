@@ -1,0 +1,8 @@
+.fmr-communication-workspace,.fmr-message-composer{display:grid;gap:1rem;min-width:0;overflow-wrap:anywhere}
+.fmr-message-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:1rem}
+.fmr-message-channels{display:flex;flex-wrap:wrap;gap:.5rem}
+.fmr-message-composer fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:.5rem}
+.fmr-message-composer input,.fmr-message-composer select,.fmr-message-composer textarea{box-sizing:border-box;width:100%;min-width:0;max-width:100%;font:inherit;font-size:16px;min-height:44px;padding:.5rem;border:1px solid currentColor;border-radius:.4rem;background:transparent;color:inherit}
+.fmr-message-body{white-space:pre-wrap;overflow-wrap:anywhere}
+.fmr-message-preview{border:1px solid currentColor;border-radius:.5rem;padding:1rem;min-width:0}
+.fmr-message-composer button{white-space:normal;max-width:100%}

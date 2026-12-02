@@ -16,6 +16,7 @@ import VehicleManagementPanel from "./vehicles/VehicleManagementPanel.jsx";
 import DriverWorkspace from "./drivers/DriverWorkspace.jsx";
 import TripWorkspace from "./trips/TripWorkspace.jsx";
 import DocumentWorkspace from "./documents/DocumentWorkspace.jsx";
+import CommunicationWorkspace from "./communications/CommunicationWorkspace.jsx";
 import { readAssignmentResponse, readApprovedDrivers } from "./vehicles/assignment-response.js";
 import FleetLoadState from "./components/FleetLoadState.jsx";
 import { readVehicleListResponse } from "./vehicles/vehicle-list-response.js";
@@ -747,6 +748,8 @@ function FleetManager() {
             {vehicleLoadState === "ready" && fleetView === "drivers" && (
               <DriverWorkspace vehicles={vehicles} selectedDriverId={selectedDriverId} onSelectDriver={setSelectedDriverId} onOpenVehicle={openOverviewVehicle} busy={operationPending}/>
             )}
+
+            {vehicleLoadState === "ready" && fleetView === "communications" && (<CommunicationWorkspace busy={operationPending}/>)}
 
             {vehicleLoadState === "ready" && fleetView === "documents" && (<DocumentWorkspace vehicles={vehicles} busy={operationPending}/>)}
 

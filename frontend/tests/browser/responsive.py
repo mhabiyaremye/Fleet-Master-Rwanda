@@ -183,7 +183,7 @@ def run():
             viewport(w,h,mobile)
             for path,role,token,views in [
                 ("/admin","admin","layout-admin",["Pending users","Approved accounts","Deactivated accounts","Overview"]),
-                ("/fleet-manager","Fleet Manager","layout-fleet",["Overview","Trips","Vehicles","Drivers","Documents","Add Vehicle","Maintenance","Fuel Planning"]),
+                ("/fleet-manager","Fleet Manager","layout-fleet",["Overview","Trips","Communications","Vehicles","Drivers","Documents","Add Vehicle","Maintenance","Fuel Planning"]),
             ]:
                 page("/login",".fmr-login-form")
                 js("sessionStorage.setItem('role',arguments[0]);sessionStorage.setItem('token',arguments[1]);",role,token)
@@ -301,6 +301,12 @@ def run():
                         js("const s=document.querySelector('#document-owner');s.value='D-2';s.dispatchEvent(new Event('change',{bubbles:true}));")
                         until(lambda:js("return document.querySelector('[data-driver-document-owner]')?.dataset.driverDocumentOwner==='D-2'"),"driver document selection")
                         assert js("return !document.querySelector('[data-document-owner]') && !document.querySelector('input[type=file]')"),"document ownership separation"
+                    if view=="Communications":
+                        until(lambda:js("return document.querySelector('.fmr-message-recipient')?.options.length===3"),"communication recipients")
+                        measure(path+" / driver communication",w)
+                        click_label(".fmr-message-channels button","Finance")
+                        until(lambda:js("return document.querySelector('.fmr-message-composer').textContent.includes('Individual account routing is not connected') && !document.querySelector('.fmr-message-recipient')"),"finance channel separation")
+                        assert js("return [...document.querySelectorAll('.fmr-message-composer button')].some(b=>b.disabled&&b.textContent.includes('Send message unavailable'))"),"no unsupported sending"
                     if view=="Drivers":
                         until(lambda:js("return document.querySelector('.fmr-driver-directory')?.textContent.includes('Showing 2 of 2')"),"driver records")
                     if view=="Vehicles":
