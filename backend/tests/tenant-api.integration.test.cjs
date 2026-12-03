@@ -79,11 +79,31 @@ test("tenant-only HTTP workflow: company isolation, trip authorization, driver e
   assert.equal((await action("/complete",fleet.token,{completion_note:"Verified"})).trip.status,"completed");
   assert.equal((await call(root+"/balance",{token:finance.token})).balance.paid,"5000.00");
   await call(root+"/expenses",{token:foreign.token,status:404});
+  // Maintenance and fuel must use the same restricted role and organization boundary.
+  const vehicleRoot="/api/tenant/vehicles/"+v.vehicle_id;
+  await call(vehicleRoot+"/withdraw",{method:"POST",token:fleet.token,body:{reason:"Synthetic safety defect"}});
+  const request=(await call("/api/tenant/maintenance/budgets",{method:"POST",token:fleet.token,body:{vehicle_id:v.vehicle_id,requested_amount:"10000",justification:"Synthetic repair"},status:201})).request;
+  await call(vehicleRoot+"/maintenance/start",{method:"POST",token:fleet.token,body:{requestId:request.request_id,odometer_reading:20},status:409});
+  await call("/api/tenant/maintenance/budgets/"+request.request_id+"/decision",{method:"POST",token:finance.token,body:{decision:"approved",approved_amount:"10000",decision_note:"Authorized"}});
+  const repair=await call(vehicleRoot+"/maintenance/start",{method:"POST",token:fleet.token,body:{requestId:request.request_id,odometer_reading:20},status:201});
+  const repairRoot=vehicleRoot+"/maintenance/"+repair.maintenance.maintenance_id;
+  await call(repairRoot+"/complete",{method:"POST",token:fleet.token,body:{odometer_reading:20,actual_cost:"8000",completion_note:"Repaired",invoice_reference:"Invoice-"+tag}});
+  await call(repairRoot+"/ready",{method:"POST",token:fleet.token,body:{safety_confirmed:true,readiness_note:"Checked"}});
+  await call(repairRoot+"/reconcile",{method:"POST",token:finance.token,body:{decision:"accepted",review_note:"Verified"},status:201});
+  assert.equal((await call("/api/tenant/maintenance/budgets",{token:finance.token})).requests[0].reconciled,true);
+  await call(vehicleRoot+"/maintenance",{token:foreign.token,status:404});
+  const proposal=(await call("/api/tenant/fuel-budgets",{method:"POST",token:fleet.token,status:201,body:{budget_month:today.slice(0,7),justification:"Synthetic fuel",items:[{vehicle_id:v.vehicle_id,energy_type:"diesel",is_included:true,requested_litres:"10",price_per_litre:"1500"}]}})).proposal;
+  const fuelRoot="/api/tenant/fuel-budgets/"+proposal.proposal_id;
+  await call(fuelRoot,{token:finance.token,status:404});
+  await call(fuelRoot+"/submit",{method:"POST",token:fleet.token,body:{}});
+  await call(fuelRoot+"/decision",{method:"POST",token:finance.token,body:{decision:"approved",decision_note:"Approved fuel"}});
+  assert.equal((await call(fuelRoot,{token:finance.token})).proposal.status,"approved");
+  await call(fuelRoot,{token:foreign.token,status:404});
   await call("/api/tenant/auth/logout",{method:"POST",token:driver.token,status:204});
   await call(root,{token:driver.token,status:401});
  }finally{
   try{if(server?.listening)await new Promise(resolve=>server.close(resolve));if(verified&&orgs.length){
-   for(const table of ["trip_expense_evidence_claims","trip_advance_settlements","trip_expense_payments","trip_expense_requests","trip_execution","trip_dispatches","trip_authorizations","trips","vehicle_assignment_history","vehicles","user_sessions","organization_memberships","organizations"])await pool.query("DELETE FROM public."+table+" WHERE organization_id=ANY($1::bigint[])",[orgs]);
+   for(const table of ["maintenance_reconciliations","maintenance_records","maintenance_financial_requests","vehicle_safety_withdrawals","fuel_budget_decisions","fuel_budget_submissions","fuel_budget_items","fuel_budget_proposals","trip_expense_evidence_claims","trip_advance_settlements","trip_expense_payments","trip_expense_requests","trip_execution","trip_dispatches","trip_authorizations","trips","vehicle_assignment_history","vehicles","user_sessions","organization_memberships","organizations"])await pool.query("DELETE FROM public."+table+" WHERE organization_id=ANY($1::bigint[])",[orgs]);
    if(users.length)await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);
   }}finally{await pool.end();}
  }
