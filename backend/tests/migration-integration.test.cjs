@@ -786,6 +786,45 @@ test("approved maintenance execution is vehicle scoped, single use and records n
  }
 });
 
+test("tenant fuel drafts isolate vehicles, exact costs and finance visibility",async()=>{
+ const database="fleet_master_assignment_test",pool=new Pool({...databaseConfig,database,max:2});
+ const {createOrganizationSession}=require("../src/modules/auth/organization-session.js");
+ const {createTenantFuelDraft,listTenantFuelBudgets,getTenantFuelBudget}=require("../src/modules/fuel-planning/tenant-fuel.service.js");
+ const {TenantAccessDenied}=require("../src/middleware/tenant-transaction.js");
+ const tag=require("node:crypto").randomUUID(),orgs=[],users=[],vehicles=[];
+ try{
+  assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name,database);
+  async function org(suffix){const id=(await pool.query("INSERT INTO public.organizations(display_name,slug,status) VALUES ('Fuel test',$1,'active') RETURNING organization_id",[tag+"-"+suffix])).rows[0].organization_id;orgs.push(id);return id;}
+  async function member(o,suffix,role){
+   const user=(await pool.query("INSERT INTO public.users(email,password,role,status) VALUES ($1,'synthetic-only','admin','approved') RETURNING id",[tag+"-"+suffix+"@example.invalid"])).rows[0].id;users.push(user);
+   await pool.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,$3,$4,'approved')",[o,user,suffix,role]);
+   const session=await createOrganizationSession(pool,{verifiedUserId:user,organizationId:o});
+   return {identity:{userId:user,sid:session.sid},organizationId:o};
+  }
+  async function vehicle(o,suffix){const id=(await pool.query("INSERT INTO public.vehicles(organization_id,plate_number,make,model,year) VALUES ($1,$2,'Test','Test',2022) RETURNING vehicle_id",[o,"G"+tag.slice(0,10)+suffix])).rows[0].vehicle_id;vehicles.push(id);return id;}
+  const a=await org("a"),b=await org("b"),fleet=await member(a,"fleet","Fleet Manager"),finance=await member(a,"finance","Finance Manager"),foreign=await member(b,"foreign","Fleet Manager");
+  const v=await vehicle(a,"A"),other=await vehicle(b,"B");
+  const item={vehicle_id:v,energy_type:"hybrid",requested_litres:"1.25",price_per_litre:"1.01",requested_kwh:"0.25",price_per_kwh:"1.01",is_included:true,estimated_cost:"999999"};
+  const input={budget_month:"2027-01",justification:"Synthetic fuel estimate",items:[item]};
+  await assert.rejects(createTenantFuelDraft(pool,fleet,{...input,items:[item,{...item,vehicle_id:other}]}),e=>e.code==="NOT_FOUND");
+  assert.deepEqual(await listTenantFuelBudgets(pool,fleet),{proposals:[],nextCursor:null});
+  await assert.rejects(createTenantFuelDraft(pool,finance,input),TenantAccessDenied);
+  const draft=await createTenantFuelDraft(pool,fleet,{...input,organization_id:b,status:"approved"});
+  assert.equal(draft.status,"draft");assert.equal(draft.total,"1.52");assert.equal(draft.item_count,1);
+  const details=await getTenantFuelBudget(pool,fleet,draft.proposal_id);
+  assert.equal(details.items[0].estimated_cost,"1.52");assert.equal(details.items[0].vehicle_id,v);
+  assert.equal(await getTenantFuelBudget(pool,foreign,draft.proposal_id),null);
+  assert.equal(await getTenantFuelBudget(pool,finance,draft.proposal_id),null);
+  assert.deepEqual(await listTenantFuelBudgets(pool,finance),{proposals:[],nextCursor:null});
+  assert.deepEqual(await listTenantFuelBudgets(pool,foreign),{proposals:[],nextCursor:null});
+  const list=await listTenantFuelBudgets(pool,fleet);assert.equal(list.proposals[0].total,"1.52");
+  const stored=(await pool.query("SELECT organization_id,created_by,creator_membership_id FROM public.fuel_budget_proposals WHERE proposal_id=$1",[draft.proposal_id])).rows[0];
+  assert.equal(stored.organization_id,a);assert.equal(stored.created_by,fleet.identity.userId);assert.ok(stored.creator_membership_id);
+ }finally{
+  try{if(orgs.length){await pool.query("DELETE FROM public.fuel_budget_items WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.fuel_budget_proposals WHERE organization_id=ANY($1::bigint[])",[orgs]);}if(vehicles.length)await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[vehicles]);if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
+ }
+});
+
 // Close both database pools after all tests finish.
 test.after(async () => {
   await Promise.all([baselinePool.end(), runnerPool.end()]);
