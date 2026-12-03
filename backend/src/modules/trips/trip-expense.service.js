@@ -68,7 +68,7 @@ async function listTripExpenses(pool,access,tripId,{after="0",limit=50}={}){
  return tx(pool,access,["Driver","Fleet Manager","Finance Manager"],async(client,ctx)=>{
   const {rows:[t]}=await client.query("SELECT driver_membership_id::text AS driver FROM public.trips WHERE organization_id=$1 AND trip_id=$2",[ctx.organizationId,tripId]);
   if(!t||(ctx.role==="Driver"&&t.driver!==ctx.membershipId))throw new TripExpenseError("NOT_FOUND");
-  const {rows}=await client.query("SELECT "+fields+" FROM public.trip_expense_requests WHERE organization_id=$1 AND trip_id=$2 AND expense_id>$3 AND ($4::text<>'Finance Manager' OR status IN ('fleet endorsed','approved','rejected')) ORDER BY expense_id LIMIT $5",[ctx.organizationId,tripId,after,ctx.role,limit+1]);
+  const {rows}=await client.query("SELECT "+fields+",EXISTS(SELECT 1 FROM public.trip_expense_payments p WHERE p.organization_id=trip_expense_requests.organization_id AND p.expense_id=trip_expense_requests.expense_id) AS payment_recorded,EXISTS(SELECT 1 FROM public.trip_advance_settlements s WHERE s.organization_id=trip_expense_requests.organization_id AND s.expense_id=trip_expense_requests.expense_id) AS advance_settled FROM public.trip_expense_requests WHERE organization_id=$1 AND trip_id=$2 AND expense_id>$3 AND ($4::text<>'Finance Manager' OR status IN ('fleet endorsed','approved','rejected')) ORDER BY expense_id LIMIT $5",[ctx.organizationId,tripId,after,ctx.role,limit+1]);
   const expenses=rows.slice(0,limit);return {expenses,nextCursor:rows.length>limit?expenses.at(-1).expense_id:null};
  });
 }
