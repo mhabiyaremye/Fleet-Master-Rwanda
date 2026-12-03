@@ -14,3 +14,10 @@ test("fuel validation rejects malformed quantities, incompatible energy, duplica
  assert.throws(()=>validateFuelDraft({...input,items:[item,{...item,vehicle_id:"1"}]}),FuelBudgetError);
  assert.throws(()=>validateFuelDraft({...input,budget_month:"2027-13"}),FuelBudgetError);
 });
+
+const {submitTenantFuelBudget,decideTenantFuelBudget}=require("../src/modules/fuel-planning/tenant-fuel.service.js");
+test("fuel submission and decision reject invalid identifiers and decision notes",async()=>{
+ const pool={connect(){throw Error("Unexpected connection");}};
+ await assert.rejects(submitTenantFuelBudget(pool,{},"01"),FuelBudgetError);
+ for(const input of [{decision:"paid",decision_note:"OK"},{decision:"approved",decision_note:" "},{decision:"rejected",decision_note:"x".repeat(2001)}])await assert.rejects(decideTenantFuelBudget(pool,{},1,input),FuelBudgetError);
+});

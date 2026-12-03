@@ -820,8 +820,33 @@ test("tenant fuel drafts isolate vehicles, exact costs and finance visibility",a
   const list=await listTenantFuelBudgets(pool,fleet);assert.equal(list.proposals[0].total,"1.52");
   const stored=(await pool.query("SELECT organization_id,created_by,creator_membership_id FROM public.fuel_budget_proposals WHERE proposal_id=$1",[draft.proposal_id])).rows[0];
   assert.equal(stored.organization_id,a);assert.equal(stored.created_by,fleet.identity.userId);assert.ok(stored.creator_membership_id);
+  const {submitTenantFuelBudget,decideTenantFuelBudget}=require("../src/modules/fuel-planning/tenant-fuel.service.js");
+  const review={decision:"approved",decision_note:"Synthetic approval"};
+  await assert.rejects(decideTenantFuelBudget(pool,finance,draft.proposal_id,review),e=>e.code==="FUEL_BUDGET_CONFLICT");
+  await assert.rejects(submitTenantFuelBudget(pool,foreign,draft.proposal_id),e=>e.code==="NOT_FOUND");
+  await assert.rejects(submitTenantFuelBudget(pool,finance,draft.proposal_id),TenantAccessDenied);
+  const submitted=await submitTenantFuelBudget(pool,fleet,draft.proposal_id);
+  assert.equal(submitted.status,"submitted");assert.equal(submitted.submitted_total,"1.52");
+  assert.equal((await getTenantFuelBudget(pool,finance,draft.proposal_id)).status,"submitted");
+  await assert.rejects(submitTenantFuelBudget(pool,fleet,draft.proposal_id),e=>e.code==="FUEL_BUDGET_CONFLICT");
+  await pool.query("UPDATE public.fuel_budget_items SET estimated_cost=2 WHERE proposal_id=$1",[draft.proposal_id]);
+  await assert.rejects(decideTenantFuelBudget(pool,finance,draft.proposal_id,review),e=>e.code==="FUEL_BUDGET_CONFLICT");
+  await pool.query("UPDATE public.fuel_budget_items SET estimated_cost=1.52 WHERE proposal_id=$1",[draft.proposal_id]);
+  await pool.query("UPDATE public.organization_memberships SET role='Finance Manager' WHERE membership_id=$1",[stored.creator_membership_id]);
+  await assert.rejects(decideTenantFuelBudget(pool,fleet,draft.proposal_id,review),e=>e.code==="FUEL_BUDGET_CONFLICT");
+  await pool.query("UPDATE public.organization_memberships SET role='Fleet Manager' WHERE membership_id=$1",[stored.creator_membership_id]);
+  const foreignFinance=await member(b,"foreign-finance","Finance Manager");
+  await assert.rejects(decideTenantFuelBudget(pool,foreignFinance,draft.proposal_id,review),e=>e.code==="NOT_FOUND");
+  const race=await Promise.allSettled([decideTenantFuelBudget(pool,finance,draft.proposal_id,review),decideTenantFuelBudget(pool,finance,draft.proposal_id,review)]);
+  assert.equal(race.filter(r=>r.status==="fulfilled").length,1);
+  assert.equal(race.filter(r=>r.status==="rejected"&&r.reason.code==="FUEL_BUDGET_CONFLICT").length,1);
+  assert.equal((await getTenantFuelBudget(pool,fleet,draft.proposal_id)).status,"approved");
+  const second=await createTenantFuelDraft(pool,fleet,input);
+  await submitTenantFuelBudget(pool,fleet,second.proposal_id);
+  assert.equal((await decideTenantFuelBudget(pool,finance,second.proposal_id,{decision:"rejected",decision_note:"Synthetic rejection"})).status,"rejected");
+
  }finally{
-  try{if(orgs.length){await pool.query("DELETE FROM public.fuel_budget_items WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.fuel_budget_proposals WHERE organization_id=ANY($1::bigint[])",[orgs]);}if(vehicles.length)await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[vehicles]);if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
+  try{if(orgs.length){await pool.query("DELETE FROM public.fuel_budget_decisions WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.fuel_budget_submissions WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.fuel_budget_items WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.fuel_budget_proposals WHERE organization_id=ANY($1::bigint[])",[orgs]);}if(vehicles.length)await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[vehicles]);if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
  }
 });
 
