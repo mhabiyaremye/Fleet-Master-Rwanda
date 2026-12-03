@@ -27,6 +27,12 @@ const { configureStagingAccess } =
 
 configureStagingAccess(app);
 
+// Tenant integration is opt-in and never enabled on hosted production yet.
+if(process.env.TENANT_INTEGRATION_ENABLED === "true") {
+  if(process.env.NODE_ENV === "production") throw Error("Tenant integration is not ready for production");
+  app.use("/api/tenant/auth",require("./modules/auth/tenant-auth.routes.js"));
+}
+
 // Authentication and account management.
 app.use("/", authRoutes);
 app.use("/", accountsRoutes);

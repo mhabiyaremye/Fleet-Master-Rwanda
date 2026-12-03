@@ -59,6 +59,8 @@ async function authenticateUser(req, res, next) {
       );
 
     if (
+      decoded.aud === "fleet-master-tenant" ||
+      decoded.organizationId !== undefined ||
       !validUserId ||
       !validSessionId ||
       !Number.isSafeInteger(decoded.exp)
@@ -82,6 +84,8 @@ async function authenticateUser(req, res, next) {
        FROM public.user_sessions
        WHERE id = $1
        AND user_id = $2
+       AND to_jsonb(user_sessions)->>'organization_id' IS NULL
+       AND to_jsonb(user_sessions)->>'membership_id' IS NULL
        AND revoked_at IS NULL
        AND expires_at > NOW()
        AND last_activity_at > NOW() - INTERVAL '10 minutes'`,

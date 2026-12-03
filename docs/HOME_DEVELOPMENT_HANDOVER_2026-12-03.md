@@ -35,3 +35,6 @@ Settlement commit 9519d1c passed backend 47058864851 and frontend 47058864827. C
 
 ## Document quarantine checkpoint
 Commit d19b7d6 passed frontend 47060660492 and backend 47060660535. Candidate 0018 adds bounded private byte quarantine and clean-only audited download service, with synthetic scanner tests. Real scanner, production storage/retention and HTTP integration remain release gates. Await candidate CI; PR 17 scan unreported, master 59f9ae3 unchanged. Next internal communications then tenant authentication/authorization integration.
+
+## Isolation integration checkpoint
+Candidate adds opt-in nonproduction organization login and profile/logout API, separate JWT audience/issuer, legacy middleware rejection of scoped token and session (compatible with pre-0006 schema), actual HTTP regression test, and startup-only Chromium timeout 60s with version diagnostics. No operational routes or frontend connection yet. Legacy login remains available in development; mixed-mode is not a production security boundary. Next disable all global APIs in tenant-only app mode, implement scoped operational HTTP routes and RLS with a nonowner role. Keep staging unchanged. Prior candidate bfe7896 passed backend 47061683357 and frontend 47061683324. Code scan remains unreported.

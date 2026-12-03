@@ -83,16 +83,17 @@ def run():
     process = subprocess.Popen([driver, f"--port={port}", "--allowed-ips=127.0.0.1"], stdout=subprocess.DEVNULL)
     base = f"http://127.0.0.1:{port}"
     session = None
-    def request(method, path, data=None):
+    def request(method, path, data=None, timeout=20):
         req = urllib.request.Request(base + path, data=None if data is None else json.dumps(data).encode(), headers={"Content-Type":"application/json"}, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=20) as response:
+            with urllib.request.urlopen(req, timeout=timeout) as response:
                 return json.load(response)["value"]
         except urllib.error.HTTPError as error:
             raise AssertionError(error.read().decode()) from error
     try:
         until(lambda: request("GET","/status").get("ready"), "ChromeDriver ready")
-        result = request("POST","/session",{"capabilities":{"alwaysMatch":{"browserName":"chrome","goog:chromeOptions":{"binary":chrome,"args":["--headless=new","--no-sandbox","--disable-dev-shm-usage","--disable-background-networking"]}}}})
+        print("CHROMIUM_STARTUP", subprocess.check_output([chrome,"--version"],text=True).strip(), subprocess.check_output([driver,"--version"],text=True).strip(),flush=True)
+        result = request("POST","/session",{"capabilities":{"alwaysMatch":{"browserName":"chrome","goog:chromeOptions":{"binary":chrome,"args":["--headless=new","--no-sandbox","--disable-dev-shm-usage","--disable-background-networking"]}}}},timeout=60)
         session = result["sessionId"]
         prefix = "/session/" + session
         def command(path,data):
