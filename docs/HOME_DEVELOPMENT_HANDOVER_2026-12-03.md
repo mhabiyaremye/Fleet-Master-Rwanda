@@ -32,3 +32,6 @@ Commit 2d951fc passed backend 47057517990 and frontend 47057518077. Candidate 00
 
 ## Document register checkpoint
 Settlement commit 9519d1c passed backend 47058864851 and frontend 47058864827. Candidate 0017 adds separate vehicle/driver metadata registers and review, not file upload. Await CI. Secure document bytes and internal communications remain next; PR 17 scan unreported and master 59f9ae3 unchanged.
+
+## Document quarantine checkpoint
+Commit d19b7d6 passed frontend 47060660492 and backend 47060660535. Candidate 0018 adds bounded private byte quarantine and clean-only audited download service, with synthetic scanner tests. Real scanner, production storage/retention and HTTP integration remain release gates. Await candidate CI; PR 17 scan unreported, master 59f9ae3 unchanged. Next internal communications then tenant authentication/authorization integration.

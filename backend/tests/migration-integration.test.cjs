@@ -989,13 +989,33 @@ test("document registers separate vehicle and driver ownership and review",async
   await assert.rejects(listTenantDocuments(pool,foreign.access,"driver",driver.membership),fails("NOT_FOUND"));
   await assert.rejects(listTenantDocuments(pool,other.access,"driver",driver.membership),fails("NOT_FOUND"));
   await assert.rejects(listTenantDocuments(pool,finance.access,"driver",driver.membership),TenantAccessDenied);
+  const {quarantineDocumentFile,recordTrustedScanResult,getTenantDocumentFile,validateDocumentBytes}=require("../src/modules/documents/tenant-document.service.js");
+  const file={bytes:Buffer.from("%PDF-1.7\\nSynthetic fixture only; NOT a real screened document"),content_type:"application/pdf"};
+  await assert.rejects(quarantineDocumentFile(pool,other.access,"driver",driver.membership,d.document_id,file),fails("NOT_FOUND"));
+  const uploaded=await quarantineDocumentFile(pool,driver.access,"driver",driver.membership,d.document_id,file);
+  assert.equal(uploaded.scan_status,"pending");assert.equal(uploaded.byte_length,file.bytes.length);
+  assert.equal(Object.hasOwn(uploaded,"content_bytes"),false);
+  await assert.rejects(quarantineDocumentFile(pool,driver.access,"driver",driver.membership,d.document_id,file),fails("DOCUMENT_CONFLICT"));
+  await assert.rejects(getTenantDocumentFile(pool,fleet.access,"driver",driver.membership,d.document_id),fails("NOT_FOUND"));
+  await assert.rejects(recordTrustedScanResult(pool,{organizationId:a,documentId:d.document_id,sha256:"0".repeat(64),verdict:"clean",scannerReference:"Synthetic test"}),fails("DOCUMENT_CONFLICT"));
+  // Synthetic trusted adapter simulation only; never asserts real malware clearance.
+  await recordTrustedScanResult(pool,{organizationId:a,documentId:d.document_id,sha256:validateDocumentBytes(file.bytes,file.content_type),verdict:"clean",scannerReference:"Synthetic test fixture"});
+  assert.deepEqual((await getTenantDocumentFile(pool,fleet.access,"driver",driver.membership,d.document_id)).bytes,file.bytes);
+  assert.deepEqual((await getTenantDocumentFile(pool,driver.access,"driver",driver.membership,d.document_id)).bytes,file.bytes);
+  await assert.rejects(getTenantDocumentFile(pool,foreign.access,"driver",driver.membership,d.document_id),fails("NOT_FOUND"));
+  await assert.rejects(getTenantDocumentFile(pool,other.access,"driver",driver.membership,d.document_id),fails("NOT_FOUND"));
+  await assert.rejects(getTenantDocumentFile(pool,fleet.access,"vehicle",v,d.document_id),fails("NOT_FOUND"));
+  const vehicleFile=await quarantineDocumentFile(pool,fleet.access,"vehicle",v,vd.document_id,file);
+  await recordTrustedScanResult(pool,{organizationId:a,documentId:vehicleFile.document_id,sha256:validateDocumentBytes(file.bytes,file.content_type),verdict:"blocked",scannerReference:"Synthetic blocked fixture"});
+  await assert.rejects(getTenantDocumentFile(pool,fleet.access,"vehicle",v,vd.document_id),fails("NOT_FOUND"));
+  const audit=await pool.query("SELECT count(*)::int AS n FROM public.fleet_document_access_events WHERE organization_id=$1 AND document_id=$2",[a,d.document_id]);assert.equal(audit.rows[0].n,2);
   const decision={decision:"accepted",review_note:"Synthetic metadata reviewed"};
   await assert.rejects(reviewTenantDocument(pool,fleet.access,"vehicle",v,vd.document_id,decision),fails("DOCUMENT_CONFLICT"));
   assert.equal((await reviewTenantDocument(pool,reviewer.access,"vehicle",v,vd.document_id,decision)).status,"accepted");
   assert.equal((await reviewTenantDocument(pool,fleet.access,"driver",driver.membership,d.document_id,decision)).status,"accepted");
   await assert.rejects(reviewTenantDocument(pool,fleet.access,"driver",driver.membership,d.document_id,decision),fails("DOCUMENT_CONFLICT"));
  }finally{
-  try{if(orgs.length)await pool.query("DELETE FROM public.fleet_documents WHERE organization_id=ANY($1::bigint[])",[orgs]);if(vehicles.length)await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[vehicles]);if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
+  try{if(orgs.length){await pool.query("DELETE FROM public.fleet_document_access_events WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.fleet_document_files WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.fleet_documents WHERE organization_id=ANY($1::bigint[])",[orgs]);}if(vehicles.length)await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[vehicles]);if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
  }
 });
 

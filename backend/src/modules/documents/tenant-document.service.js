@@ -64,4 +64,56 @@ async function reviewTenantDocument(pool,access,kind,id,documentId,input){
   if(result.rowCount!==1)conflict();return result.rows[0];
  });
 }
-module.exports={validateDocument,registerTenantDocument,listTenantDocuments,reviewTenantDocument,DocumentError};
+const {createHash}=require("node:crypto");
+const MAX_FILE_BYTES=10*1024*1024;
+function validateDocumentBytes(bytes,contentType){
+ if(!Buffer.isBuffer(bytes)||bytes.length<8||bytes.length>MAX_FILE_BYTES)invalid();
+ // Signature checks reject obvious MIME mismatch, NOT full format validation or malware.
+ const pdf=bytes.subarray(0,5).equals(Buffer.from("%PDF-"));
+ const jpeg=bytes[0]===255&&bytes[1]===216&&bytes[2]===255&&bytes.at(-2)===255&&bytes.at(-1)===217;
+ const png=bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
+ if(!({"application/pdf":pdf,"image/jpeg":jpeg,"image/png":png})[contentType]||!["application/pdf","image/jpeg","image/png"].includes(contentType))invalid();
+ return createHash("sha256").update(bytes).digest("hex");
+}
+async function lockDocument(client,ctx,o,documentId,write=false){
+ await checkOwner(client,ctx,o);
+ const result=await client.query("SELECT document_id,submitted_by_membership_id::text AS submitter,status FROM public.fleet_documents WHERE organization_id=$1 AND "+o.column+"=$2 AND document_id=$3 "+(write?"FOR UPDATE":"FOR SHARE"),[ctx.organizationId,o.id,documentId]);
+ if(result.rowCount!==1)throw new DocumentError("NOT_FOUND");
+ return result.rows[0];
+}
+async function quarantineDocumentFile(pool,access,kind,id,documentId,input){
+ const o=owner(kind,id);
+ if(!validOrganizationId(documentId))invalid();
+ // Copy input before asynchronous work to prevent mutable Buffer mismatch.
+ if(!Buffer.isBuffer(input?.bytes)||input.bytes.length>MAX_FILE_BYTES)invalid();
+ const bytes=Buffer.from(input.bytes),mime=input.content_type,digest=validateDocumentBytes(bytes,mime);
+ try{return await tx(pool,access,kind==="vehicle"?["Fleet Manager"]:["Driver"],async(client,ctx)=>{
+  const d=await lockDocument(client,ctx,o,documentId,true);
+  if(d.submitter!==ctx.membershipId||d.status!=="submitted")conflict();
+  const {rows:[r]}=await client.query("INSERT INTO public.fleet_document_files(organization_id,document_id,content_type,content_bytes,sha256,uploaded_by_membership_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING document_id::text AS document_id,content_type,octet_length(content_bytes) AS byte_length,scan_status,uploaded_at",[ctx.organizationId,documentId,mime,bytes,digest,ctx.membershipId]);
+  return r;
+ });}catch(e){if(e.code==="23505")conflict();throw e;}
+}
+// Trusted offline scanner adapter ONLY; do not expose to HTTP or tenant roles.
+// Adapter must perform actual malware and complete-format screening and verify digest.
+// No scanner is installed or configured by this candidate; pending is fail-closed.
+async function recordTrustedScanResult(client,{organizationId,documentId,sha256,verdict,scannerReference}={}){
+ if(!validOrganizationId(organizationId)||!validOrganizationId(documentId)||typeof sha256!=="string"||!/^[0-9a-f]{64}$/.test(sha256)||!["clean","blocked"].includes(verdict))invalid();
+ const reference=note(scannerReference,200);
+ const result=await client.query("UPDATE public.fleet_document_files SET scan_status=$4,scanned_at=clock_timestamp(),scanner_reference=$5 WHERE organization_id=$1 AND document_id=$2 AND sha256=$3 AND scan_status='pending' RETURNING document_id::text AS document_id,scan_status",[organizationId,documentId,sha256,verdict,reference]);
+ if(result.rowCount!==1)conflict();return result.rows[0];
+}
+async function getTenantDocumentFile(pool,access,kind,id,documentId){
+ const o=owner(kind,id);
+ if(!validOrganizationId(documentId))invalid();
+ return tx(pool,access,kind==="vehicle"?["Fleet Manager"]:["Fleet Manager","Driver"],async(client,ctx)=>{
+  await lockDocument(client,ctx,o,documentId);
+  const {rows:[r]}=await client.query("SELECT content_type,content_bytes,sha256 FROM public.fleet_document_files WHERE organization_id=$1 AND document_id=$2 AND scan_status='clean' FOR SHARE",[ctx.organizationId,documentId]);
+  if(!r)throw new DocumentError("NOT_FOUND");
+  if(validateDocumentBytes(r.content_bytes,r.content_type)!==r.sha256)conflict();
+  // Audit authorization before bytes leave the transaction. Not a delivery receipt.
+  await client.query("INSERT INTO public.fleet_document_access_events(organization_id,document_id,accessed_by_membership_id,action) VALUES ($1,$2,$3,'download authorized')",[ctx.organizationId,documentId,ctx.membershipId]);
+  return {content_type:r.content_type,bytes:r.content_bytes};
+ });
+}
+module.exports={validateDocument,registerTenantDocument,listTenantDocuments,reviewTenantDocument,validateDocumentBytes,quarantineDocumentFile,recordTrustedScanResult,getTenantDocumentFile,DocumentError};
