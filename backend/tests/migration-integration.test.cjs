@@ -744,9 +744,24 @@ test("approved maintenance execution is vehicle scoped, single use and records n
   const row=(await pool.query("SELECT description,cost,financial_request_id FROM public.maintenance_records WHERE maintenance_id=$1",[result.maintenance.maintenance_id])).rows[0];
   assert.deepEqual(row,{description:"Synthetic brake repair",cost:"0.00",financial_request_id:request.request_id});
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM public.maintenance_records WHERE financial_request_id=$1",[request.request_id])).rows[0].n,1);
-  // Simulate completed historical work to prove the approval remains consumed.
-  await pool.query("UPDATE public.maintenance_records SET status='completed',completed_at=now() WHERE maintenance_id=$1",[result.maintenance.maintenance_id]);
-  await pool.query("UPDATE public.vehicles SET status='available' WHERE vehicle_id=$1",[v]);
+  const {completeAuthorizedMaintenance,confirmAuthorizedMaintenanceReady}=require("../src/modules/maintenance/authorized-maintenance.service.js");
+  const mid=result.maintenance.maintenance_id;
+  const completion={odometer_reading:102,actual_cost:"800.25",completion_note:"Synthetic repair completed",invoice_reference:"INV-SYNTHETIC"};
+  const readiness={safety_confirmed:true,readiness_note:"Synthetic safety check"};
+  await assert.rejects(confirmAuthorizedMaintenanceReady(pool,fleet,v,mid,readiness),fails("MAINTENANCE_CONFLICT"));
+  await assert.rejects(completeAuthorizedMaintenance(pool,fleet,v,mid,{...completion,actual_cost:"900.51"}),fails("MAINTENANCE_CONFLICT"));
+  await assert.rejects(completeAuthorizedMaintenance(pool,fleet,v,mid,{...completion,odometer_reading:100}),fails("MAINTENANCE_CONFLICT"));
+  await assert.rejects(completeAuthorizedMaintenance(pool,foreign,outside,mid,completion),fails("NOT_FOUND"));
+  await assert.rejects(completeAuthorizedMaintenance(pool,finance,v,mid,completion),TenantAccessDenied);
+  const completed=await completeAuthorizedMaintenance(pool,fleet,v,mid,completion);
+  assert.equal(completed.maintenance.cost,"800.25");assert.equal(completed.maintenance.status,"completed");assert.equal(completed.vehicle.status,"maintenance");
+  await assert.rejects(completeAuthorizedMaintenance(pool,fleet,v,mid,completion),fails("MAINTENANCE_CONFLICT"));
+  const readyRace=await Promise.allSettled([confirmAuthorizedMaintenanceReady(pool,fleet,v,mid,readiness),confirmAuthorizedMaintenanceReady(pool,fleet,v,mid,readiness)]);
+  assert.equal(readyRace.filter(r=>r.status==="fulfilled").length,1);
+  assert.equal(readyRace.filter(r=>r.status==="rejected"&&r.reason.code==="MAINTENANCE_CONFLICT").length,1);
+  assert.equal(readyRace.find(r=>r.status==="fulfilled").value.vehicle.status,"available");
+  const evidence=(await pool.query("SELECT completion_note,invoice_reference,readiness_note,completed_by_membership_id,ready_by_membership_id FROM public.maintenance_records WHERE maintenance_id=$1",[mid])).rows[0];
+  assert.equal(evidence.completion_note,completion.completion_note);assert.equal(evidence.invoice_reference,completion.invoice_reference);assert.equal(evidence.readiness_note,readiness.readiness_note);assert.ok(evidence.completed_by_membership_id);assert.equal(evidence.completed_by_membership_id,evidence.ready_by_membership_id);
   await assert.rejects(startAuthorizedMaintenance(pool,fleet,v,request.request_id,input),fails("MAINTENANCE_CONFLICT"));
  }finally{
   try{if(vehicles.length){await pool.query("DELETE FROM public.maintenance_records WHERE vehicle_id=ANY($1::int[])",[vehicles]);await pool.query("DELETE FROM public.vehicle_safety_withdrawals WHERE vehicle_id=ANY($1::int[])",[vehicles]);}if(orgs.length)await pool.query("DELETE FROM public.maintenance_financial_requests WHERE organization_id=ANY($1::bigint[])",[orgs]);if(vehicles.length)await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[vehicles]);if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
