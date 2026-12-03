@@ -99,11 +99,33 @@ test("tenant-only HTTP workflow: company isolation, trip authorization, driver e
   await call(fuelRoot+"/decision",{method:"POST",token:finance.token,body:{decision:"approved",decision_note:"Approved fuel"}});
   assert.equal((await call(fuelRoot,{token:finance.token})).proposal.status,"approved");
   await call(fuelRoot,{token:foreign.token,status:404});
+  // Owner-specific metadata and private file boundary; scanner result is synthetic only.
+  const driverDoc="/api/tenant/documents/driver/"+driver.membership;
+  const vehicleDoc="/api/tenant/documents/vehicle/"+v.vehicle_id;
+  const doc=(await call(driverDoc,{method:"POST",token:driver.token,status:201,body:{document_type:"Driving licence",document_reference:"Synthetic-"+tag,expiry_date:"2099-01-01"}})).document;
+  assert.equal((await call(vehicleDoc,{token:fleet.token})).documents.length,0);
+  assert.equal((await call(driverDoc,{token:fleet.token})).documents[0].document_id,doc.document_id);
+  await call(driverDoc,{token:foreign.token,status:404});
+  await call(driverDoc,{token:finance.token,status:403});
+  const filePath=driverDoc+"/"+doc.document_id+"/file";
+  const bytes=Buffer.from("%PDF-1.7\nSynthetic test only\n");
+  const upload=await fetch(base+filePath,{method:"PUT",headers:{Authorization:"Bearer "+driver.token,"Content-Type":"application/pdf"},body:bytes});
+  assert.equal(upload.status,201);assert.equal((await upload.json()).file.scan_status,"pending");
+  await call(filePath,{token:fleet.token,status:404});
+  assert.equal((await call(driverDoc,{token:fleet.token})).documents[0].scan_status,"pending");
+  await call(driverDoc+"/"+doc.document_id+"/review",{method:"POST",token:fleet.token,body:{decision:"accepted",review_note:"Synthetic metadata"}});
+  const digest=require("node:crypto").createHash("sha256").update(bytes).digest("hex");
+  await require("../src/modules/documents/tenant-document.service.js").recordTrustedScanResult(pool,{organizationId:a,documentId:doc.document_id,sha256:digest,verdict:"clean",scannerReference:"synthetic-fixture"});
+  const file=await fetch(base+filePath,{headers:{Authorization:"Bearer "+fleet.token}});
+  assert.equal(file.status,200);assert.match(file.headers.get("content-disposition"),/^attachment/);assert.deepEqual(Buffer.from(await file.arrayBuffer()),bytes);
+  await call(filePath,{token:foreign.token,status:404});
+  await call(vehicleDoc+"/"+doc.document_id+"/file",{token:fleet.token,status:404});
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM public.fleet_document_access_events WHERE organization_id=$1 AND document_id=$2",[a,doc.document_id])).rows[0].n,1);
   await call("/api/tenant/auth/logout",{method:"POST",token:driver.token,status:204});
   await call(root,{token:driver.token,status:401});
  }finally{
   try{if(server?.listening)await new Promise(resolve=>server.close(resolve));if(verified&&orgs.length){
-   for(const table of ["maintenance_reconciliations","maintenance_records","maintenance_financial_requests","vehicle_safety_withdrawals","fuel_budget_decisions","fuel_budget_submissions","fuel_budget_items","fuel_budget_proposals","trip_expense_evidence_claims","trip_advance_settlements","trip_expense_payments","trip_expense_requests","trip_execution","trip_dispatches","trip_authorizations","trips","vehicle_assignment_history","vehicles","user_sessions","organization_memberships","organizations"])await pool.query("DELETE FROM public."+table+" WHERE organization_id=ANY($1::bigint[])",[orgs]);
+   for(const table of ["fleet_document_access_events","fleet_document_files","fleet_documents","maintenance_reconciliations","maintenance_records","maintenance_financial_requests","vehicle_safety_withdrawals","fuel_budget_decisions","fuel_budget_submissions","fuel_budget_items","fuel_budget_proposals","trip_expense_evidence_claims","trip_advance_settlements","trip_expense_payments","trip_expense_requests","trip_execution","trip_dispatches","trip_authorizations","trips","vehicle_assignment_history","vehicles","user_sessions","organization_memberships","organizations"])await pool.query("DELETE FROM public."+table+" WHERE organization_id=ANY($1::bigint[])",[orgs]);
    if(users.length)await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);
   }}finally{await pool.end();}
  }

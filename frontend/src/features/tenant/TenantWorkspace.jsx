@@ -10,6 +10,7 @@ import {tripExpenseCategories} from "../fleet/trips/trip-expenses.js";
 import {fleetNavigationGroups} from "../fleet/components/fleet-navigation.js";
 import {driverSections} from "../driver/driver-workspace.js";
 import {financeSections} from "../finance/finance-workspace.js";
+import TenantDocuments from "./TenantDocuments.jsx";
 import MaintenanceFuelWorkspace from "./MaintenanceFuelWorkspace.jsx";
 import "../fleet/trips/trip-workspace.css";
 import "../driver/driver-dashboard.css";
@@ -18,7 +19,7 @@ import "../finance/finance-dashboard.css";
 const fleetItems=fleetNavigationGroups.flatMap(g=>g.items);
 const adminItems=[{id:"employees",label:"Employees",icon:"users"}];
 const initialPlan={vehicleId:"",purpose:"",origin:"",destination:"",departure:"",returnDate:"",budget:""};
-const supported={admin:["employees"],"Fleet Manager":["overview","vehicles","drivers","add-vehicle","trips","maintenance","financial-requests","fuel-planning"],Driver:["overview","trips","expenses"],"Finance Manager":["overview","trips","maintenance","fuel"]};
+const supported={admin:["employees"],"Fleet Manager":["overview","vehicles","drivers","add-vehicle","trips","maintenance","financial-requests","fuel-planning","documents"],Driver:["overview","trips","expenses","documents"],"Finance Manager":["overview","trips","maintenance","fuel"]};
 const call=(path,options)=>tenantRequest(apiFetch,sessionStorage.getItem("token"),path,options);
 function Field({label,name,type="text",required=true,...props}){return <label style={{display:"grid",gap:4}}>{label}<input name={name} type={type} required={required} {...props}/></label>;}
 function Action({label,onSubmit,children,busy}){
@@ -75,7 +76,7 @@ export default function TenantWorkspace({role}){
    const me=await call("/auth/me",{signal});if(me.profile.role!==role)throw Error("Workspace role unavailable.");
    const next={profile:me.profile,vehicles:[],employees:[],trips:[],expenses:[],balance:null};
    const loadPage=async(path,key)=>{const page=await call(path+"?limit=100",{signal});if(!Array.isArray(page[key]))throw Error("Invalid record register.");next[key]=page[key];if(page.nextCursor!==null)next.truncated=true;};
-   if(role==="Fleet Manager"&&["overview","vehicles","drivers","add-vehicle","trips","maintenance","financial-requests","fuel-planning"].includes(section)){await loadPage("/vehicles","vehicles");await loadPage("/drivers","employees");}
+   if(role==="Fleet Manager"&&["overview","vehicles","drivers","add-vehicle","trips","maintenance","financial-requests","fuel-planning","documents"].includes(section)){await loadPage("/vehicles","vehicles");await loadPage("/drivers","employees");}
    if(role==="admin"&&section==="employees")await loadPage("/employees","employees");
    if(["Fleet Manager","Driver","Finance Manager"].includes(role)&&["overview","trips","expenses"].includes(section))await loadPage("/trips","trips");
    if(selected){await loadPage("/trips/"+selected.trip_id+"/expenses","expenses");next.balance=(await call("/trips/"+selected.trip_id+"/balance",{signal})).balance;}
@@ -93,6 +94,7 @@ export default function TenantWorkspace({role}){
  {!data&&!error&&<p role="status">Loading organization records…</p>}
  {data&&<><p>Organization {data.profile.organizationId} · {data.profile.employeeId}</p>{data.truncated&&<Alert variant="warning">First 100 records shown. Further pagination is not yet connected.</Alert>}
  {!supported[role]?.includes(section)?<Card><p>This workspace is not connected in tenant-only mode.</p></Card>:selected?<><Button variant="secondary" disabled={busy} onClick={()=>{setSelected(null);refresh();}}>Back to trips</Button><Expenses trip={selected} records={data.expenses} balance={data.balance} role={role} run={run} busy={busy}/></>:<>
+ {section==="documents"&&<TenantDocuments role={role} profile={data.profile} vehicles={data.vehicles} drivers={data.employees} call={call}/>}
  {["maintenance","financial-requests","fuel-planning","fuel"].includes(section)&&<MaintenanceFuelWorkspace key={section} section={section} role={role} vehicles={data.vehicles} call={call}/>}
  {section==="overview"&&<Card><h3>Organization workspace</h3><p>Open the trip register to manage recorded journeys.</p><Button onClick={()=>navigate("trips")}>Open trips</Button></Card>}
  {["employees","drivers"].includes(section)&&<RecordList records={data.employees} render={e=><Card key={e.membership_id}><h3>{[e.firstname,e.lastname].filter(Boolean).join(" ")||e.employee_id}</h3><p>{e.employee_id} · {e.role} · {e.status}</p></Card>}/>}
