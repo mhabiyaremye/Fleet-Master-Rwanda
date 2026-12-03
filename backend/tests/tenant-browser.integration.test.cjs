@@ -13,11 +13,18 @@ test("real Chromium tenant workflow persists records and isolates organizations"
  assert.equal(process.env.db_name,"fleet_master_assignment_test");
  process.env.JWT_SECRET=randomBytes(48).toString("hex");
  process.env.TENANT_ONLY_MODE="true";process.env.SERVE_FRONTEND="true";
- const pool=require("../src/config/database.js"),bcrypt=require("bcryptjs");
+ assert.ok(process.env.TEST_TENANT_RUNTIME_PASSWORD,"Dedicated test runtime password required");
+ const {Pool}=require("pg");
+ const pool=new Pool({host:process.env.db_host,port:Number(process.env.db_port||5432),database:process.env.db_name,user:process.env.db_user,password:process.env.db_password});
+ process.env.DB_USER="fleet_master_runtime";process.env.DB_PASSWORD=process.env.TEST_TENANT_RUNTIME_PASSWORD;
+ const runtimePool=require("../src/config/database.js"),bcrypt=require("bcryptjs");
  const orgs=[],users=[];let server,verified=false;
  const tag=randomBytes(8).toString("hex"),password=randomBytes(24).toString("hex");
  try{
   assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name,"fleet_master_assignment_test");verified=true;
+  assert.equal((await runtimePool.query("SELECT session_user AS name")).rows[0].name,"fleet_master_runtime");
+  await assert.rejects(runtimePool.query("SELECT * FROM public.vehicles"),e=>e.code==="42501");
+  await assert.rejects(runtimePool.query("CREATE TABLE public.forbidden_runtime_probe(id int)"),e=>e.code==="42501");
   const app=require("../src/app.js");
   server=app.listen(0,"127.0.0.1");await new Promise((resolve,reject)=>{server.once("listening",resolve);server.once("error",reject);});
   const origin="http://127.0.0.1:"+server.address().port;
@@ -48,6 +55,6 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   try{if(server?.listening)await new Promise(resolve=>server.close(resolve));if(verified&&orgs.length){
    for(const table of ["trip_expense_evidence_claims","trip_advance_settlements","trip_expense_payments","trip_expense_requests","trip_execution","trip_dispatches","trip_authorizations","trips","vehicle_assignment_history","vehicles","user_sessions","organization_memberships","organizations"])await pool.query("DELETE FROM public."+table+" WHERE organization_id=ANY($1::bigint[])",[orgs]);
    if(users.length)await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);
-  }}finally{await pool.end();}
+  }}finally{await Promise.all([runtimePool.end(),pool.end()]);}
  }
 });

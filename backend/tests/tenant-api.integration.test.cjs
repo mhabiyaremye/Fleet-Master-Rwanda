@@ -11,11 +11,18 @@ test("tenant-only HTTP workflow: company isolation, trip authorization, driver e
  assert.equal(process.env.db_name,"fleet_master_assignment_test");
  process.env.JWT_SECRET=randomBytes(48).toString("hex");
  process.env.TENANT_ONLY_MODE="true";
- const pool=require("../src/config/database.js"),bcrypt=require("bcryptjs");
+ assert.ok(process.env.TEST_TENANT_RUNTIME_PASSWORD,"Dedicated test runtime password required");
+ const {Pool}=require("pg");
+ const pool=new Pool({host:process.env.db_host,port:Number(process.env.db_port||5432),database:process.env.db_name,user:process.env.db_user,password:process.env.db_password});
+ process.env.DB_USER="fleet_master_runtime";process.env.DB_PASSWORD=process.env.TEST_TENANT_RUNTIME_PASSWORD;
+ const runtimePool=require("../src/config/database.js"),bcrypt=require("bcryptjs");
  const orgs=[],users=[];let server,verified=false;
  const tag=randomBytes(8).toString("hex"),password=randomBytes(24).toString("hex");
  try{
   assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name,"fleet_master_assignment_test");verified=true;
+  assert.equal((await runtimePool.query("SELECT session_user AS name")).rows[0].name,"fleet_master_runtime");
+  await assert.rejects(runtimePool.query("SELECT * FROM public.vehicles"),e=>e.code==="42501");
+  await assert.rejects(runtimePool.query("CREATE TABLE public.forbidden_runtime_probe(id int)"),e=>e.code==="42501");
   const app=require("../src/app.js");
   server=app.listen(0,"127.0.0.1");await new Promise((resolve,reject)=>{server.once("listening",resolve);server.once("error",reject);});
   const base="http://127.0.0.1:"+server.address().port;
@@ -42,14 +49,14 @@ test("tenant-only HTTP workflow: company isolation, trip authorization, driver e
   const {withTenantTransaction}=require("../src/middleware/tenant-transaction.js");
   const {verifyTenantToken}=require("../src/middleware/tenant-authentication.js");
   const access=verifyTenantToken(fleet.token,process.env.JWT_SECRET);
-  await withTenantTransaction(pool,{...access,allowedRoles:["Fleet Manager"]},async(client)=>{
+  await withTenantTransaction(runtimePool,{...access,allowedRoles:["Fleet Manager"]},async(client)=>{
    assert.equal((await client.query("SELECT current_user AS name")).rows[0].name,"fleet_master_operations");
    assert.equal((await client.query("SELECT count(*)::int AS n FROM public.vehicles")).rows[0].n,0);
   });
-  await assert.rejects(withTenantTransaction(pool,{...access,allowedRoles:["Fleet Manager"]},client=>client.query("SELECT password FROM public.users")),e=>e.code==="42501");
+  await assert.rejects(withTenantTransaction(runtimePool,{...access,allowedRoles:["Fleet Manager"]},client=>client.query("SELECT password FROM public.users")),e=>e.code==="42501");
   const v=(await call("/api/tenant/vehicles",{method:"POST",token:fleet.token,body:{plate_number:"T"+tag,make:"Test",model:"Test",year:2022,current_odometer:0,organization_id:b},status:201})).vehicle;
   const foreignVehicle=(await call("/api/tenant/vehicles",{method:"POST",token:foreign.token,body:{plate_number:"F"+tag,make:"Test",model:"Test",year:2022,current_odometer:0},status:201})).vehicle;
-  await withTenantTransaction(pool,{...access,allowedRoles:["Fleet Manager"]},async(client)=>{
+  await withTenantTransaction(runtimePool,{...access,allowedRoles:["Fleet Manager"]},async(client)=>{
    const rows=await client.query("SELECT vehicle_id FROM public.vehicles");assert.deepEqual(rows.rows,[{vehicle_id:v.vehicle_id}]);
    assert.equal((await client.query("UPDATE public.vehicles SET make='Denied' WHERE vehicle_id=$1",[foreignVehicle.vehicle_id])).rowCount,0);
   });
@@ -138,7 +145,7 @@ test("tenant-only HTTP workflow: company isolation, trip authorization, driver e
   await call(messages,{method:"POST",token:driver.token,body:{recipient_membership_id:fleet.membership,client_request_id:randomUUID(),subject:"Re: Trip update",body:"Acknowledged"},status:201});
   await call(messages,{method:"POST",token:driver.token,body:{recipient_membership_id:finance.membership,client_request_id:randomUUID(),subject:"No direct routing",body:"Denied"},status:404});
   const financeAccess=verifyTenantToken(finance.token,process.env.JWT_SECRET);
-  await withTenantTransaction(pool,{...financeAccess,allowedRoles:["Finance Manager"]},async(client)=>{
+  await withTenantTransaction(runtimePool,{...financeAccess,allowedRoles:["Finance Manager"]},async(client)=>{
    assert.equal((await client.query("SELECT count(*)::int AS n FROM public.tenant_messages")).rows[0].n,0);
   });
   await call("/api/tenant/auth/logout",{method:"POST",token:driver.token,status:204});
@@ -147,6 +154,6 @@ test("tenant-only HTTP workflow: company isolation, trip authorization, driver e
   try{if(server?.listening)await new Promise(resolve=>server.close(resolve));if(verified&&orgs.length){
    for(const table of ["tenant_messages","fleet_document_access_events","fleet_document_files","fleet_documents","maintenance_reconciliations","maintenance_records","maintenance_financial_requests","vehicle_safety_withdrawals","fuel_budget_decisions","fuel_budget_submissions","fuel_budget_items","fuel_budget_proposals","trip_expense_evidence_claims","trip_advance_settlements","trip_expense_payments","trip_expense_requests","trip_execution","trip_dispatches","trip_authorizations","trips","vehicle_assignment_history","vehicles","user_sessions","organization_memberships","organizations"])await pool.query("DELETE FROM public."+table+" WHERE organization_id=ANY($1::bigint[])",[orgs]);
    if(users.length)await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);
-  }}finally{await pool.end();}
+  }}finally{await Promise.all([runtimePool.end(),pool.end()]);}
  }
 });

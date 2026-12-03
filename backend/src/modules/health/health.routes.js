@@ -2,6 +2,7 @@
 
 const express = require("express");
 const pool = require("../../config/database.js");
+const {assertTenantRuntime}=require("../../config/tenant-runtime-guard.js");
 
 const router = express.Router();
 
@@ -17,6 +18,7 @@ router.get("/ready", async function (req, res) {
   res.set("Cache-Control", "no-store");
 
   try {
+    await assertTenantRuntime(pool);
     await pool.query({
       text: "SELECT 1",
       query_timeout: 3000,
