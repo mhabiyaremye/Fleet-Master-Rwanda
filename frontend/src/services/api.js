@@ -1,6 +1,7 @@
 
 import { expireRejectedSession } from "./session.js";
 
+export const tenantMode = import.meta.env.VITE_TENANT_ONLY_MODE === "true";
 const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || ""
 ).replace(/\/+$/, "");
@@ -10,7 +11,8 @@ export async function apiFetch(endpoint, options = {}) {
     ? endpoint
     : `/${endpoint}`;
 
-  const response = await fetch(`${API_BASE_URL}${path}`, options);
+  const mapped = tenantMode ? ({"/login":"/api/tenant/auth/login","/auth/me":"/api/tenant/auth/me","/logout":"/api/tenant/auth/logout"})[path] || path : path;
+  const response = await fetch(`${API_BASE_URL}${mapped}`, options);
   // Only authenticated requests can invalidate a session. Public login
   // failures and explicit logout have their own feedback paths.
   if (response.status === 401 && path !== "/logout") {

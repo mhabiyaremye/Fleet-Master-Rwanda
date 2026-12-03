@@ -25,6 +25,7 @@ if (process.env.RUN_AUTHENTICATION_API_INTEGRATION !== "1") {
 
   const testJwtSecret = randomBytes(48).toString("hex");
   process.env.JWT_SECRET = testJwtSecret;
+  process.env.TENANT_INTEGRATION_ENABLED = "true";
 
   const pool = require("../src/config/database.js");
   const bcrypt = require("bcryptjs");
@@ -584,6 +585,33 @@ if (process.env.RUN_AUTHENTICATION_API_INTEGRATION !== "1") {
     });
     assert.equal(result.status, 401);
     assert.equal((await result.json()).profile, undefined);
+  });
+
+  test("organization login uses membership role and rejects legacy route access",async()=>{
+    const tag=randomBytes(8).toString("hex"),orgs=[];
+    try{
+      for(const suffix of ["a","b"]){orgs.push((await pool.query("INSERT INTO public.organizations(display_name,slug,status) VALUES ('Auth tenant',$1,'active') RETURNING organization_id",[tag+"-"+suffix])).rows[0].organization_id);}
+      const [a,b]=orgs;
+      await pool.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,'DR-1','Driver','approved')",[a,users.approved.id]);
+      const post=(organizationId,password=fixturePassword)=>fetch(baseUrl+"/api/tenant/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:users.approved.email,password,organizationId}),signal:AbortSignal.timeout(10000)});
+      assert.equal((await post(b)).status,401);
+      assert.equal((await post(a,"incorrect")).status,401);
+      const response=await post(a);assert.equal(response.status,200);
+      const data=await response.json();assert.equal(data.role,"Driver");assert.equal(data.organizationId,a);
+      const claims=jwt.verify(data.token,testJwtSecret,{algorithms:["HS256"],audience:"fleet-master-tenant",issuer:"fleet-master"});
+      const headers={Authorization:"Bearer "+data.token};
+      const me=await fetch(baseUrl+"/api/tenant/auth/me",{headers});assert.equal(me.status,200);assert.equal((await me.json()).profile.role,"Driver");
+      for(const route of ["/vehicles","/auth/me","/fuel-planning","/get-all-users"])assert.equal((await fetch(baseUrl+route,{headers})).status,401);
+      // Even a validly signed legacy-shaped token with this scoped session is rejected.
+      const disguised=jwt.sign({userId:claims.userId,sid:claims.sid},testJwtSecret,{algorithm:"HS256",expiresIn:"8h"});
+      assert.equal((await fetch(baseUrl+"/vehicles",{headers:{Authorization:"Bearer "+disguised}})).status,401);
+      const legacy=await expectSuccessfulLogin(users.approved);
+      assert.equal((await fetch(baseUrl+"/api/tenant/auth/me",{headers:{Authorization:"Bearer "+legacy.response.data.token}})).status,401);
+      assert.equal((await fetch(baseUrl+"/api/tenant/auth/logout",{method:"POST",headers})).status,204);
+      assert.equal((await fetch(baseUrl+"/api/tenant/auth/me",{headers})).status,401);
+    }finally{
+      if(orgs.length){await pool.query("DELETE FROM public.user_sessions WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.organization_memberships WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}
+    }
   });
 
   test("administrator deletion requires authorization, exact confirmation and eligible status; preserves dependencies",async()=>{

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
-import { apiFetch } from "../../../services/api.js";
+import { apiFetch, tenantMode } from "../../../services/api.js";
 import AuthLayout from "../../../shared/layouts/AuthLayout.jsx";
 import Input from "../../../shared/components/Input.jsx";
 import Button from "../../../shared/components/Button.jsx";
@@ -9,6 +9,7 @@ import { resolveLoginDestination } from "./login-response.js";
 import "./login.css";
 
 export default function Login() {
+  const [organizationId,setOrganizationId]=useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [visible, setVisible] = useState(false);
@@ -38,7 +39,7 @@ export default function Login() {
         method: "POST",
         signal: controller.signal,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, ...(tenantMode?{organizationId}: {}) }),
       });
       const data = await response.json();
       if (controller.signal.aborted) return;
@@ -78,7 +79,7 @@ export default function Login() {
 
   return (
     <AuthLayout title="Sign in to FMR" description="Use your registered employee email and password."
-      footer={<>Don't have an account? <Link to="/create-account">Create an account</Link></>}>
+      footer={tenantMode ? <>Organization access is provisioned by your administrator.</> : <>Don't have an account? <Link to="/create-account">Create an account</Link></>}>
       {new URLSearchParams(location.search).get("session") === "expired" && (
         <Alert variant="warning" title="Session no longer available">Please sign in again. If you were saving changes, check the relevant records before repeating the operation.</Alert>
       )}
@@ -86,6 +87,7 @@ export default function Login() {
         <Alert variant="warning" title="Signed out of this browser">Server session revocation could not be confirmed. If you suspect another person has your session token, contact your administrator.</Alert>
       )}
       <form className="fmr-login-form" onSubmit={handleLogin}>
+        {tenantMode&&<Input label="Organization ID" name="organizationId" inputMode="numeric" pattern="[1-9][0-9]{0,18}" required value={organizationId} disabled={pending} onChange={e=>setOrganizationId(e.target.value)}/>}
         <Input labelIcon="mail" label="Employee email" name="email" type="email" autoComplete="username" placeholder="name@company.com"
           required value={email} disabled={pending} onChange={(event) => setEmail(event.target.value)} />
         <Input labelIcon="lock" label="Password" name="password" type={visible ? "text" : "password"}

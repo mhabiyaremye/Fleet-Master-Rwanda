@@ -7,6 +7,8 @@ import RouteLoading from "./shared/components/RouteLoading.jsx";
 import Login from "./features/auth/login/login";
 import CreateAccount from "./features/auth/registration/create-account";
 import ProtectedRoute from "./routes/ProtectedRoute";
+import { tenantMode } from "./services/api.js";
+const TenantWorkspace=lazy(()=>import("./features/tenant/TenantWorkspace.jsx"));
 
 const AdminDashboard = lazy(() => import("./features/administration/admin.jsx"));
 const FleetManager = lazy(() => import("./features/fleet/fleet-manager.jsx"));
@@ -23,22 +25,22 @@ function App() {
             <Routes>
               {/* Public routes */}
               <Route path="/login" element={<Login />} />
-              <Route path="/create-account" element={<CreateAccount />} />
+              <Route path="/create-account" element={tenantMode?<Navigate to="/login" replace/>:<CreateAccount />} />
 
               {/* Admin protected route */}
               <Route element={<ProtectedRoute allowedRoles={["admin"]} />}>
-                <Route path="/admin" element={<AdminDashboard />} />
+                <Route path="/admin" element={tenantMode?<TenantWorkspace role="admin"/>:<AdminDashboard />} />
               </Route>
 
               {/* Fleet Manager protected route */}
               <Route element={<ProtectedRoute allowedRoles={["Fleet Manager"]} />}>
-                <Route path="/fleet-manager" element={<FleetManager />} />
+                <Route path="/fleet-manager" element={tenantMode?<TenantWorkspace role="Fleet Manager"/>:<FleetManager />} />
               </Route>
               <Route element={<ProtectedRoute allowedRoles={["Driver"]} />}>
-                <Route path="/driver" element={<DriverDashboard />} />
+                <Route path="/driver" element={tenantMode?<TenantWorkspace role="Driver"/>:<DriverDashboard />} />
               </Route>
               <Route element={<ProtectedRoute allowedRoles={["Finance Manager"]} />}>
-                <Route path="/finance-manager" element={<FinanceDashboard />} />
+                <Route path="/finance-manager" element={tenantMode?<TenantWorkspace role="Finance Manager"/>:<FinanceDashboard />} />
               </Route>
               <Route path="/" element={<Navigate to="/login" replace />} />
             </Routes>

@@ -87,7 +87,7 @@ async function verifyLoginPassword(password, user) {
   // Preserve compatibility with accounts using other cost factors.
   return bcrypt.compare(password, storedHash);
 }
-async function login({ email, password, deviceInfo } = {}) {
+async function verifyCredentials({ email, password } = {}) {
   if (typeof email !== "string" || typeof password !== "string") {
     return invalidInput();
   }
@@ -132,6 +132,12 @@ const passwordMatches = await verifyLoginPassword(
     return invalidCredentials();
   }
 
+  return {user};
+}
+async function login({email,password,deviceInfo}={}) {
+  const verified=await verifyCredentials({email,password});
+  if(!verified.user)return verified;
+  const {user}=verified;
   const sessionId = randomUUID();
   const issuedAt = Math.floor(Date.now() / 1000);
   const expiresAt = new Date(issuedAt * 1000 + SESSION_LIFETIME_MS);
@@ -160,4 +166,4 @@ const passwordMatches = await verifyLoginPassword(
   };
 }
 
-module.exports = { login };
+module.exports = { login, verifyCredentials, invalidCredentials, invalidInput };

@@ -850,6 +850,175 @@ test("tenant fuel drafts isolate vehicles, exact costs and finance visibility",a
  }
 });
 
+test("tenant trips bind current custody, reject overlap and isolate driver access",async()=>{
+ const database="fleet_master_assignment_test",pool=new Pool({...databaseConfig,database,max:3});
+ const {createOrganizationSession}=require("../src/modules/auth/organization-session.js");
+ const {assignTenantVehicle,unassignTenantVehicle}=require("../src/modules/assignments/tenant-assignment.service.js");
+ const {createTenantTrip,listTenantTrips,getTenantTrip}=require("../src/modules/trips/tenant-trip.service.js");
+ const {TenantAccessDenied}=require("../src/middleware/tenant-transaction.js");
+ const tag=require("node:crypto").randomUUID(),orgs=[],users=[],vehicles=[];
+ const fails=code=>e=>e.code===code;
+ try{
+  assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name,database);
+  async function org(suffix){const id=(await pool.query("INSERT INTO public.organizations(display_name,slug,status) VALUES ('Trip test',$1,'active') RETURNING organization_id",[tag+"-"+suffix])).rows[0].organization_id;orgs.push(id);return id;}
+  async function member(o,suffix,role){
+   const legacy=tag+"-"+suffix;
+   const user=(await pool.query("INSERT INTO public.users(email,password,employee_id,role,status) VALUES ($1,'synthetic-only',$2,'admin','approved') RETURNING id",[legacy+"@example.invalid",legacy])).rows[0].id;users.push(user);
+   const membership=(await pool.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,$3,$4,'approved') RETURNING membership_id",[o,user,suffix,role])).rows[0].membership_id;
+   const session=await createOrganizationSession(pool,{verifiedUserId:user,organizationId:o});
+   return {membership,access:{identity:{userId:user,sid:session.sid},organizationId:o}};
+  }
+  async function vehicle(o,suffix){const id=(await pool.query("INSERT INTO public.vehicles(organization_id,plate_number,make,model,year) VALUES ($1,$2,'Test','Test',2022) RETURNING vehicle_id",[o,"T"+tag.slice(0,10)+suffix])).rows[0].vehicle_id;vehicles.push(id);return id;}
+  const a=await org("a"),b=await org("b"),fleet=await member(a,"fleet","Fleet Manager"),driver=await member(a,"driver","Driver"),other=await member(a,"other","Driver"),foreign=await member(b,"foreign","Fleet Manager");
+  const v=await vehicle(a,"A"),outside=await vehicle(b,"B");
+  const assignment=await assignTenantVehicle(pool,fleet.access,v,driver.membership);
+  const plan={vehicle_id:v,driver_membership_id:driver.membership,assignment_id:assignment.assignment_id,purpose:"Synthetic delivery",origin:"Kigali",destination:"Musanze",departure_date:"2027-01-05",return_date:"2027-01-06",estimated_budget:"150000.25"};
+  await assert.rejects(createTenantTrip(pool,fleet.access,{...plan,vehicle_id:outside}),fails("NOT_FOUND"));
+  await assert.rejects(createTenantTrip(pool,fleet.access,{...plan,driver_membership_id:other.membership}),fails("TRIP_CONFLICT"));
+  await assert.rejects(createTenantTrip(pool,driver.access,plan),TenantAccessDenied);
+  const race=await Promise.allSettled([createTenantTrip(pool,fleet.access,plan),createTenantTrip(pool,fleet.access,plan)]);
+  assert.equal(race.filter(r=>r.status==="fulfilled").length,1);
+  assert.equal(race.filter(r=>r.status==="rejected"&&r.reason.code==="TRIP_CONFLICT").length,1);
+  const trip=race.find(r=>r.status==="fulfilled").value;
+  assert.equal(trip.status,"planned");assert.equal(trip.estimated_budget,"150000.25");
+  assert.equal((await getTenantTrip(pool,driver.access,trip.trip_id)).trip_id,trip.trip_id);
+  assert.equal(await getTenantTrip(pool,other.access,trip.trip_id),null);
+  assert.equal(await getTenantTrip(pool,foreign.access,trip.trip_id),null);
+  assert.deepEqual(await listTenantTrips(pool,other.access),{trips:[],nextCursor:null});
+  const next=await createTenantTrip(pool,fleet.access,{...plan,departure_date:"2027-01-07",return_date:"2027-01-07"});
+  assert.equal((await listTenantTrips(pool,driver.access,{limit:1})).nextCursor,trip.trip_id);
+  assert.equal((await listTenantTrips(pool,driver.access,{after:trip.trip_id})).trips[0].trip_id,next.trip_id);
+  const {submitTenantTrip,decideTenantTrip,dispatchTenantTrip}=require("../src/modules/trips/tenant-trip.service.js");
+  const finance=await member(a,"finance","Finance Manager");
+  assert.equal(await getTenantTrip(pool,finance.access,trip.trip_id),null);
+  await assert.rejects(dispatchTenantTrip(pool,fleet.access,trip.trip_id,{safety_confirmed:true,readiness_note:"Synthetic check",starting_odometer:0}),fails("TRIP_CONFLICT"));
+  await submitTenantTrip(pool,fleet.access,trip.trip_id);
+  assert.equal((await getTenantTrip(pool,finance.access,trip.trip_id)).status,"submitted");
+  await assert.rejects(decideTenantTrip(pool,finance.access,trip.trip_id,{decision:"approved",approved_amount:"150000.26",decision_note:"Too high"}),fails("INVALID_INPUT"));
+  await assert.rejects(decideTenantTrip(pool,fleet.access,trip.trip_id,{decision:"approved",approved_amount:"100",decision_note:"No"}),TenantAccessDenied);
+  const approved=await decideTenantTrip(pool,finance.access,trip.trip_id,{decision:"approved",approved_amount:"120000.10",decision_note:"Synthetic approval"});
+  assert.equal(approved.status,"authorized");assert.equal(approved.approved_amount,"120000.10");
+  const now=(await pool.query("SELECT to_char(clock_timestamp() AT TIME ZONE 'Africa/Kigali','YYYY-MM-DD') AS date")).rows[0].date;
+  // A separate trip with a current schedule. Keep the fixture deterministic across dates.
+  await pool.query("UPDATE public.trips SET departure_date=$2,return_date=$2 WHERE trip_id=$1",[trip.trip_id,now]);
+  const dispatch={safety_confirmed:true,readiness_note:"Synthetic predeparture check",starting_odometer:0};
+  const dispatched=await dispatchTenantTrip(pool,fleet.access,trip.trip_id,dispatch);
+  assert.equal(dispatched.status,"dispatched");
+  await assert.rejects(dispatchTenantTrip(pool,fleet.access,trip.trip_id,dispatch),fails("TRIP_CONFLICT"));
+  await assert.rejects(unassignTenantVehicle(pool,fleet.access,v,assignment.assignment_id),e=>e.code==="ASSIGNMENT_CONFLICT");
+  const {acknowledgeTenantTrip,reportTenantTripReturn,completeTenantTrip}=require("../src/modules/trips/tenant-trip.service.js");
+  const {submitTripExpense,reviewTripExpense,decideTripExpense,listTripExpenses}=require("../src/modules/trips/trip-expense.service.js");
+  const advance={funding_mode:"advance",category:"Lunch",expense_date:now,requested_amount:"5000.00",justification:"Synthetic meal allowance",client_request_id:require("node:crypto").randomUUID()};
+  await assert.rejects(submitTripExpense(pool,other.access,trip.trip_id,advance),fails("NOT_FOUND"));
+  const expense=await submitTripExpense(pool,driver.access,trip.trip_id,advance);
+  await assert.rejects(submitTripExpense(pool,driver.access,trip.trip_id,advance),fails("EXPENSE_CONFLICT"));
+  assert.deepEqual(await listTripExpenses(pool,finance.access,trip.trip_id),{expenses:[],nextCursor:null});
+  await assert.rejects(decideTripExpense(pool,finance.access,trip.trip_id,expense.expense_id,{decision:"approve",approved_amount:"5000",decision_note:"Review"}),fails("EXPENSE_CONFLICT"));
+  await reviewTripExpense(pool,fleet.access,trip.trip_id,expense.expense_id,{decision:"endorse",review_note:"Work-related"});
+  const paidRequest=await decideTripExpense(pool,finance.access,trip.trip_id,expense.expense_id,{decision:"approve",approved_amount:"5000",decision_note:"Authorized, not paid"});
+  assert.equal(paidRequest.status,"approved");assert.equal(paidRequest.approved_amount,"5000.00");
+  const {recordTripExpensePayment,settleTripAdvance,getTripExpenseBalance}=require("../src/modules/trips/trip-expense.service.js");
+  assert.equal((await getTripExpenseBalance(pool,driver.access,trip.trip_id)).paid,"0.00");
+  const payment={payment_confirmed:true,amount:"5000.00",payment_reference:"SYNTHETIC-PAY-1"};
+  await assert.rejects(recordTripExpensePayment(pool,finance.access,trip.trip_id,expense.expense_id,{...payment,amount:"5000.01"}),fails("EXPENSE_CONFLICT"));
+  await assert.rejects(recordTripExpensePayment(pool,driver.access,trip.trip_id,expense.expense_id,payment),TenantAccessDenied);
+  const paymentRace=await Promise.allSettled([recordTripExpensePayment(pool,finance.access,trip.trip_id,expense.expense_id,payment),recordTripExpensePayment(pool,finance.access,trip.trip_id,expense.expense_id,payment)]);
+  assert.equal(paymentRace.filter(r=>r.status==="fulfilled").length,1);
+  assert.equal(paymentRace.filter(r=>r.status==="rejected"&&r.reason.code==="EXPENSE_CONFLICT").length,1);
+  assert.equal((await getTripExpenseBalance(pool,driver.access,trip.trip_id)).outstanding_advance,"5000.00");
+  await assert.rejects(acknowledgeTenantTrip(pool,other.access,trip.trip_id),fails("NOT_FOUND"));
+  assert.equal((await acknowledgeTenantTrip(pool,driver.access,trip.trip_id)).status,"in progress");
+  await assert.rejects(unassignTenantVehicle(pool,fleet.access,v,assignment.assignment_id),e=>e.code==="ASSIGNMENT_CONFLICT");
+  const reimbursement=await submitTripExpense(pool,driver.access,trip.trip_id,{...advance,funding_mode:"reimbursement",category:"Dinner",requested_amount:"120000.00",evidence_reference:"Synthetic receipt",client_request_id:require("node:crypto").randomUUID()});
+  await reviewTripExpense(pool,fleet.access,trip.trip_id,reimbursement.expense_id,{decision:"endorse",review_note:"Review"});
+  await assert.rejects(decideTripExpense(pool,finance.access,trip.trip_id,reimbursement.expense_id,{decision:"approve",approved_amount:"120000.00",decision_note:"Over budget"}),fails("EXPENSE_CONFLICT"));
+  await decideTripExpense(pool,finance.access,trip.trip_id,reimbursement.expense_id,{decision:"approve",approved_amount:"6000.00",decision_note:"Partial approval"});
+  const reimbursePayment={payment_confirmed:true,amount:"6000.00",payment_reference:"SYNTHETIC-PAY-2"};
+  await assert.rejects(recordTripExpensePayment(pool,finance.access,trip.trip_id,reimbursement.expense_id,reimbursePayment),fails("EXPENSE_CONFLICT"));
+  const settlement={accounted_amount:"4000.00",returned_amount:"1000.00",evidence_reference:"Synthetic advance receipt",return_reference:"SYNTHETIC-RETURN",return_confirmed:true,settlement_note:"Synthetic evidence and return checked"};
+  await assert.rejects(settleTripAdvance(pool,finance.access,trip.trip_id,expense.expense_id,{...settlement,returned_amount:"999.99"}),fails("EXPENSE_CONFLICT"));
+  await settleTripAdvance(pool,finance.access,trip.trip_id,expense.expense_id,settlement);
+  await assert.rejects(settleTripAdvance(pool,finance.access,trip.trip_id,expense.expense_id,settlement),fails("EXPENSE_CONFLICT"));
+  await recordTripExpensePayment(pool,finance.access,trip.trip_id,reimbursement.expense_id,reimbursePayment);
+  const duplicate=await submitTripExpense(pool,driver.access,trip.trip_id,{...advance,funding_mode:"reimbursement",category:"Lunch",requested_amount:"1000.00",evidence_reference:" SYNTHETIC ADVANCE RECEIPT ",client_request_id:require("node:crypto").randomUUID()});
+  await reviewTripExpense(pool,fleet.access,trip.trip_id,duplicate.expense_id,{decision:"endorse",review_note:"Review"});
+  await decideTripExpense(pool,finance.access,trip.trip_id,duplicate.expense_id,{decision:"approve",approved_amount:"1000",decision_note:"Review"});
+  await assert.rejects(recordTripExpensePayment(pool,finance.access,trip.trip_id,duplicate.expense_id,{...reimbursePayment,amount:"1000",payment_reference:"SYNTHETIC-PAY-3"}),fails("EXPENSE_CONFLICT"));
+  const balance=await getTripExpenseBalance(pool,driver.access,trip.trip_id);
+  assert.deepEqual(balance,{approved:"12000.00",paid:"11000.00",returned:"1000.00",accounted:"10000.00",outstanding_advance:"0.00",approved_unpaid:"1000.00"});
+  await assert.rejects(getTripExpenseBalance(pool,other.access,trip.trip_id),fails("NOT_FOUND"));
+  assert.equal((await reportTenantTripReturn(pool,driver.access,trip.trip_id,{final_odometer:10,return_note:"Returned"})).status,"return reported");
+  assert.equal((await completeTenantTrip(pool,fleet.access,trip.trip_id,{completion_note:"Return verified"})).status,"completed");
+  assert.equal((await pool.query("SELECT current_odometer FROM public.vehicles WHERE vehicle_id=$1",[v])).rows[0].current_odometer,10);
+  await unassignTenantVehicle(pool,fleet.access,v,assignment.assignment_id);
+  await assert.rejects(createTenantTrip(pool,fleet.access,{...plan,departure_date:"2027-01-08",return_date:"2027-01-08"}),fails("TRIP_CONFLICT"));
+ }finally{
+  try{if(orgs.length){await pool.query("DELETE FROM public.trip_expense_evidence_claims WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.trip_advance_settlements WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.trip_expense_payments WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.trip_expense_requests WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.trip_execution WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.trip_dispatches WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.trip_authorizations WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.trips WHERE organization_id=ANY($1::bigint[])",[orgs]);}if(vehicles.length){await pool.query("DELETE FROM public.vehicle_assignment_history WHERE vehicle_id=ANY($1::int[])",[vehicles]);await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[vehicles]);}if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
+ }
+});
+
+test("document registers separate vehicle and driver ownership and review",async()=>{
+ const database="fleet_master_assignment_test",pool=new Pool({...databaseConfig,database,max:3});
+ const {createOrganizationSession}=require("../src/modules/auth/organization-session.js");
+ const {registerTenantDocument,listTenantDocuments,reviewTenantDocument}=require("../src/modules/documents/tenant-document.service.js");
+ const {TenantAccessDenied}=require("../src/middleware/tenant-transaction.js");
+ const tag=require("node:crypto").randomUUID(),orgs=[],users=[],vehicles=[];
+ const fails=code=>e=>e.code===code;
+ try{
+  assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name,database);
+  async function org(suffix){const id=(await pool.query("INSERT INTO public.organizations(display_name,slug,status) VALUES ('Documents test',$1,'active') RETURNING organization_id",[tag+"-"+suffix])).rows[0].organization_id;orgs.push(id);return id;}
+  async function member(o,suffix,role){
+   const user=(await pool.query("INSERT INTO public.users(email,password,role,status) VALUES ($1,'synthetic-only','admin','approved') RETURNING id",[tag+"-"+suffix+"@example.invalid"])).rows[0].id;users.push(user);
+   const membership=(await pool.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,$3,$4,'approved') RETURNING membership_id",[o,user,suffix,role])).rows[0].membership_id;
+   const session=await createOrganizationSession(pool,{verifiedUserId:user,organizationId:o});return {membership,access:{identity:{userId:user,sid:session.sid},organizationId:o}};
+  }
+  async function vehicle(o,suffix){const id=(await pool.query("INSERT INTO public.vehicles(organization_id,plate_number,make,model,year) VALUES ($1,$2,'Test','Test',2022) RETURNING vehicle_id",[o,"D"+tag.slice(0,10)+suffix])).rows[0].vehicle_id;vehicles.push(id);return id;}
+  const a=await org("a"),b=await org("b"),fleet=await member(a,"fleet","Fleet Manager"),reviewer=await member(a,"reviewer","Fleet Manager"),driver=await member(a,"driver","Driver"),other=await member(a,"other","Driver"),foreign=await member(b,"foreign","Fleet Manager"),finance=await member(a,"finance","Finance Manager");
+  const v=await vehicle(a,"A"),outside=await vehicle(b,"B");
+  const licence={document_type:"Driving licence",document_reference:"Synthetic private licence",issued_date:"2000-01-01",expiry_date:"2001-01-01"};
+  const insurance={document_type:"Motor insurance",document_reference:"Synthetic vehicle policy",expiry_date:"2099-01-01"};
+  await assert.rejects(registerTenantDocument(pool,driver.access,"driver",other.membership,licence),fails("NOT_FOUND"));
+  await assert.rejects(registerTenantDocument(pool,fleet.access,"vehicle",outside,insurance),fails("NOT_FOUND"));
+  const d=await registerTenantDocument(pool,driver.access,"driver",driver.membership,{...licence,organization_id:b,status:"accepted"});
+  const vd=await registerTenantDocument(pool,fleet.access,"vehicle",v,insurance);
+  assert.equal(d.status,"submitted");assert.equal(d.expiry_state,"expired");
+  assert.equal(vd.expiry_state,"valid date");
+  const register=await listTenantDocuments(pool,fleet.access,"vehicle",v);
+  assert.deepEqual(register.documents.map(x=>x.document_id),[vd.document_id]);assert.ok(!JSON.stringify(register).includes(licence.document_reference));
+  assert.deepEqual((await listTenantDocuments(pool,fleet.access,"driver",driver.membership)).documents.map(x=>x.document_id),[d.document_id]);
+  await assert.rejects(listTenantDocuments(pool,foreign.access,"driver",driver.membership),fails("NOT_FOUND"));
+  await assert.rejects(listTenantDocuments(pool,other.access,"driver",driver.membership),fails("NOT_FOUND"));
+  await assert.rejects(listTenantDocuments(pool,finance.access,"driver",driver.membership),TenantAccessDenied);
+  const {quarantineDocumentFile,recordTrustedScanResult,getTenantDocumentFile,validateDocumentBytes}=require("../src/modules/documents/tenant-document.service.js");
+  const file={bytes:Buffer.from("%PDF-1.7\\nSynthetic fixture only; NOT a real screened document"),content_type:"application/pdf"};
+  await assert.rejects(quarantineDocumentFile(pool,other.access,"driver",driver.membership,d.document_id,file),fails("NOT_FOUND"));
+  const uploaded=await quarantineDocumentFile(pool,driver.access,"driver",driver.membership,d.document_id,file);
+  assert.equal(uploaded.scan_status,"pending");assert.equal(uploaded.byte_length,file.bytes.length);
+  assert.equal(Object.hasOwn(uploaded,"content_bytes"),false);
+  await assert.rejects(quarantineDocumentFile(pool,driver.access,"driver",driver.membership,d.document_id,file),fails("DOCUMENT_CONFLICT"));
+  await assert.rejects(getTenantDocumentFile(pool,fleet.access,"driver",driver.membership,d.document_id),fails("NOT_FOUND"));
+  await assert.rejects(recordTrustedScanResult(pool,{organizationId:a,documentId:d.document_id,sha256:"0".repeat(64),verdict:"clean",scannerReference:"Synthetic test"}),fails("DOCUMENT_CONFLICT"));
+  // Synthetic trusted adapter simulation only; never asserts real malware clearance.
+  await recordTrustedScanResult(pool,{organizationId:a,documentId:d.document_id,sha256:validateDocumentBytes(file.bytes,file.content_type),verdict:"clean",scannerReference:"Synthetic test fixture"});
+  assert.deepEqual((await getTenantDocumentFile(pool,fleet.access,"driver",driver.membership,d.document_id)).bytes,file.bytes);
+  assert.deepEqual((await getTenantDocumentFile(pool,driver.access,"driver",driver.membership,d.document_id)).bytes,file.bytes);
+  await assert.rejects(getTenantDocumentFile(pool,foreign.access,"driver",driver.membership,d.document_id),fails("NOT_FOUND"));
+  await assert.rejects(getTenantDocumentFile(pool,other.access,"driver",driver.membership,d.document_id),fails("NOT_FOUND"));
+  await assert.rejects(getTenantDocumentFile(pool,fleet.access,"vehicle",v,d.document_id),fails("NOT_FOUND"));
+  const vehicleFile=await quarantineDocumentFile(pool,fleet.access,"vehicle",v,vd.document_id,file);
+  await recordTrustedScanResult(pool,{organizationId:a,documentId:vehicleFile.document_id,sha256:validateDocumentBytes(file.bytes,file.content_type),verdict:"blocked",scannerReference:"Synthetic blocked fixture"});
+  await assert.rejects(getTenantDocumentFile(pool,fleet.access,"vehicle",v,vd.document_id),fails("NOT_FOUND"));
+  const audit=await pool.query("SELECT count(*)::int AS n FROM public.fleet_document_access_events WHERE organization_id=$1 AND document_id=$2",[a,d.document_id]);assert.equal(audit.rows[0].n,2);
+  const decision={decision:"accepted",review_note:"Synthetic metadata reviewed"};
+  await assert.rejects(reviewTenantDocument(pool,fleet.access,"vehicle",v,vd.document_id,decision),fails("DOCUMENT_CONFLICT"));
+  assert.equal((await reviewTenantDocument(pool,reviewer.access,"vehicle",v,vd.document_id,decision)).status,"accepted");
+  assert.equal((await reviewTenantDocument(pool,fleet.access,"driver",driver.membership,d.document_id,decision)).status,"accepted");
+  await assert.rejects(reviewTenantDocument(pool,fleet.access,"driver",driver.membership,d.document_id,decision),fails("DOCUMENT_CONFLICT"));
+ }finally{
+  try{if(orgs.length){await pool.query("DELETE FROM public.fleet_document_access_events WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.fleet_document_files WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.fleet_documents WHERE organization_id=ANY($1::bigint[])",[orgs]);}if(vehicles.length)await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[vehicles]);if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
+ }
+});
+
 // Close both database pools after all tests finish.
 test.after(async () => {
   await Promise.all([baselinePool.end(), runnerPool.end()]);

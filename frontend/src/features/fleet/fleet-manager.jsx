@@ -32,7 +32,8 @@ function FleetManager() {
 
   // Vehicle records and dashboard navigation
   const [vehicles, setVehicles] = useState([]);
-  const [fleetView, setFleetView] = useState("overview");
+  const [navigationState,setNavigationState]=useState({view:"overview",financialVehicleId:""});
+  const {view:fleetView,financialVehicleId}=navigationState;
   const [selectedDriverId, setSelectedDriverId] = useState(null);
   const [vehicleSaving, setVehicleSaving] = useState(false);
   const [vehicleSaveError, setVehicleSaveError] = useState("");
@@ -74,7 +75,6 @@ function FleetManager() {
 
   // Maintenance state
   const [maintenanceVehicleId, setMaintenanceVehicleId] = useState("");
-  const [financialVehicleId,setFinancialVehicleId]=useState("");
   const [maintenanceRecords, setMaintenanceRecords] = useState([]);
   const [maintenanceMessage, setMaintenanceMessage] = useState("");
   const [maintenanceLoading, setMaintenanceLoading] = useState(false);
@@ -650,13 +650,12 @@ function FleetManager() {
 
   const operationPending = vehicleSaving || assignmentSaving || unassigningVehicleId !== null || Boolean(maintenanceSaving) || fuelSaving;
 
-  function navigateFleet(view) {
+  function navigateFleet(view,vehicleId="") {
     if (vehicleSaveInFlight.current || assignmentInFlight.current || unassignmentInFlight.current ||
         maintenanceInFlight.current || fuelSaveInFlight.current) return false;
     if (view !== fleetView) closeVehicleDialog();
     setSelectedDriverId(null);
-    setFinancialVehicleId("");
-    setFleetView(view);
+    setNavigationState({view,financialVehicleId:view==="financial-requests"?String(vehicleId):""});
     return true;
   }
 
@@ -789,7 +788,7 @@ function FleetManager() {
             ================================================= */}
             {vehicleLoadState === "ready" && fleetView === "maintenance" && (
               <MaintenancePanel
-                onPrepareBudget={id=>{if(navigateFleet("financial-requests"))setFinancialVehicleId(String(id));}}
+                onPrepareBudget={id=>navigateFleet("financial-requests",id)}
                 vehicles={vehicles}
                 maintenanceVehicleId={maintenanceVehicleId}
                 maintenanceRecords={maintenanceRecords}

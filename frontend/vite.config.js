@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 const backendTarget = "http://localhost:3000";
 
 const apiRoutes = [
+  "/api/tenant",
   "/login",
   "/logout",
   "/auth/me",

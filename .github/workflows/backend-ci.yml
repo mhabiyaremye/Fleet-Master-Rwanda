@@ -14,7 +14,7 @@ jobs:
   backend-tests:
     name: Backend regression tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     defaults:
       run:
@@ -65,6 +65,10 @@ jobs:
             psql -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
           CREATE ROLE fleet_master_ci LOGIN PASSWORD 'ci_only_app_password'
             NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+          CREATE ROLE fleet_master_rls_probe NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
+          GRANT fleet_master_rls_probe TO fleet_master_ci;
+          CREATE ROLE fleet_master_operations NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
+          GRANT fleet_master_operations TO fleet_master_ci;
           CREATE DATABASE fleet_master_baseline_test OWNER fleet_master_ci;
           CREATE DATABASE fleet_master_runner_test OWNER fleet_master_ci;
           CREATE DATABASE fleet_master_assignment_test OWNER fleet_master_ci;
@@ -92,6 +96,22 @@ jobs:
           node scripts/migrate.cjs apply fleet_master_runner_test
           node scripts/migrate.cjs apply fleet_master_assignment_test
           node scripts/migrate.cjs apply fleet_master_admin_test
+
+      - name: Provision restricted tenant operational grants
+        env:
+          POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: |
+          PGPASSWORD=ci_only_app_password psql -h 127.0.0.1 -p "$POSTGRES_PORT" -U fleet_master_ci -d fleet_master_assignment_test -v ON_ERROR_STOP=1 -f database/privileges/tenant-operations.sql
+
+      - name: Install locked frontend dependencies for browser integration
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build tenant integration frontend
+        working-directory: frontend
+        env:
+          VITE_TENANT_ONLY_MODE: 'true'
+        run: npm run build
 
       - name: Run complete backend regression suite
         run: |
