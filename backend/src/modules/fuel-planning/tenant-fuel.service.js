@@ -70,4 +70,50 @@ async function getTenantFuelBudget(pool,access,proposalId){
   return {...proposal,items};
  });
 }
-module.exports={validateFuelDraft,createTenantFuelDraft,listTenantFuelBudgets,getTenantFuelBudget,FuelBudgetError};
+function conflict(){throw new FuelBudgetError("FUEL_BUDGET_CONFLICT");}
+async function lockProposal(client,org,id){
+ const {rows:[p]}=await client.query("SELECT proposal_id,to_char(budget_month,'YYYY-MM') AS budget_month,justification,status,creator_membership_id::text AS creator_membership_id FROM public.fuel_budget_proposals WHERE organization_id=$1 AND proposal_id=$2 FOR UPDATE",[org,id]);
+ if(!p)throw new FuelBudgetError("NOT_FOUND");
+ return p;
+}
+async function verifiedSnapshot(client,org,p){
+ // Include all proposal items to detect incomplete transitional ownership.
+ const {rows}=await client.query("SELECT organization_id::text AS organization_id,vehicle_id,energy_type,requested_litres,price_per_litre,requested_kwh,price_per_kwh,is_included,estimated_cost FROM public.fuel_budget_items WHERE proposal_id=$1 ORDER BY vehicle_id LIMIT 501 FOR SHARE",[p.proposal_id]);
+ if(rows.some(i=>i.organization_id!==org))conflict();
+ const draft=validateFuelDraft({budget_month:p.budget_month,justification:p.justification,items:rows});
+ if(draft.total==="0.00"||rows.some((i,index)=>i.estimated_cost!==draft.items[index].estimated_cost))conflict();
+ const vehicles=await client.query("SELECT vehicle_id FROM public.vehicles WHERE organization_id=$1 AND vehicle_id=ANY($2::int[]) ORDER BY vehicle_id FOR SHARE",[org,draft.items.map(i=>i.vehicle_id)]);
+ if(vehicles.rowCount!==draft.items.length)conflict();
+ return draft;
+}
+async function submitTenantFuelBudget(pool,access,proposalId){
+ const id=integer(proposalId,1,2147483647);
+ return transaction(pool,access,["Fleet Manager"],async(client,ctx)=>{
+  const org=ctx.organizationId,p=await lockProposal(client,org,id);
+  if(p.status!=="draft"||p.creator_membership_id!==ctx.membershipId)conflict();
+  const snapshot=await verifiedSnapshot(client,org,p);
+  const result=await client.query("INSERT INTO public.fuel_budget_submissions(organization_id,proposal_id,submitted_by_membership_id,submitted_total,snapshot) VALUES ($1,$2,$3,$4,$5::jsonb) RETURNING submitted_at,submitted_total",[org,id,ctx.membershipId,snapshot.total,JSON.stringify(snapshot)]);
+  const updated=await client.query("UPDATE public.fuel_budget_proposals SET status='submitted',updated_at=clock_timestamp() WHERE organization_id=$1 AND proposal_id=$2 AND status='draft'",[org,id]);
+  if(updated.rowCount!==1)conflict();
+  return {proposal_id:id,status:"submitted",...result.rows[0]};
+ });
+}
+async function decideTenantFuelBudget(pool,access,proposalId,input){
+ const id=integer(proposalId,1,2147483647),decision=input?.decision,note=input?.decision_note;
+ if(!["approved","rejected"].includes(decision)||typeof note!=="string"||!note.trim()||Array.from(note.trim()).length>2000||note.includes("\x00"))invalid();
+ return transaction(pool,access,["Finance Manager"],async(client,ctx)=>{
+  const org=ctx.organizationId,p=await lockProposal(client,org,id);
+  if(p.status!=="submitted"||p.creator_membership_id===ctx.membershipId)conflict();
+  const {rows:[submission]}=await client.query("SELECT submitted_by_membership_id::text AS submitter,submitted_total,snapshot FROM public.fuel_budget_submissions WHERE organization_id=$1 AND proposal_id=$2 FOR SHARE",[org,id]);
+  if(!submission||submission.submitter===ctx.membershipId)conflict();
+  const current=await verifiedSnapshot(client,org,p);
+  const same=await client.query("SELECT $1::jsonb=$2::jsonb AS matches",[JSON.stringify(current),JSON.stringify(submission.snapshot)]);
+  if(!same.rows[0].matches||current.total!==submission.submitted_total)conflict();
+  const result=await client.query("INSERT INTO public.fuel_budget_decisions(organization_id,proposal_id,decided_by_membership_id,decision,decision_note) VALUES ($1,$2,$3,$4,$5) RETURNING decided_at,decision,decision_note",[org,id,ctx.membershipId,decision,note.trim()]);
+  const updated=await client.query("UPDATE public.fuel_budget_proposals SET status=$3,updated_at=clock_timestamp() WHERE organization_id=$1 AND proposal_id=$2 AND status='submitted'",[org,id,decision]);
+  if(updated.rowCount!==1)conflict();
+  return {proposal_id:id,status:decision,submitted_total:submission.submitted_total,...result.rows[0]};
+ });
+}
+module.exports={validateFuelDraft,createTenantFuelDraft,listTenantFuelBudgets,getTenantFuelBudget,submitTenantFuelBudget,decideTenantFuelBudget,FuelBudgetError};
+
