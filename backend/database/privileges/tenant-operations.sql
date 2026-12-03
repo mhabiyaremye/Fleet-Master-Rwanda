@@ -24,4 +24,7 @@ GRANT SELECT,INSERT ON public.fleet_document_files TO fleet_master_operations;
 GRANT UPDATE (content_type) ON public.fleet_document_files TO fleet_master_operations;
 GRANT SELECT,INSERT ON public.fleet_document_access_events TO fleet_master_operations;
 GRANT USAGE ON SEQUENCE public.fleet_documents_document_id_seq,public.fleet_document_access_events_event_id_seq TO fleet_master_operations;
+GRANT SELECT,INSERT ON public.tenant_messages TO fleet_master_operations;
+GRANT UPDATE (read_at) ON public.tenant_messages TO fleet_master_operations;
+GRANT USAGE ON SEQUENCE public.tenant_messages_message_id_seq TO fleet_master_operations;
 COMMIT;

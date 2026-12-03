@@ -1,6 +1,6 @@
 "use strict";
 const {resolveOrganizationContext,validOrganizationId}=require("./organization-context.js");
-const operationalTables=["vehicles","vehicle_assignment_history","maintenance_records","fuel_budget_proposals","fuel_budget_items","vehicle_safety_withdrawals","maintenance_financial_requests","maintenance_reconciliations","fuel_budget_submissions","fuel_budget_decisions","trips","trip_authorizations","trip_dispatches","trip_execution","trip_expense_requests","trip_expense_payments","trip_advance_settlements","trip_expense_evidence_claims","fleet_documents","fleet_document_files","fleet_document_access_events"];
+const operationalTables=["vehicles","vehicle_assignment_history","maintenance_records","fuel_budget_proposals","fuel_budget_items","vehicle_safety_withdrawals","maintenance_financial_requests","maintenance_reconciliations","fuel_budget_submissions","fuel_budget_decisions","trips","trip_authorizations","trip_dispatches","trip_execution","trip_expense_requests","trip_expense_payments","trip_advance_settlements","trip_expense_evidence_claims","fleet_documents","fleet_document_files","fleet_document_access_events","tenant_messages"];
 const knownRoles=new Set(["admin","Fleet Manager","Finance Manager","Driver"]);
 class TenantAccessDenied extends Error {
  constructor(){super("Organization access denied");this.name="TenantAccessDenied";this.code="TENANT_ACCESS_DENIED";}

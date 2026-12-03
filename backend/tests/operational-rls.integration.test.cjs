@@ -3,7 +3,7 @@ const {test}=require("node:test");
 const assert=require("node:assert/strict");
 const {Pool}=require("pg");
 const {randomBytes}=require("node:crypto");
-const tables=["vehicles","vehicle_assignment_history","maintenance_records","fuel_budget_proposals","fuel_budget_items","vehicle_safety_withdrawals","maintenance_financial_requests","maintenance_reconciliations","fuel_budget_submissions","fuel_budget_decisions","trips","trip_authorizations","trip_dispatches","trip_execution","trip_expense_requests","trip_expense_payments","trip_advance_settlements","trip_expense_evidence_claims","fleet_documents","fleet_document_files","fleet_document_access_events"];
+const tables=["vehicles","vehicle_assignment_history","maintenance_records","fuel_budget_proposals","fuel_budget_items","vehicle_safety_withdrawals","maintenance_financial_requests","maintenance_reconciliations","fuel_budget_submissions","fuel_budget_decisions","trips","trip_authorizations","trip_dispatches","trip_execution","trip_expense_requests","trip_expense_payments","trip_advance_settlements","trip_expense_evidence_claims","fleet_documents","fleet_document_files","fleet_document_access_events","tenant_messages"];
 test("nonowner role is confined by PostgreSQL operational row policies",async()=>{
  assert.equal(process.env.RUN_OPERATIONAL_RLS_INTEGRATION,"1");
  assert.ok(!process.env.DATABASE_URL);

@@ -14,6 +14,7 @@ const execution=require("../maintenance/authorized-maintenance.service.js");
 const reconciliation=require("../maintenance/maintenance-reconciliation.service.js");
 const fuel=require("../fuel-planning/tenant-fuel.service.js");
 const documents=require("../documents/tenant-document.service.js");
+const messages=require("../communications/tenant-message.service.js");
 const router=express.Router();
 router.use((req,res,next)=>{res.set("Cache-Control","no-store");next();});
 router.use(authenticateTenant);
@@ -107,4 +108,8 @@ router.use((error,req,res,next)=>{
  if(error.status===415)return res.status(415).json({success:false,code:"UNSUPPORTED_CONTENT"});
  return next(error);
 });
+router.get("/message-contacts",endpoint((r,a)=>messages.listMessageRecipients(pool,a,page(r))));
+router.get("/messages",endpoint((r,a)=>messages.listMessages(pool,a,{...page(r),box:r.query.box})));
+router.post("/messages",endpoint((r,a)=>messages.sendMessage(pool,a,r.body),{status:201,key:"message"}));
+router.post("/messages/:messageId/read",endpoint((r,a)=>messages.acknowledgeMessage(pool,a,r.params.messageId),{key:"message"}));
 module.exports=router;
