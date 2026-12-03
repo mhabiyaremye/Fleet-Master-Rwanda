@@ -121,11 +121,31 @@ test("tenant-only HTTP workflow: company isolation, trip authorization, driver e
   await call(filePath,{token:foreign.token,status:404});
   await call(vehicleDoc+"/"+doc.document_id+"/file",{token:fleet.token,status:404});
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM public.fleet_document_access_events WHERE organization_id=$1 AND document_id=$2",[a,doc.document_id])).rows[0].n,1);
+  const messages="/api/tenant/messages",clientRequest=randomUUID();
+  const payload={recipient_membership_id:driver.membership,client_request_id:clientRequest,subject:"Trip update",body:"Synthetic operational message"};
+  const sent=(await call(messages,{method:"POST",token:fleet.token,body:payload,status:201})).message;
+  assert.equal((await call(messages,{method:"POST",token:fleet.token,body:payload,status:201})).message.message_id,sent.message_id);
+  await call(messages,{method:"POST",token:fleet.token,body:{...payload,body:"Changed retry"},status:409});
+  await call(messages,{method:"POST",token:fleet.token,body:{...payload,recipient_membership_id:foreign.membership,client_request_id:randomUUID()},status:404});
+  assert.equal((await call(messages+"?box=inbox",{token:driver.token})).messages[0].message_id,sent.message_id);
+  assert.equal((await call(messages+"?box=inbox",{token:finance.token})).messages.length,0);
+  assert.equal((await call(messages+"?box=inbox",{token:foreign.token})).messages.length,0);
+  await call(messages+"/"+sent.message_id+"/read",{method:"POST",token:finance.token,body:{},status:404});
+  await call(messages+"/"+sent.message_id+"/read",{method:"POST",token:fleet.token,body:{},status:404});
+  const acknowledged=(await call(messages+"/"+sent.message_id+"/read",{method:"POST",token:driver.token,body:{}})).message;
+  assert.ok(acknowledged.read_at);
+  assert.equal((await call(messages+"?box=sent",{token:fleet.token})).messages[0].read_at,acknowledged.read_at);
+  await call(messages,{method:"POST",token:driver.token,body:{recipient_membership_id:fleet.membership,client_request_id:randomUUID(),subject:"Re: Trip update",body:"Acknowledged"},status:201});
+  await call(messages,{method:"POST",token:driver.token,body:{recipient_membership_id:finance.membership,client_request_id:randomUUID(),subject:"No direct routing",body:"Denied"},status:404});
+  const financeAccess=verifyTenantToken(finance.token,process.env.JWT_SECRET);
+  await withTenantTransaction(pool,{...financeAccess,allowedRoles:["Finance Manager"]},async(client)=>{
+   assert.equal((await client.query("SELECT count(*)::int AS n FROM public.tenant_messages")).rows[0].n,0);
+  });
   await call("/api/tenant/auth/logout",{method:"POST",token:driver.token,status:204});
   await call(root,{token:driver.token,status:401});
  }finally{
   try{if(server?.listening)await new Promise(resolve=>server.close(resolve));if(verified&&orgs.length){
-   for(const table of ["fleet_document_access_events","fleet_document_files","fleet_documents","maintenance_reconciliations","maintenance_records","maintenance_financial_requests","vehicle_safety_withdrawals","fuel_budget_decisions","fuel_budget_submissions","fuel_budget_items","fuel_budget_proposals","trip_expense_evidence_claims","trip_advance_settlements","trip_expense_payments","trip_expense_requests","trip_execution","trip_dispatches","trip_authorizations","trips","vehicle_assignment_history","vehicles","user_sessions","organization_memberships","organizations"])await pool.query("DELETE FROM public."+table+" WHERE organization_id=ANY($1::bigint[])",[orgs]);
+   for(const table of ["tenant_messages","fleet_document_access_events","fleet_document_files","fleet_documents","maintenance_reconciliations","maintenance_records","maintenance_financial_requests","vehicle_safety_withdrawals","fuel_budget_decisions","fuel_budget_submissions","fuel_budget_items","fuel_budget_proposals","trip_expense_evidence_claims","trip_advance_settlements","trip_expense_payments","trip_expense_requests","trip_execution","trip_dispatches","trip_authorizations","trips","vehicle_assignment_history","vehicles","user_sessions","organization_memberships","organizations"])await pool.query("DELETE FROM public."+table+" WHERE organization_id=ANY($1::bigint[])",[orgs]);
    if(users.length)await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);
   }}finally{await pool.end();}
  }
