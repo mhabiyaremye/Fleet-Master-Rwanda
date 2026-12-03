@@ -1,0 +1,75 @@
+"use strict";
+const {withTenantTransaction}=require("../../middleware/tenant-transaction.js");
+const {validOrganizationId}=require("../../middleware/organization-context.js");
+const categories=["Accommodation","Breakfast","Lunch","Dinner","Fuel","Parking and tolls","Emergency expenses","Other"];
+class TripExpenseError extends Error{constructor(code){super(code==="NOT_FOUND"?"Expense resource not found":"Expense operation unavailable");this.code=code;}}
+function invalid(){throw new TripExpenseError("INVALID_INPUT");}
+function conflict(){throw new TripExpenseError("EXPENSE_CONFLICT");}
+function note(v,max=2000){if(typeof v!=="string"||!v.trim()||Array.from(v.trim()).length>max||v.includes("\x00"))invalid();return v.trim();}
+function money(v){if(typeof v!=="string"||!/^(0|[1-9]\d{0,11})(\.\d{1,2})?$/.test(v))invalid();const [a,b=""]=v.split(".");const n=BigInt(a)*100n+BigInt(b.padEnd(2,"0"));if(n<=0n)invalid();return n;}
+function validateExpense(input){
+ if(!["advance","reimbursement"].includes(input?.funding_mode)||!categories.includes(input?.category)||typeof input?.client_request_id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.client_request_id))invalid();
+ const date=input.expense_date;
+ if(typeof date!=="string"||!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)invalid();
+ money(input.requested_amount);
+ const evidence=input.evidence_reference==null?null:note(input.evidence_reference,200);
+ if(input.funding_mode==="reimbursement"&&!evidence)invalid();
+ return {...input,justification:note(input.justification),evidence_reference:evidence};
+}
+function tx(pool,access,roles,work){return withTenantTransaction(pool,{identity:access?.identity,organizationId:access?.organizationId,allowedRoles:roles},work);}
+const fields="expense_id::text AS expense_id,trip_id::text AS trip_id,driver_membership_id::text AS driver_membership_id,funding_mode,category,expense_date::text AS expense_date,requested_amount,justification,evidence_reference,status,submitted_at,fleet_reviewed_by::text AS fleet_reviewed_by,fleet_reviewed_at,fleet_note,finance_reviewed_by::text AS finance_reviewed_by,finance_reviewed_at,finance_note,approved_amount";
+async function lockTrip(client,org,id){
+ const {rows:[t]}=await client.query("SELECT driver_membership_id::text AS driver,status,departure_date::text AS departure_date,return_date::text AS return_date,to_char(clock_timestamp() AT TIME ZONE 'Africa/Kigali','YYYY-MM-DD') AS today FROM public.trips WHERE organization_id=$1 AND trip_id=$2 FOR UPDATE",[org,id]);
+ if(!t)throw new TripExpenseError("NOT_FOUND");return t;
+}
+async function submitTripExpense(pool,access,tripId,input){
+ if(!validOrganizationId(tripId))invalid();const x=validateExpense(input);
+ try{return await tx(pool,access,["Driver"],async(client,ctx)=>{
+  const org=ctx.organizationId,t=await lockTrip(client,org,tripId);
+  if(t.driver!==ctx.membershipId)throw new TripExpenseError("NOT_FOUND");
+  if(x.expense_date<t.departure_date||x.expense_date>t.return_date)conflict();
+  if(x.funding_mode==="advance"&&(!["authorized","dispatched","in progress"].includes(t.status)||x.expense_date<t.today))conflict();
+  if(x.funding_mode==="reimbursement"&&(!["in progress","return reported","completed","interrupted"].includes(t.status)||x.expense_date>t.today))conflict();
+  const {rows:[r]}=await client.query("INSERT INTO public.trip_expense_requests(organization_id,trip_id,driver_membership_id,funding_mode,category,expense_date,requested_amount,justification,evidence_reference,client_request_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING "+fields,[org,tripId,ctx.membershipId,x.funding_mode,x.category,x.expense_date,x.requested_amount,x.justification,x.evidence_reference,x.client_request_id]);
+  return r;
+ });}catch(e){if(e.code==="23505")conflict();throw e;}
+}
+async function reviewTripExpense(pool,access,tripId,expenseId,input){
+ if(!validOrganizationId(tripId)||!validOrganizationId(expenseId)||!["endorse","reject"].includes(input?.decision))invalid();
+ const reason=note(input.review_note);
+ return tx(pool,access,["Fleet Manager"],async(client,ctx)=>{
+  const org=ctx.organizationId,t=await lockTrip(client,org,tripId);
+  if(t.driver===ctx.membershipId)conflict();
+  const result=await client.query("UPDATE public.trip_expense_requests SET status=$4,fleet_reviewed_by=$5,fleet_reviewed_at=clock_timestamp(),fleet_note=$6 WHERE organization_id=$1 AND trip_id=$2 AND expense_id=$3 AND status='submitted' RETURNING "+fields,[org,tripId,expenseId,input.decision==="endorse"?"fleet endorsed":"fleet rejected",ctx.membershipId,reason]);
+  if(result.rowCount!==1)conflict();return result.rows[0];
+ });
+}
+async function decideTripExpense(pool,access,tripId,expenseId,input){
+ if(!validOrganizationId(tripId)||!validOrganizationId(expenseId)||!["approve","reject"].includes(input?.decision))invalid();
+ const reason=note(input.decision_note),approved=input.decision==="approve"?money(input.approved_amount):null;
+ if(approved===null&&input.approved_amount!=null)invalid();
+ return tx(pool,access,["Finance Manager"],async(client,ctx)=>{
+  const org=ctx.organizationId,t=await lockTrip(client,org,tripId);
+  const {rows:[e]}=await client.query("SELECT status,funding_mode,expense_date::text AS expense_date,requested_amount,fleet_reviewed_by::text AS reviewer FROM public.trip_expense_requests WHERE organization_id=$1 AND trip_id=$2 AND expense_id=$3 FOR UPDATE",[org,tripId,expenseId]);
+  if(!e)throw new TripExpenseError("NOT_FOUND");
+  if(e.status!=="fleet endorsed"||t.driver===ctx.membershipId||e.reviewer===ctx.membershipId)conflict();
+  if(approved!==null){
+   if(approved>money(e.requested_amount))invalid();
+   if(e.funding_mode==="advance"&&(!["authorized","dispatched","in progress"].includes(t.status)||e.expense_date<t.today))conflict();
+   const available=await client.query("SELECT a.approved_amount-COALESCE((SELECT SUM(e.approved_amount) FROM public.trip_expense_requests e WHERE e.organization_id=a.organization_id AND e.trip_id=a.trip_id AND e.status='approved'),0)>=$3::numeric AS sufficient FROM public.trip_authorizations a WHERE a.organization_id=$1 AND a.trip_id=$2 AND a.decision='approved' FOR SHARE",[org,tripId,input.approved_amount]);
+   if(available.rows[0]?.sufficient!==true)conflict();
+  }
+  const result=await client.query("UPDATE public.trip_expense_requests SET status=$4,finance_reviewed_by=$5,finance_reviewed_at=clock_timestamp(),finance_note=$6,approved_amount=$7 WHERE organization_id=$1 AND trip_id=$2 AND expense_id=$3 AND status='fleet endorsed' RETURNING "+fields,[org,tripId,expenseId,input.decision==="approve"?"approved":"rejected",ctx.membershipId,reason,input.approved_amount??null]);
+  if(result.rowCount!==1)conflict();return result.rows[0];
+ });
+}
+async function listTripExpenses(pool,access,tripId,{after="0",limit=50}={}){
+ if(!validOrganizationId(tripId)||(after!=="0"&&!validOrganizationId(after))||!Number.isInteger(limit)||limit<1||limit>100)invalid();
+ return tx(pool,access,["Driver","Fleet Manager","Finance Manager"],async(client,ctx)=>{
+  const {rows:[t]}=await client.query("SELECT driver_membership_id::text AS driver FROM public.trips WHERE organization_id=$1 AND trip_id=$2",[ctx.organizationId,tripId]);
+  if(!t||(ctx.role==="Driver"&&t.driver!==ctx.membershipId))throw new TripExpenseError("NOT_FOUND");
+  const {rows}=await client.query("SELECT "+fields+" FROM public.trip_expense_requests WHERE organization_id=$1 AND trip_id=$2 AND expense_id>$3 AND ($4::text<>'Finance Manager' OR status IN ('fleet endorsed','approved','rejected')) ORDER BY expense_id LIMIT $5",[ctx.organizationId,tripId,after,ctx.role,limit+1]);
+  const expenses=rows.slice(0,limit);return {expenses,nextCursor:rows.length>limit?expenses.at(-1).expense_id:null};
+ });
+}
+module.exports={validateExpense,submitTripExpense,reviewTripExpense,decideTripExpense,listTripExpenses,TripExpenseError};

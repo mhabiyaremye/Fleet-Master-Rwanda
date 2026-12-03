@@ -46,7 +46,7 @@ async function createTenantTrip(pool,access,input){
   if(v.status!=="in use"||v.driver!==t.driver||!v.assigned_driver_id||v.assigned_driver_id!==driver.rows[0].employee_id)conflict();
   const active=await client.query("SELECT assignment_id FROM public.vehicle_assignment_history WHERE organization_id=$1 AND vehicle_id=$2 AND driver_membership_id=$3 AND assignment_id=$4 AND driver_employee_id=$5 AND unassigned_at IS NULL FOR SHARE",[org,t.vehicle,t.driver,t.assignment,v.assigned_driver_id]);
   if(active.rowCount!==1)conflict();
-  const overlapping=await client.query("SELECT 1 FROM public.trips WHERE organization_id=$1 AND status IN ('planned','submitted','authorized','dispatched') AND (vehicle_id=$2 OR driver_membership_id=$3) AND departure_date<=$5::date AND return_date>=$4::date LIMIT 1",[org,t.vehicle,t.driver,t.departure,t.returnDate]);
+  const overlapping=await client.query("SELECT 1 FROM public.trips WHERE organization_id=$1 AND status IN ('planned','submitted','authorized','dispatched','in progress','return reported') AND (vehicle_id=$2 OR driver_membership_id=$3) AND departure_date<=$5::date AND return_date>=$4::date LIMIT 1",[org,t.vehicle,t.driver,t.departure,t.returnDate]);
   if(overlapping.rowCount)conflict();
   const result=await client.query("INSERT INTO public.trips(organization_id,vehicle_id,driver_membership_id,assignment_id,planned_by_membership_id,purpose,origin,destination,departure_date,return_date,estimated_budget) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING "+fields,[org,t.vehicle,t.driver,t.assignment,ctx.membershipId,t.purpose,t.origin,t.destination,t.departure,t.returnDate,t.budget]);
   return result.rows[0];
@@ -124,4 +124,55 @@ async function dispatchTenantTrip(pool,access,tripId,input){
   const {rows:[r]}=await client.query("UPDATE public.trips SET status='dispatched' WHERE organization_id=$1 AND trip_id=$2 RETURNING "+fields,[org,tripId]);return r;
  });}catch(e){if(e.code==="23505")conflict();throw e;}
 }
-module.exports={createTenantTrip,listTenantTrips,getTenantTrip,validateTrip,submitTenantTrip,decideTenantTrip,dispatchTenantTrip,TripError};
+async function lockTripVehicle(client,org,tripId){
+ const {rows:[ref]}=await client.query("SELECT vehicle_id FROM public.trips WHERE organization_id=$1 AND trip_id=$2",[org,tripId]);
+ if(!ref)throw new TripError("NOT_FOUND");
+ const {rows:[v]}=await client.query("SELECT status,current_odometer,assigned_membership_id::text AS driver,assigned_driver_id FROM public.vehicles WHERE organization_id=$1 AND vehicle_id=$2 FOR UPDATE",[org,ref.vehicle_id]);
+ const t=await lockedTrip(client,org,tripId);
+ if(!v||t.vehicle_id!==ref.vehicle_id)conflict();
+ return {t,v};
+}
+async function currentCustody(client,org,t,v){
+ if(v.status!=="in use"||v.driver!==t.driver_membership_id||!v.assigned_driver_id)conflict();
+ const a=await client.query("SELECT 1 FROM public.vehicle_assignment_history WHERE organization_id=$1 AND vehicle_id=$2 AND assignment_id=$3 AND driver_membership_id=$4 AND driver_employee_id=$5 AND unassigned_at IS NULL FOR SHARE",[org,t.vehicle_id,t.assignment_id,t.driver_membership_id,v.assigned_driver_id]);
+ if(a.rowCount!==1)conflict();
+}
+async function acknowledgeTenantTrip(pool,access,tripId){
+ if(!validOrganizationId(tripId))invalid();
+ return transaction(pool,access,["Driver"],async(client,ctx)=>{
+  const org=ctx.organizationId,{t,v}=await lockTripVehicle(client,org,tripId);
+  if(t.driver_membership_id!==ctx.membershipId)throw new TripError("NOT_FOUND");
+  if(t.status!=="dispatched")conflict();
+  await currentCustody(client,org,t,v);
+  await client.query("INSERT INTO public.trip_execution(trip_id,organization_id,driver_membership_id) VALUES ($1,$2,$3)",[tripId,org,ctx.membershipId]);
+  return (await client.query("UPDATE public.trips SET status='in progress' WHERE organization_id=$1 AND trip_id=$2 RETURNING "+fields,[org,tripId])).rows[0];
+ });
+}
+async function reportTenantTripReturn(pool,access,tripId,input){
+ if(!validOrganizationId(tripId)||!Number.isInteger(input?.final_odometer)||input.final_odometer<0||input.final_odometer>2147483647)invalid();
+ const reason=note(input.return_note);
+ return transaction(pool,access,["Driver"],async(client,ctx)=>{
+  const org=ctx.organizationId,{t,v}=await lockTripVehicle(client,org,tripId);
+  if(t.driver_membership_id!==ctx.membershipId)throw new TripError("NOT_FOUND");
+  if(t.status!=="in progress"||input.final_odometer<v.current_odometer)conflict();
+  await currentCustody(client,org,t,v);
+  const result=await client.query("UPDATE public.trip_execution SET returned_at=clock_timestamp(),final_odometer=$3,return_note=$4 WHERE organization_id=$1 AND trip_id=$2 AND returned_at IS NULL RETURNING trip_id",[org,tripId,input.final_odometer,reason]);
+  if(result.rowCount!==1)conflict();
+  return (await client.query("UPDATE public.trips SET status='return reported' WHERE organization_id=$1 AND trip_id=$2 RETURNING "+fields,[org,tripId])).rows[0];
+ });
+}
+async function completeTenantTrip(pool,access,tripId,input){
+ if(!validOrganizationId(tripId))invalid();
+ const reason=note(input?.completion_note);
+ return transaction(pool,access,["Fleet Manager"],async(client,ctx)=>{
+  const org=ctx.organizationId,{t,v}=await lockTripVehicle(client,org,tripId);
+  if(t.status!=="return reported"||t.driver_membership_id===ctx.membershipId)conflict();
+  await currentCustody(client,org,t,v);
+  const {rows:[e]}=await client.query("SELECT final_odometer,returned_at,completed_at FROM public.trip_execution WHERE organization_id=$1 AND trip_id=$2 FOR UPDATE",[org,tripId]);
+  if(!e||!e.returned_at||e.completed_at||e.final_odometer<v.current_odometer)conflict();
+  await client.query("UPDATE public.trip_execution SET completed_at=clock_timestamp(),completed_by_membership_id=$3,completion_note=$4 WHERE organization_id=$1 AND trip_id=$2",[org,tripId,ctx.membershipId,reason]);
+  await client.query("UPDATE public.vehicles SET current_odometer=$3,updated_at=clock_timestamp() WHERE organization_id=$1 AND vehicle_id=$2",[org,t.vehicle_id,e.final_odometer]);
+  return (await client.query("UPDATE public.trips SET status='completed' WHERE organization_id=$1 AND trip_id=$2 RETURNING "+fields,[org,tripId])).rows[0];
+ });
+}
+module.exports={createTenantTrip,listTenantTrips,getTenantTrip,validateTrip,submitTenantTrip,decideTenantTrip,dispatchTenantTrip,acknowledgeTenantTrip,reportTenantTripReturn,completeTenantTrip,TripError};

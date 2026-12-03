@@ -46,6 +46,8 @@ async function withdrawUnsafeVehicle(pool,access,vehicleId,reason){
   }else if(v.assigned_driver_id!==null||v.assigned_membership_id!==null||history.rowCount!==0)conflict();
   const updated=await client.query("UPDATE public.vehicles SET status='out of service',assigned_driver_id=NULL,assigned_membership_id=NULL,updated_at=CURRENT_TIMESTAMP WHERE organization_id=$1 AND vehicle_id=$2 RETURNING vehicle_id,status",[org,id]);
   if(updated.rowCount!==1)conflict();
+  // Safety takes precedence over trip workflow; retain financial history.
+  await client.query("UPDATE public.trips SET status='interrupted' WHERE organization_id=$1 AND vehicle_id=$2 AND status IN ('dispatched','in progress','return reported')",[org,id]);
   const event=await client.query("INSERT INTO public.vehicle_safety_withdrawals(organization_id,vehicle_id,recorded_by_membership_id,reason,previous_status,closed_assignment_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING withdrawal_id::text AS withdrawal_id,withdrawn_at",[org,id,ctx.membershipId,reason.trim(),v.status,closedId]);
   return {...updated.rows[0],...event.rows[0],closed_assignment_id:closedId};
  });

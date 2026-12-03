@@ -906,12 +906,31 @@ test("tenant trips bind current custody, reject overlap and isolate driver acces
   assert.equal(dispatched.status,"dispatched");
   await assert.rejects(dispatchTenantTrip(pool,fleet.access,trip.trip_id,dispatch),fails("TRIP_CONFLICT"));
   await assert.rejects(unassignTenantVehicle(pool,fleet.access,v,assignment.assignment_id),e=>e.code==="ASSIGNMENT_CONFLICT");
-  // Simulated terminal state until trip completion service is implemented.
-  await pool.query("UPDATE public.trips SET status='cancelled' WHERE trip_id=$1",[trip.trip_id]);
+  const {acknowledgeTenantTrip,reportTenantTripReturn,completeTenantTrip}=require("../src/modules/trips/tenant-trip.service.js");
+  const {submitTripExpense,reviewTripExpense,decideTripExpense,listTripExpenses}=require("../src/modules/trips/trip-expense.service.js");
+  const advance={funding_mode:"advance",category:"Lunch",expense_date:now,requested_amount:"5000.00",justification:"Synthetic meal allowance",client_request_id:require("node:crypto").randomUUID()};
+  await assert.rejects(submitTripExpense(pool,other.access,trip.trip_id,advance),fails("NOT_FOUND"));
+  const expense=await submitTripExpense(pool,driver.access,trip.trip_id,advance);
+  await assert.rejects(submitTripExpense(pool,driver.access,trip.trip_id,advance),fails("EXPENSE_CONFLICT"));
+  assert.deepEqual(await listTripExpenses(pool,finance.access,trip.trip_id),{expenses:[],nextCursor:null});
+  await assert.rejects(decideTripExpense(pool,finance.access,trip.trip_id,expense.expense_id,{decision:"approve",approved_amount:"5000",decision_note:"Review"}),fails("EXPENSE_CONFLICT"));
+  await reviewTripExpense(pool,fleet.access,trip.trip_id,expense.expense_id,{decision:"endorse",review_note:"Work-related"});
+  const paidRequest=await decideTripExpense(pool,finance.access,trip.trip_id,expense.expense_id,{decision:"approve",approved_amount:"5000",decision_note:"Authorized, not paid"});
+  assert.equal(paidRequest.status,"approved");assert.equal(paidRequest.approved_amount,"5000.00");
+  await assert.rejects(acknowledgeTenantTrip(pool,other.access,trip.trip_id),fails("NOT_FOUND"));
+  assert.equal((await acknowledgeTenantTrip(pool,driver.access,trip.trip_id)).status,"in progress");
+  await assert.rejects(unassignTenantVehicle(pool,fleet.access,v,assignment.assignment_id),e=>e.code==="ASSIGNMENT_CONFLICT");
+  const reimbursement=await submitTripExpense(pool,driver.access,trip.trip_id,{...advance,funding_mode:"reimbursement",category:"Dinner",requested_amount:"120000.00",evidence_reference:"Synthetic receipt",client_request_id:require("node:crypto").randomUUID()});
+  await reviewTripExpense(pool,fleet.access,trip.trip_id,reimbursement.expense_id,{decision:"endorse",review_note:"Review"});
+  await assert.rejects(decideTripExpense(pool,finance.access,trip.trip_id,reimbursement.expense_id,{decision:"approve",approved_amount:"120000.00",decision_note:"Over budget"}),fails("EXPENSE_CONFLICT"));
+  await decideTripExpense(pool,finance.access,trip.trip_id,reimbursement.expense_id,{decision:"approve",approved_amount:"6000.00",decision_note:"Partial approval"});
+  assert.equal((await reportTenantTripReturn(pool,driver.access,trip.trip_id,{final_odometer:10,return_note:"Returned"})).status,"return reported");
+  assert.equal((await completeTenantTrip(pool,fleet.access,trip.trip_id,{completion_note:"Return verified"})).status,"completed");
+  assert.equal((await pool.query("SELECT current_odometer FROM public.vehicles WHERE vehicle_id=$1",[v])).rows[0].current_odometer,10);
   await unassignTenantVehicle(pool,fleet.access,v,assignment.assignment_id);
   await assert.rejects(createTenantTrip(pool,fleet.access,{...plan,departure_date:"2027-01-08",return_date:"2027-01-08"}),fails("TRIP_CONFLICT"));
  }finally{
-  try{if(orgs.length){await pool.query("DELETE FROM public.trip_dispatches WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.trip_authorizations WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.trips WHERE organization_id=ANY($1::bigint[])",[orgs]);}if(vehicles.length){await pool.query("DELETE FROM public.vehicle_assignment_history WHERE vehicle_id=ANY($1::int[])",[vehicles]);await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[vehicles]);}if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
+  try{if(orgs.length){await pool.query("DELETE FROM public.trip_expense_requests WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.trip_execution WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.trip_dispatches WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.trip_authorizations WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.trips WHERE organization_id=ANY($1::bigint[])",[orgs]);}if(vehicles.length){await pool.query("DELETE FROM public.vehicle_assignment_history WHERE vehicle_id=ANY($1::int[])",[vehicles]);await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[vehicles]);}if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
  }
 });
 

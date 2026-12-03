@@ -23,3 +23,6 @@ Trip financial authorization, dispatch/execution, expenses, documents and commun
 
 ## Candidate update
 PR 18 initial backend CI passed; frontend failed at maintenance budget handoff (not browser initialization). Candidate now includes atomic workspace navigation and trip authorization/dispatch migration 0014. Await new CI; master still 59f9ae3 and PR 17 scan unavailable. Do not merge dependent branch until predecessor gate resolved. No home or staging database writes.
+
+## Driver expense requirement and candidate execution increment
+Commit 22bfa41 passed both CI pipelines (47054122563/47054122589). Subsequent candidate 0015 implements departure acknowledgement, return reporting, Fleet completion, safety interruption and monetary advance/reimbursement approvals. Await new CI. Approval is not payment. Keep staging unchanged and retain roadmap: trip settlement, independent documents, communications, authentication/tenant cutover, validation and home synchronization. PR 17 scan remains unreported; master unchanged at 59f9ae3 at this checkpoint.

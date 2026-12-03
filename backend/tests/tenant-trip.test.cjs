@@ -15,3 +15,12 @@ test("trip lifecycle validates identities, financial decisions and explicit disp
  for(const input of [{decision:"approved",approved_amount:1,decision_note:"OK"},{decision:"rejected",approved_amount:"1",decision_note:"No"},{decision:"approved",approved_amount:"1",decision_note:" "}])await assert.rejects(decideTenantTrip(pool,{},"1",input),TripError);
  for(const input of [{safety_confirmed:false,readiness_note:"Checked",starting_odometer:1},{safety_confirmed:true,readiness_note:"Checked",starting_odometer:-1}])await assert.rejects(dispatchTenantTrip(pool,{},"1",input),TripError);
 });
+
+const {validateExpense,TripExpenseError}=require("../src/modules/trips/trip-expense.service.js");
+test("advance and personal-money reimbursement are distinct financial requests",()=>{
+ const x={funding_mode:"advance",category:"Lunch",expense_date:"2027-01-05",requested_amount:"5000.00",justification:"Work trip meal",client_request_id:"a26bbd02-4514-4ecb-9ed1-dc212416f508"};
+ assert.equal(validateExpense(x).funding_mode,"advance");
+ assert.throws(()=>validateExpense({...x,funding_mode:"reimbursement"}),TripExpenseError);
+ assert.equal(validateExpense({...x,funding_mode:"reimbursement",evidence_reference:"Receipt-1"}).evidence_reference,"Receipt-1");
+ for(const patch of [{requested_amount:5000},{requested_amount:"0"},{funding_mode:"food delivery"},{expense_date:"2027-02-30"}])assert.throws(()=>validateExpense({...x,...patch}),TripExpenseError);
+});
