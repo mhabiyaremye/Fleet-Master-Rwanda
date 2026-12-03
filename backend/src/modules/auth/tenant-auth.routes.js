@@ -1,6 +1,7 @@
 "use strict";
 const express=require("express");
 const pool=require("../../config/database.js");
+const {assertTenantRuntime}=require("../../config/tenant-runtime-guard.js");
 const {tenantLogin}=require("./tenant-login.service.js");
 const {authenticateTenant}=require("../../middleware/tenant-authentication.js");
 const {withTenantTransaction}=require("../../middleware/tenant-transaction.js");
@@ -23,6 +24,7 @@ router.get("/me",authenticateTenant,async(req,res)=>{
 });
 router.post("/logout",authenticateTenant,async(req,res)=>{
  try{
+  await assertTenantRuntime(pool);
   const {identity,organizationId}=req.tenantAccess;
   const r=await pool.query("UPDATE public.user_sessions SET revoked_at=clock_timestamp(),revocation_reason='user_logout' WHERE id=$1 AND user_id=$2 AND organization_id=$3 AND membership_id IS NOT NULL AND revoked_at IS NULL",[identity.sid,identity.userId,organizationId]);
   return res.status(r.rowCount===1?204:401).end();

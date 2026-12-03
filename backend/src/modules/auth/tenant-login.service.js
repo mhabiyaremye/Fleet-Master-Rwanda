@@ -1,5 +1,6 @@
 "use strict";
 const jwt=require("jsonwebtoken");
+const {assertTenantRuntime}=require("../../config/tenant-runtime-guard.js");
 const pool=require("../../config/database.js");
 const {verifyCredentials,invalidCredentials,invalidInput}=require("./auth.service.js");
 const {createOrganizationSession}=require("./organization-session.js");
@@ -7,11 +8,15 @@ const {validOrganizationId}=require("../../middleware/organization-context.js");
 const {audience,issuer}=require("../../middleware/tenant-authentication.js");
 async function tenantLogin({email,password,organizationId,deviceInfo=null}={}){
  if(!validOrganizationId(organizationId))return invalidInput();
+ await assertTenantRuntime(pool);
  const verified=await verifyCredentials({email,password});
  if(!verified.user)return verified;
  const client=await pool.connect();let destroy=false;
  try{
   await client.query("BEGIN");
+  await assertTenantRuntime(client);
+  await client.query("SET LOCAL lock_timeout = '5s'");
+  await client.query("SET LOCAL statement_timeout = '15s'");
   // Ensure the verified credential has not changed between verification and issuance.
   const check=await client.query("SELECT 1 FROM public.users WHERE id=$1 AND password=$2 AND status='approved' FOR SHARE",[verified.user.id,verified.user.password]);
   if(check.rowCount!==1){await client.query("ROLLBACK");return invalidCredentials();}
