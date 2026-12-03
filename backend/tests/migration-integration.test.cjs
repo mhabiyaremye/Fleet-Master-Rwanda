@@ -753,9 +753,27 @@ test("approved maintenance execution is vehicle scoped, single use and records n
   await assert.rejects(completeAuthorizedMaintenance(pool,fleet,v,mid,{...completion,odometer_reading:100}),fails("MAINTENANCE_CONFLICT"));
   await assert.rejects(completeAuthorizedMaintenance(pool,foreign,outside,mid,completion),fails("NOT_FOUND"));
   await assert.rejects(completeAuthorizedMaintenance(pool,finance,v,mid,completion),TenantAccessDenied);
+  const {reconcileMaintenance,listMaintenanceReconciliations}=require("../src/modules/maintenance/maintenance-reconciliation.service.js");
+  const review={decision:"accepted",review_note:"Synthetic invoice review"};
+  await assert.rejects(reconcileMaintenance(pool,finance,v,mid,review),fails("RECONCILIATION_CONFLICT"));
   const completed=await completeAuthorizedMaintenance(pool,fleet,v,mid,completion);
   assert.equal(completed.maintenance.cost,"800.25");assert.equal(completed.maintenance.status,"completed");assert.equal(completed.vehicle.status,"maintenance");
   await assert.rejects(completeAuthorizedMaintenance(pool,fleet,v,mid,completion),fails("MAINTENANCE_CONFLICT"));
+  await assert.rejects(reconcileMaintenance(pool,fleet,v,mid,review),TenantAccessDenied);
+  const outsideFinance=await member(b,"foreign-finance","Finance Manager");
+  await assert.rejects(reconcileMaintenance(pool,outsideFinance,outside,mid,review),fails("NOT_FOUND"));
+  await pool.query("UPDATE public.organization_memberships SET role='Finance Manager' WHERE organization_id=$1 AND user_id=$2",[a,fleet.identity.userId]);
+  await assert.rejects(reconcileMaintenance(pool,fleet,v,mid,review),fails("RECONCILIATION_CONFLICT"));
+  await pool.query("UPDATE public.organization_memberships SET role='Fleet Manager' WHERE organization_id=$1 AND user_id=$2",[a,fleet.identity.userId]);
+  const reviewRace=await Promise.allSettled([reconcileMaintenance(pool,finance,v,mid,{...review,declared_cost:"0.00"}),reconcileMaintenance(pool,finance,v,mid,review)]);
+  assert.equal(reviewRace.filter(r=>r.status==="fulfilled").length,1);
+  assert.equal(reviewRace.filter(r=>r.status==="rejected"&&r.reason.code==="RECONCILIATION_CONFLICT").length,1);
+  const reviewed=reviewRace.find(r=>r.status==="fulfilled").value;
+  assert.equal(reviewed.approved_amount,"900.50");assert.equal(reviewed.declared_cost,"800.25");assert.equal(reviewed.remaining_amount,"100.25");
+  assert.equal(reviewed.invoice_reference,completion.invoice_reference);
+  assert.equal((await pool.query("SELECT status FROM public.vehicles WHERE vehicle_id=$1",[v])).rows[0].status,"maintenance");
+  assert.equal((await listMaintenanceReconciliations(pool,fleet)).reconciliations[0].reconciliation_id,reviewed.reconciliation_id);
+  assert.deepEqual(await listMaintenanceReconciliations(pool,outsideFinance),{reconciliations:[],nextCursor:null});
   const readyRace=await Promise.allSettled([confirmAuthorizedMaintenanceReady(pool,fleet,v,mid,readiness),confirmAuthorizedMaintenanceReady(pool,fleet,v,mid,readiness)]);
   assert.equal(readyRace.filter(r=>r.status==="fulfilled").length,1);
   assert.equal(readyRace.filter(r=>r.status==="rejected"&&r.reason.code==="MAINTENANCE_CONFLICT").length,1);
@@ -764,7 +782,7 @@ test("approved maintenance execution is vehicle scoped, single use and records n
   assert.equal(evidence.completion_note,completion.completion_note);assert.equal(evidence.invoice_reference,completion.invoice_reference);assert.equal(evidence.readiness_note,readiness.readiness_note);assert.ok(evidence.completed_by_membership_id);assert.equal(evidence.completed_by_membership_id,evidence.ready_by_membership_id);
   await assert.rejects(startAuthorizedMaintenance(pool,fleet,v,request.request_id,input),fails("MAINTENANCE_CONFLICT"));
  }finally{
-  try{if(vehicles.length){await pool.query("DELETE FROM public.maintenance_records WHERE vehicle_id=ANY($1::int[])",[vehicles]);await pool.query("DELETE FROM public.vehicle_safety_withdrawals WHERE vehicle_id=ANY($1::int[])",[vehicles]);}if(orgs.length)await pool.query("DELETE FROM public.maintenance_financial_requests WHERE organization_id=ANY($1::bigint[])",[orgs]);if(vehicles.length)await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[vehicles]);if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
+  try{if(orgs.length)await pool.query("DELETE FROM public.maintenance_reconciliations WHERE organization_id=ANY($1::bigint[])",[orgs]);if(vehicles.length){await pool.query("DELETE FROM public.maintenance_records WHERE vehicle_id=ANY($1::int[])",[vehicles]);await pool.query("DELETE FROM public.vehicle_safety_withdrawals WHERE vehicle_id=ANY($1::int[])",[vehicles]);}if(orgs.length)await pool.query("DELETE FROM public.maintenance_financial_requests WHERE organization_id=ANY($1::bigint[])",[orgs]);if(vehicles.length)await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[vehicles]);if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
  }
 });
 
