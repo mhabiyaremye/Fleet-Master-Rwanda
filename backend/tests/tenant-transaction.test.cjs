@@ -4,8 +4,8 @@ const assert=require("node:assert/strict");
 const {withTenantTransaction,TenantAccessDenied}=require("../src/middleware/tenant-transaction.js");
 const args={identity:{userId:1,sid:"00000000-0000-4000-8000-000000000001"},organizationId:"1",allowedRoles:["Driver"]};
 function fixture({role="Driver",rollbackFails=false,contaminated=false}={}){
- const calls=[];let released;
- const client={async query(sql){calls.push(sql);if(sql==="ROLLBACK"&&rollbackFails)throw Error("rollback");if(sql.includes("current_setting"))return {rows:[{organization_id:contaminated?"99":null,membership_id:null}]};if(sql.includes("FROM public.user_sessions"))return {rows:[{organization_id:"1",membership_id:"2",user_id:1,employee_id:"D-1",role}]};return {rows:[]};},release(value){released=value;}};
+ const calls=[];let released,scoped=false;
+ const client={async query(sql){calls.push(sql);if(sql==="ROLLBACK"&&rollbackFails)throw Error("rollback");if(sql.includes("current_setting"))return {rows:[{organization_id:contaminated?"99":scoped?"1":null,membership_id:scoped?"2":null}]};if(sql.includes("FROM public.user_sessions"))return {rows:[{organization_id:"1",membership_id:"2",user_id:1,employee_id:"D-1",role}]};if(sql.includes("set_config"))scoped=true;return {rows:[],command:sql==="COMMIT"?"COMMIT":undefined};},release(value){released=value;}};
  return {pool:{connect:async()=>client},calls,get released(){return released;}};
 }
 test("tenant transaction locks authority, sets local context and commits before returning",async()=>{

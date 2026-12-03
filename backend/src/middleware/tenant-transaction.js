@@ -1,5 +1,6 @@
 "use strict";
 const {resolveOrganizationContext,validOrganizationId}=require("./organization-context.js");
+const operationalTables=["vehicles","vehicle_assignment_history","maintenance_records","fuel_budget_proposals","fuel_budget_items","vehicle_safety_withdrawals","maintenance_financial_requests","maintenance_reconciliations","fuel_budget_submissions","fuel_budget_decisions","trips","trip_authorizations","trip_dispatches","trip_execution","trip_expense_requests","trip_expense_payments","trip_advance_settlements","trip_expense_evidence_claims","fleet_documents","fleet_document_files","fleet_document_access_events"];
 const knownRoles=new Set(["admin","Fleet Manager","Finance Manager","Driver"]);
 class TenantAccessDenied extends Error {
  constructor(){super("Organization access denied");this.name="TenantAccessDenied";this.code="TENANT_ACCESS_DENIED";}
@@ -24,11 +25,25 @@ async function withTenantTransaction(pool,{identity,organizationId,allowedRoles}
   const context=await resolveOrganizationContext(client,identity,organizationId,{lock:true});
   if(!context||!permitted.has(context.role))throw new TenantAccessDenied();
   await client.query("SELECT set_config('fmr.organization_id',$1,true),set_config('fmr.membership_id',$2,true)",[context.organizationId,context.membershipId]);
+  // Tenant-only runtime must execute business SQL with a nonowner role.
+  // The role name is a fixed server constant, never provided by a request.
+  const restricted=process.env.TENANT_ONLY_MODE==="true";
+  if(restricted){
+   await client.query("SET LOCAL ROLE fleet_master_operations");
+   const {rows:[role]}=await client.query("SELECT current_user AS name,rolsuper,rolbypassrls,rolcreaterole,rolcreatedb,rolcanlogin FROM pg_roles WHERE rolname=current_user");
+   if(!role||role.name!=="fleet_master_operations"||role.rolsuper||role.rolbypassrls||role.rolcreaterole||role.rolcreatedb||role.rolcanlogin)throw Error("Unsafe operational database role");
+   const {rows:[check]}=await client.query("SELECT count(*)::int AS count FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1::text[]) AND c.relrowsecurity AND NOT pg_has_role(current_user,c.relowner,'MEMBER')",[operationalTables]);
+   if(check.count!==operationalTables.length)throw Error("Operational RLS boundary missing");
+  }
   const result=await work(client,context);
+  if(restricted)await client.query("RESET ROLE");
   // Recheck time-based/session authority before commit. Authority rows remain locked.
   const current=await resolveOrganizationContext(client,identity,organizationId);
   if(!current||current.membershipId!==context.membershipId||current.role!==context.role)throw new TenantAccessDenied();
-  await client.query("COMMIT");begun=false;
+  const finalScope=(await client.query("SELECT current_setting('fmr.organization_id',true) AS organization_id,current_setting('fmr.membership_id',true) AS membership_id")).rows[0];
+  if(finalScope.organization_id!==context.organizationId||finalScope.membership_id!==context.membershipId)throw Error("Tenant context changed during transaction");
+  const committed=await client.query("COMMIT");begun=false;
+  if(committed.command!=="COMMIT"){destroy=true;throw Error("Tenant transaction did not commit");}
   return result;
  }catch(error){
   if(begun){try{await client.query("ROLLBACK");}catch{destroy=true;}}

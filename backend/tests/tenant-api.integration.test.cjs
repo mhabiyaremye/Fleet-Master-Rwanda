@@ -38,8 +38,22 @@ test("tenant-only HTTP workflow: company isolation, trip authorization, driver e
   await call("/vehicles",{token:fleet.token,status:404});
   await call("/get-all-users",{token:fleet.token,status:404});
   await call("/api/tenant/vehicles",{status:401});
+  // Exercise the actual transaction boundary, not only the isolated SQL probe.
+  const {withTenantTransaction}=require("../src/middleware/tenant-transaction.js");
+  const {verifyTenantToken}=require("../src/middleware/tenant-authentication.js");
+  const access=verifyTenantToken(fleet.token,process.env.JWT_SECRET);
+  await withTenantTransaction(pool,{...access,allowedRoles:["Fleet Manager"]},async(client)=>{
+   assert.equal((await client.query("SELECT current_user AS name")).rows[0].name,"fleet_master_operations");
+   assert.equal((await client.query("SELECT count(*)::int AS n FROM public.vehicles")).rows[0].n,0);
+  });
+  await assert.rejects(withTenantTransaction(pool,{...access,allowedRoles:["Fleet Manager"]},client=>client.query("SELECT password FROM public.users")),e=>e.code==="42501");
   const v=(await call("/api/tenant/vehicles",{method:"POST",token:fleet.token,body:{plate_number:"T"+tag,make:"Test",model:"Test",year:2022,current_odometer:0,organization_id:b},status:201})).vehicle;
-  assert.deepEqual((await call("/api/tenant/vehicles",{token:foreign.token})).vehicles,[]);
+  const foreignVehicle=(await call("/api/tenant/vehicles",{method:"POST",token:foreign.token,body:{plate_number:"F"+tag,make:"Test",model:"Test",year:2022,current_odometer:0},status:201})).vehicle;
+  await withTenantTransaction(pool,{...access,allowedRoles:["Fleet Manager"]},async(client)=>{
+   const rows=await client.query("SELECT vehicle_id FROM public.vehicles");assert.deepEqual(rows.rows,[{vehicle_id:v.vehicle_id}]);
+   assert.equal((await client.query("UPDATE public.vehicles SET make='Denied' WHERE vehicle_id=$1",[foreignVehicle.vehicle_id])).rowCount,0);
+  });
+  assert.deepEqual((await call("/api/tenant/vehicles",{token:foreign.token})).vehicles.map(x=>x.vehicle_id),[foreignVehicle.vehicle_id]);
   await call("/api/tenant/vehicles/"+v.vehicle_id,{token:foreign.token,status:404});
   await call("/api/tenant/vehicles",{token:driver.token,status:403});
   const assignment=(await call("/api/tenant/vehicles/"+v.vehicle_id+"/assignment",{method:"POST",token:fleet.token,body:{membershipId:driver.membership},status:201})).assignment;
