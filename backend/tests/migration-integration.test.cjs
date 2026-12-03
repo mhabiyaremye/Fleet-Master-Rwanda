@@ -888,10 +888,30 @@ test("tenant trips bind current custody, reject overlap and isolate driver acces
   const next=await createTenantTrip(pool,fleet.access,{...plan,departure_date:"2027-01-07",return_date:"2027-01-07"});
   assert.equal((await listTenantTrips(pool,driver.access,{limit:1})).nextCursor,trip.trip_id);
   assert.equal((await listTenantTrips(pool,driver.access,{after:trip.trip_id})).trips[0].trip_id,next.trip_id);
+  const {submitTenantTrip,decideTenantTrip,dispatchTenantTrip}=require("../src/modules/trips/tenant-trip.service.js");
+  const finance=await member(a,"finance","Finance Manager");
+  assert.equal(await getTenantTrip(pool,finance.access,trip.trip_id),null);
+  await assert.rejects(dispatchTenantTrip(pool,fleet.access,trip.trip_id,{safety_confirmed:true,readiness_note:"Synthetic check",starting_odometer:0}),fails("TRIP_CONFLICT"));
+  await submitTenantTrip(pool,fleet.access,trip.trip_id);
+  assert.equal((await getTenantTrip(pool,finance.access,trip.trip_id)).status,"submitted");
+  await assert.rejects(decideTenantTrip(pool,finance.access,trip.trip_id,{decision:"approved",approved_amount:"150000.26",decision_note:"Too high"}),fails("INVALID_INPUT"));
+  await assert.rejects(decideTenantTrip(pool,fleet.access,trip.trip_id,{decision:"approved",approved_amount:"100",decision_note:"No"}),TenantAccessDenied);
+  const approved=await decideTenantTrip(pool,finance.access,trip.trip_id,{decision:"approved",approved_amount:"120000.10",decision_note:"Synthetic approval"});
+  assert.equal(approved.status,"authorized");assert.equal(approved.approved_amount,"120000.10");
+  const now=(await pool.query("SELECT to_char(clock_timestamp() AT TIME ZONE 'Africa/Kigali','YYYY-MM-DD') AS date")).rows[0].date;
+  // A separate trip with a current schedule. Keep the fixture deterministic across dates.
+  await pool.query("UPDATE public.trips SET departure_date=$2,return_date=$2 WHERE trip_id=$1",[trip.trip_id,now]);
+  const dispatch={safety_confirmed:true,readiness_note:"Synthetic predeparture check",starting_odometer:0};
+  const dispatched=await dispatchTenantTrip(pool,fleet.access,trip.trip_id,dispatch);
+  assert.equal(dispatched.status,"dispatched");
+  await assert.rejects(dispatchTenantTrip(pool,fleet.access,trip.trip_id,dispatch),fails("TRIP_CONFLICT"));
+  await assert.rejects(unassignTenantVehicle(pool,fleet.access,v,assignment.assignment_id),e=>e.code==="ASSIGNMENT_CONFLICT");
+  // Simulated terminal state until trip completion service is implemented.
+  await pool.query("UPDATE public.trips SET status='cancelled' WHERE trip_id=$1",[trip.trip_id]);
   await unassignTenantVehicle(pool,fleet.access,v,assignment.assignment_id);
   await assert.rejects(createTenantTrip(pool,fleet.access,{...plan,departure_date:"2027-01-08",return_date:"2027-01-08"}),fails("TRIP_CONFLICT"));
  }finally{
-  try{if(orgs.length)await pool.query("DELETE FROM public.trips WHERE organization_id=ANY($1::bigint[])",[orgs]);if(vehicles.length){await pool.query("DELETE FROM public.vehicle_assignment_history WHERE vehicle_id=ANY($1::int[])",[vehicles]);await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[vehicles]);}if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
+  try{if(orgs.length){await pool.query("DELETE FROM public.trip_dispatches WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.trip_authorizations WHERE organization_id=ANY($1::bigint[])",[orgs]);await pool.query("DELETE FROM public.trips WHERE organization_id=ANY($1::bigint[])",[orgs]);}if(vehicles.length){await pool.query("DELETE FROM public.vehicle_assignment_history WHERE vehicle_id=ANY($1::int[])",[vehicles]);await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[vehicles]);}if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
  }
 });
 

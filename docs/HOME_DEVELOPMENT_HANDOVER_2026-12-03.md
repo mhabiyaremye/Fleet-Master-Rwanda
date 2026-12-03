@@ -20,3 +20,6 @@ This is an interim repository checkpoint, not a release authorization. The offic
 
 ## Remaining release gates
 Trip financial authorization, dispatch/execution, expenses, documents and communications; scoped login/session token separation and legacy-route rejection; tenant route and UI integration; explicit ownership mapping/backfill, NOT NULL/tenant constraints, RLS/nonowner runtime grants; backup/restore rehearsals and acceptance tests. Current new tenant services remain unmounted. Existing legacy routes are not tenant-safe; no customer tenant activation. Keep staging unchanged until explicit approval and verified deployment procedure.
+
+## Candidate update
+PR 18 initial backend CI passed; frontend failed at maintenance budget handoff (not browser initialization). Candidate now includes atomic workspace navigation and trip authorization/dispatch migration 0014. Await new CI; master still 59f9ae3 and PR 17 scan unavailable. Do not merge dependent branch until predecessor gate resolved. No home or staging database writes.

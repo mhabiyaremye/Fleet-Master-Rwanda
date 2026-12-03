@@ -52,6 +52,8 @@ async function unassignTenantVehicle(pool,access,vehicleIdInput,expectedAssignme
  return transaction(pool,access,async(client,context)=>{
   const org=context.organizationId,v=await lockVehicle(client,org,id);
   if(v.status!=="in use"||v.assigned_membership_id===null||v.assigned_driver_id===null)conflict();
+  const activeTrip=await client.query("SELECT 1 FROM public.trips WHERE organization_id=$1 AND vehicle_id=$2 AND status='dispatched' LIMIT 1",[org,id]);
+  if(activeTrip.rowCount)conflict();
   // A stale UI must not close a later assignment of the same vehicle.
   const closed=await client.query("UPDATE public.vehicle_assignment_history SET unassigned_at=clock_timestamp(),unassignment_reason=$6 WHERE organization_id=$1 AND vehicle_id=$2 AND driver_membership_id=$3 AND driver_employee_id=$4 AND assignment_id=$5 AND unassigned_at IS NULL RETURNING assignment_id",[org,id,v.assigned_membership_id,v.assigned_driver_id,expectedAssignmentId,reason.trim()]);
   if(closed.rowCount!==1)conflict();

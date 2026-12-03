@@ -46,7 +46,7 @@ async function createTenantTrip(pool,access,input){
   if(v.status!=="in use"||v.driver!==t.driver||!v.assigned_driver_id||v.assigned_driver_id!==driver.rows[0].employee_id)conflict();
   const active=await client.query("SELECT assignment_id FROM public.vehicle_assignment_history WHERE organization_id=$1 AND vehicle_id=$2 AND driver_membership_id=$3 AND assignment_id=$4 AND driver_employee_id=$5 AND unassigned_at IS NULL FOR SHARE",[org,t.vehicle,t.driver,t.assignment,v.assigned_driver_id]);
   if(active.rowCount!==1)conflict();
-  const overlapping=await client.query("SELECT 1 FROM public.trips WHERE organization_id=$1 AND status='planned' AND (vehicle_id=$2 OR driver_membership_id=$3) AND departure_date<=$5::date AND return_date>=$4::date LIMIT 1",[org,t.vehicle,t.driver,t.departure,t.returnDate]);
+  const overlapping=await client.query("SELECT 1 FROM public.trips WHERE organization_id=$1 AND status IN ('planned','submitted','authorized','dispatched') AND (vehicle_id=$2 OR driver_membership_id=$3) AND departure_date<=$5::date AND return_date>=$4::date LIMIT 1",[org,t.vehicle,t.driver,t.departure,t.returnDate]);
   if(overlapping.rowCount)conflict();
   const result=await client.query("INSERT INTO public.trips(organization_id,vehicle_id,driver_membership_id,assignment_id,planned_by_membership_id,purpose,origin,destination,departure_date,return_date,estimated_budget) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING "+fields,[org,t.vehicle,t.driver,t.assignment,ctx.membershipId,t.purpose,t.origin,t.destination,t.departure,t.returnDate,t.budget]);
   return result.rows[0];
@@ -54,16 +54,74 @@ async function createTenantTrip(pool,access,input){
 }
 async function listTenantTrips(pool,access,{after="0",limit=50}={}){
  if((after!=="0"&&!validOrganizationId(after))||!Number.isInteger(limit)||limit<1||limit>100)invalid();
- return transaction(pool,access,["Fleet Manager","Driver"],async(client,ctx)=>{
-  const {rows}=await client.query("SELECT "+fields+" FROM public.trips WHERE organization_id=$1 AND trip_id>$2 AND ($3::boolean OR driver_membership_id=$4) ORDER BY trip_id LIMIT $5",[ctx.organizationId,after,ctx.role==="Fleet Manager",ctx.membershipId,limit+1]);
+ return transaction(pool,access,["Fleet Manager","Driver","Finance Manager"],async(client,ctx)=>{
+  const {rows}=await client.query("SELECT "+fields+" FROM public.trips WHERE organization_id=$1 AND trip_id>$2 AND ($3::text=\'Fleet Manager\' OR ($3::text=\'Driver\' AND driver_membership_id=$4) OR ($3::text=\'Finance Manager\' AND status NOT IN (\'planned\',\'cancelled\'))) ORDER BY trip_id LIMIT $5",[ctx.organizationId,after,ctx.role,ctx.membershipId,limit+1]);
   const trips=rows.slice(0,limit);return {trips,nextCursor:rows.length>limit?trips.at(-1).trip_id:null};
  });
 }
 async function getTenantTrip(pool,access,tripId){
  if(!validOrganizationId(tripId))invalid();
- return transaction(pool,access,["Fleet Manager","Driver"],async(client,ctx)=>{
-  const {rows}=await client.query("SELECT "+fields+" FROM public.trips WHERE organization_id=$1 AND trip_id=$2 AND ($3::boolean OR driver_membership_id=$4)",[ctx.organizationId,tripId,ctx.role==="Fleet Manager",ctx.membershipId]);
+ return transaction(pool,access,["Fleet Manager","Driver","Finance Manager"],async(client,ctx)=>{
+  const {rows}=await client.query("SELECT "+fields+" FROM public.trips WHERE organization_id=$1 AND trip_id=$2 AND ($3::text=\'Fleet Manager\' OR ($3::text=\'Driver\' AND driver_membership_id=$4) OR ($3::text=\'Finance Manager\' AND status NOT IN (\'planned\',\'cancelled\')))",[ctx.organizationId,tripId,ctx.role,ctx.membershipId]);
   return rows[0]??null;
  });
 }
-module.exports={createTenantTrip,listTenantTrips,getTenantTrip,validateTrip,TripError};
+function note(value){
+ if(typeof value!=="string"||!value.trim()||Array.from(value.trim()).length>2000||value.includes("\x00"))invalid();
+ return value.trim();
+}
+function money(value){
+ if(typeof value!=="string"||!/^(0|[1-9]\d{0,11})(\.\d{1,2})?$/.test(value))invalid();
+ const [a,b=""]=value.split(".");return BigInt(a)*100n+BigInt(b.padEnd(2,"0"));
+}
+async function lockedTrip(client,org,tripId){
+ const {rows:[t]}=await client.query("SELECT "+fields+" FROM public.trips WHERE organization_id=$1 AND trip_id=$2 FOR UPDATE",[org,tripId]);
+ if(!t)throw new TripError("NOT_FOUND");return t;
+}
+async function submitTenantTrip(pool,access,tripId){
+ if(!validOrganizationId(tripId))invalid();
+ return transaction(pool,access,["Fleet Manager"],async(client,ctx)=>{
+  const org=ctx.organizationId,t=await lockedTrip(client,org,tripId);
+  if(t.status!=="planned")conflict();
+  await client.query("INSERT INTO public.trip_authorizations(trip_id,organization_id,submitted_by_membership_id,requested_amount) VALUES ($1,$2,$3,$4)",[tripId,org,ctx.membershipId,t.estimated_budget]);
+  const {rows:[r]}=await client.query("UPDATE public.trips SET status='submitted' WHERE organization_id=$1 AND trip_id=$2 RETURNING "+fields,[org,tripId]);return r;
+ });
+}
+async function decideTenantTrip(pool,access,tripId,input){
+ if(!validOrganizationId(tripId)||!["approved","rejected"].includes(input?.decision))invalid();
+ const reason=note(input.decision_note),approved=input.decision==="approved"?money(input.approved_amount):null;
+ if(input.decision==="rejected"&&input.approved_amount!=null)invalid();
+ return transaction(pool,access,["Finance Manager"],async(client,ctx)=>{
+  const org=ctx.organizationId,t=await lockedTrip(client,org,tripId);
+  if(t.status!=="submitted"||t.planned_by_membership_id===ctx.membershipId)conflict();
+  const {rows:[a]}=await client.query("SELECT submitted_by_membership_id::text AS submitter,requested_amount,decision FROM public.trip_authorizations WHERE organization_id=$1 AND trip_id=$2 FOR UPDATE",[org,tripId]);
+  if(!a||a.decision!==null||a.submitter===ctx.membershipId||money(a.requested_amount)!==money(t.estimated_budget))conflict();
+  if(approved!==null&&approved>money(a.requested_amount))invalid();
+  const result=await client.query("UPDATE public.trip_authorizations SET decision=$3,decided_by_membership_id=$4,decided_at=clock_timestamp(),approved_amount=$5,decision_note=$6 WHERE organization_id=$1 AND trip_id=$2 AND decision IS NULL RETURNING approved_amount",[org,tripId,input.decision,ctx.membershipId,input.approved_amount??null,reason]);
+  if(result.rowCount!==1)conflict();
+  const {rows:[r]}=await client.query("UPDATE public.trips SET status=$3 WHERE organization_id=$1 AND trip_id=$2 RETURNING "+fields,[org,tripId,input.decision==="approved"?"authorized":"rejected"]);return {...r,approved_amount:result.rows[0].approved_amount};
+ });
+}
+async function dispatchTenantTrip(pool,access,tripId,input){
+ if(!validOrganizationId(tripId)||input?.safety_confirmed!==true)invalid();
+ const reason=note(input.readiness_note),reading=input.starting_odometer;
+ if(typeof reading!=="number"||!Number.isInteger(reading)||reading<0||reading>2147483647)invalid();
+ try{return await transaction(pool,access,["Fleet Manager"],async(client,ctx)=>{
+  const org=ctx.organizationId;
+  // Read immutable identifiers, then vehicle-first lock order shared with custody/safety.
+  const {rows:[ref]}=await client.query("SELECT vehicle_id FROM public.trips WHERE organization_id=$1 AND trip_id=$2",[org,tripId]);
+  if(!ref)throw new TripError("NOT_FOUND");
+  const {rows:[v]}=await client.query("SELECT status,current_odometer,assigned_driver_id,assigned_membership_id::text AS driver FROM public.vehicles WHERE organization_id=$1 AND vehicle_id=$2 FOR UPDATE",[org,ref.vehicle_id]);
+  const t=await lockedTrip(client,org,tripId);
+  if(!v||t.vehicle_id!==ref.vehicle_id||t.status!=="authorized"||v.status!=="in use"||v.driver!==t.driver_membership_id||reading<v.current_odometer)conflict();
+  const auth=await client.query("SELECT 1 FROM public.trip_authorizations WHERE organization_id=$1 AND trip_id=$2 AND decision='approved' AND approved_amount IS NOT NULL AND requested_amount=$3 FOR SHARE",[org,tripId,t.estimated_budget]);
+  const custody=await client.query("SELECT 1 FROM public.vehicle_assignment_history h JOIN public.organization_memberships m ON m.organization_id=h.organization_id AND m.membership_id=h.driver_membership_id JOIN public.users u ON u.id=m.user_id WHERE h.organization_id=$1 AND h.vehicle_id=$2 AND h.assignment_id=$3 AND h.driver_membership_id=$4 AND h.driver_employee_id=$5 AND h.unassigned_at IS NULL AND m.role='Driver' AND m.status='approved' AND u.status='approved' AND u.employee_id=h.driver_employee_id FOR SHARE OF h,m,u",[org,t.vehicle_id,t.assignment_id,t.driver_membership_id,v.assigned_driver_id]);
+  const active=await client.query("SELECT 1 FROM public.maintenance_records WHERE vehicle_id=$1 AND status='in progress' LIMIT 1",[t.vehicle_id]);
+  const scheduled=await client.query("SELECT (clock_timestamp() AT TIME ZONE 'Africa/Kigali')::date BETWEEN $1::date AND $2::date AS valid",[t.departure_date,t.return_date]);
+  if(auth.rowCount!==1||custody.rowCount!==1||active.rowCount||!scheduled.rows[0].valid)conflict();
+  await client.query("INSERT INTO public.trip_dispatches(trip_id,organization_id,dispatched_by_membership_id,starting_odometer,readiness_note) VALUES ($1,$2,$3,$4,$5)",[tripId,org,ctx.membershipId,reading,reason]);
+  await client.query("UPDATE public.vehicles SET current_odometer=$3,updated_at=clock_timestamp() WHERE organization_id=$1 AND vehicle_id=$2",[org,t.vehicle_id,reading]);
+  const {rows:[r]}=await client.query("UPDATE public.trips SET status='dispatched' WHERE organization_id=$1 AND trip_id=$2 RETURNING "+fields,[org,tripId]);return r;
+ });}catch(e){if(e.code==="23505")conflict();throw e;}
+}
+module.exports={createTenantTrip,listTenantTrips,getTenantTrip,validateTrip,submitTenantTrip,decideTenantTrip,dispatchTenantTrip,TripError};

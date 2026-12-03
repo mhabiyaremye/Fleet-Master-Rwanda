@@ -7,3 +7,11 @@ test("trip planning validates canonical identities, dates, text and exact budget
  assert.equal(validateTrip(plan).budget,"150000.25");
  for(const patch of [{vehicle_id:0},{driver_membership_id:"01"},{assignment_id:1},{departure_date:"2027-02-30"},{return_date:"2027-01-04"},{estimated_budget:5},{estimated_budget:"1.001"},{purpose:" "},{destination:"x".repeat(201)}])assert.throws(()=>validateTrip({...plan,...patch}),TripError);
 });
+
+const {submitTenantTrip,decideTenantTrip,dispatchTenantTrip}=require("../src/modules/trips/tenant-trip.service.js");
+test("trip lifecycle validates identities, financial decisions and explicit dispatch readiness",async()=>{
+ const pool={connect(){throw Error("Unexpected database connection");}};
+ await assert.rejects(submitTenantTrip(pool,{},"01"),TripError);
+ for(const input of [{decision:"approved",approved_amount:1,decision_note:"OK"},{decision:"rejected",approved_amount:"1",decision_note:"No"},{decision:"approved",approved_amount:"1",decision_note:" "}])await assert.rejects(decideTenantTrip(pool,{},"1",input),TripError);
+ for(const input of [{safety_confirmed:false,readiness_note:"Checked",starting_odometer:1},{safety_confirmed:true,readiness_note:"Checked",starting_odometer:-1}])await assert.rejects(dispatchTenantTrip(pool,{},"1",input),TripError);
+});
