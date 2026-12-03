@@ -1,0 +1,76 @@
+"use strict";
+const {test}=require("node:test");
+const assert=require("node:assert/strict");
+const {randomBytes,randomUUID}=require("node:crypto");
+test("tenant-only HTTP workflow: company isolation, trip authorization, driver expenses and completion",async()=>{
+ assert.equal(process.env.RUN_TENANT_API_INTEGRATION,"1");
+ assert.ok(!process.env.DATABASE_URL);
+ assert.ok(["localhost","127.0.0.1","::1"].includes(process.env.db_host));
+ assert.equal(process.env.DB_HOST??process.env.db_host,process.env.db_host);
+ assert.equal(process.env.DB_NAME,"fleet_master_assignment_test");
+ assert.equal(process.env.db_name,"fleet_master_assignment_test");
+ process.env.JWT_SECRET=randomBytes(48).toString("hex");
+ process.env.TENANT_ONLY_MODE="true";
+ const pool=require("../src/config/database.js"),bcrypt=require("bcryptjs");
+ const orgs=[],users=[];let server,verified=false;
+ const tag=randomBytes(8).toString("hex"),password=randomBytes(24).toString("hex");
+ try{
+  assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name,"fleet_master_assignment_test");verified=true;
+  const app=require("../src/app.js");
+  server=app.listen(0,"127.0.0.1");await new Promise((resolve,reject)=>{server.once("listening",resolve);server.once("error",reject);});
+  const base="http://127.0.0.1:"+server.address().port;
+  async function call(path,{method="GET",token,body,status=200}={}){
+   const res=await fetch(base+path,{method,headers:{...(token?{Authorization:"Bearer "+token}:{}),...(body===undefined?{}:{"Content-Type":"application/json"})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
+   assert.equal(res.status,status,method+" "+path);
+   return res.status===204||!res.headers.get("content-type")?.includes("application/json")?null:res.json();
+  }
+  async function org(suffix){const id=(await pool.query("INSERT INTO public.organizations(display_name,slug,status) VALUES ('HTTP test',$1,'active') RETURNING organization_id",[tag+"-"+suffix])).rows[0].organization_id;orgs.push(id);return id;}
+  const a=await org("a"),b=await org("b"),hash=await bcrypt.hash(password,10);
+  async function member(o,suffix,role){
+   const email=tag+"-"+suffix+"@example.invalid";
+   const user=(await pool.query("INSERT INTO public.users(email,password,employee_id,role,status) VALUES ($1,$2,$3,'admin','approved') RETURNING id",[email,hash,tag+"-"+suffix])).rows[0].id;users.push(user);
+   const membership=(await pool.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,$3,$4,'approved') RETURNING membership_id",[o,user,suffix,role])).rows[0].membership_id;
+   const session=await call("/api/tenant/auth/login",{method:"POST",body:{email,password,organizationId:o}});
+   assert.equal(session.role,role);return {...session,membership};
+  }
+  const fleet=await member(a,"fleet","Fleet Manager"),driver=await member(a,"driver","Driver"),finance=await member(a,"finance","Finance Manager"),foreign=await member(b,"foreign","Fleet Manager");
+  await call("/login",{method:"POST",body:{email:"invalid",password:"invalid"},status:404});
+  await call("/vehicles",{token:fleet.token,status:404});
+  await call("/get-all-users",{token:fleet.token,status:404});
+  await call("/api/tenant/vehicles",{status:401});
+  const v=(await call("/api/tenant/vehicles",{method:"POST",token:fleet.token,body:{plate_number:"T"+tag,make:"Test",model:"Test",year:2022,current_odometer:0,organization_id:b},status:201})).vehicle;
+  assert.deepEqual((await call("/api/tenant/vehicles",{token:foreign.token})).vehicles,[]);
+  await call("/api/tenant/vehicles/"+v.vehicle_id,{token:foreign.token,status:404});
+  await call("/api/tenant/vehicles",{token:driver.token,status:403});
+  const assignment=(await call("/api/tenant/vehicles/"+v.vehicle_id+"/assignment",{method:"POST",token:fleet.token,body:{membershipId:driver.membership},status:201})).assignment;
+  assert.equal((await call("/api/tenant/vehicles/"+v.vehicle_id,{token:fleet.token})).vehicle.assignment_id,assignment.assignment_id);
+  const today=(await pool.query("SELECT to_char(clock_timestamp() AT TIME ZONE 'Africa/Kigali','YYYY-MM-DD') AS day")).rows[0].day;
+  const trip=(await call("/api/tenant/trips",{method:"POST",token:fleet.token,status:201,body:{vehicle_id:v.vehicle_id,driver_membership_id:driver.membership,assignment_id:assignment.assignment_id,purpose:"Synthetic journey",origin:"Kigali",destination:"Musanze",departure_date:today,return_date:today,estimated_budget:"20000.00"}})).trip;
+  const root="/api/tenant/trips/"+trip.trip_id;
+  const action=(suffix,token,body,status=200)=>call(root+suffix,{method:"POST",token,body,status});
+  await call(root,{token:foreign.token,status:404});
+  await call(root,{token:finance.token,status:404});
+  await action("/submit",fleet.token,{});
+  await action("/decision",foreign.token,{decision:"approved",approved_amount:"20000",decision_note:"No"},403);
+  await action("/decision",finance.token,{decision:"approved",approved_amount:"20000",decision_note:"Authorized"});
+  await action("/dispatch",fleet.token,{safety_confirmed:true,starting_odometer:0,readiness_note:"Synthetic check"});
+  assert.equal((await action("/departure",driver.token,{})).trip.status,"in progress");
+  const expense=(await action("/expenses",driver.token,{funding_mode:"reimbursement",category:"Lunch",expense_date:today,requested_amount:"5000",justification:"Personal cash meal",evidence_reference:"Receipt-"+tag,client_request_id:randomUUID()},201)).expense;
+  const e="/expenses/"+expense.expense_id;
+  await action(e+"/review",fleet.token,{decision:"endorse",review_note:"Work expense"});
+  await action(e+"/decision",finance.token,{decision:"approve",approved_amount:"5000",decision_note:"Approved"});
+  assert.equal((await call(root+"/balance",{token:driver.token})).balance.paid,"0.00");
+  await action(e+"/payment",finance.token,{payment_confirmed:true,amount:"5000",payment_reference:"Payment-"+tag},201);
+  await action("/return",driver.token,{final_odometer:20,return_note:"Returned"});
+  assert.equal((await action("/complete",fleet.token,{completion_note:"Verified"})).trip.status,"completed");
+  assert.equal((await call(root+"/balance",{token:finance.token})).balance.paid,"5000.00");
+  await call(root+"/expenses",{token:foreign.token,status:404});
+  await call("/api/tenant/auth/logout",{method:"POST",token:driver.token,status:204});
+  await call(root,{token:driver.token,status:401});
+ }finally{
+  try{if(server?.listening)await new Promise(resolve=>server.close(resolve));if(verified&&orgs.length){
+   for(const table of ["trip_expense_evidence_claims","trip_advance_settlements","trip_expense_payments","trip_expense_requests","trip_execution","trip_dispatches","trip_authorizations","trips","vehicle_assignment_history","vehicles","user_sessions","organization_memberships","organizations"])await pool.query("DELETE FROM public."+table+" WHERE organization_id=ANY($1::bigint[])",[orgs]);
+   if(users.length)await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);
+  }}finally{await pool.end();}
+ }
+});

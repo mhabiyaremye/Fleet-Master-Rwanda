@@ -29,7 +29,7 @@ function validateVehicle(input){
 function fleetTransaction(pool,access,work){
  return withTenantTransaction(pool,{identity:access?.identity,organizationId:access?.organizationId,allowedRoles:["Fleet Manager"]},work);
 }
-const projection="v.vehicle_id,v.plate_number,v.make,v.model,v.year,v.current_odometer,v.status,v.assigned_membership_id::text AS assigned_membership_id,v.created_at,v.updated_at";
+const projection="v.vehicle_id,v.plate_number,v.make,v.model,v.year,v.current_odometer,v.status,v.assigned_membership_id::text AS assigned_membership_id,v.created_at,v.updated_at,(SELECT h.assignment_id::text FROM public.vehicle_assignment_history h WHERE h.organization_id=v.organization_id AND h.vehicle_id=v.vehicle_id AND h.driver_membership_id=v.assigned_membership_id AND h.unassigned_at IS NULL) AS assignment_id";
 async function listTenantVehicles(pool,access,{after=0,limit=50}={}){
  const cursor=integer(after,0,2147483647),size=integer(limit,1,100);
  if(cursor===null||size===null)throw new VehicleInputError();

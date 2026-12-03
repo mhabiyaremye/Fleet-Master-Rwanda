@@ -27,13 +27,18 @@ const { configureStagingAccess } =
 
 configureStagingAccess(app);
 
-// Tenant integration is opt-in and never enabled on hosted production yet.
-if(process.env.TENANT_INTEGRATION_ENABLED === "true") {
+// Tenant-only mode never mounts global business routes. Mixed mode is test-only.
+const tenantOnly=process.env.TENANT_ONLY_MODE === "true";
+const tenantIntegration=process.env.TENANT_INTEGRATION_ENABLED === "true";
+if(tenantOnly || tenantIntegration) {
   if(process.env.NODE_ENV === "production") throw Error("Tenant integration is not ready for production");
   app.use("/api/tenant/auth",require("./modules/auth/tenant-auth.routes.js"));
+  app.use("/api/tenant",require("./modules/tenant/tenant.routes.js"));
+  app.use("/api/tenant",(req,res)=>res.status(404).json({success:false,code:"NOT_FOUND"}));
 }
 
 // Authentication and account management.
+if(!tenantOnly){
 app.use("/", authRoutes);
 app.use("/", accountsRoutes);
 
@@ -41,6 +46,7 @@ app.use("/", accountsRoutes);
 app.use("/vehicles", vehicleRoutes);
 app.use("/vehicles", maintenanceRoutes);
 app.use("/fuel-planning", fuelPlanningRoutes);
+}
 
 // Serve the production frontend after API routes.
 const { configureFrontendServing } =
