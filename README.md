@@ -27,6 +27,8 @@ The intended customers include hotels, NGOs, logistics companies and other organ
 
 ## Current capabilities
 
+**Authoritative delivery plan:** [Engineering master plan](docs/ENGINEERING_MASTER_PLAN.md) and [active acceptance checklist](docs/WORKFLOW_ACCEPTANCE_CHECKLIST.md). These supersede older roadmap status statements. Hosted release identity remains unverified; tenant functionality is gated and not approved for customer data.
+
 | Area | Current state |
 | --- | --- |
 | Authentication | Login, JWT-based authentication and database-backed session validation; login throttling and password recovery remain outstanding. |
@@ -36,7 +38,9 @@ The intended customers include hotels, NGOs, logistics companies and other organ
 | Maintenance | Initiation, updates, completion and return-to-service workflows with transactional integrity. |
 | Fuel planning | Fuel budget proposal functionality; further workflow review and testing remain necessary. |
 | Deployment | Protected Render staging, Neon PostgreSQL, readiness endpoint and separate backend/frontend CI. |
-| Multi-tenancy | Planned; comprehensive organization ownership and cross-tenant isolation are not yet established. |
+| Multi-tenancy | Integrated in tenant-only mode, with 22 RLS-protected operational tables, independent runtime login and tested tenant workflows; production activation and hosted acceptance remain blocked. |
+| Trips and expenses | Tenant trip and reimbursement browser workflow verified in CI; advance settlement UI and hosted acceptance pending. |
+| Document management and communications | Tenant HTTP integration verified; full browser acceptance, real document scanner and storage safeguards pending. |
 
 ## Architecture
 
