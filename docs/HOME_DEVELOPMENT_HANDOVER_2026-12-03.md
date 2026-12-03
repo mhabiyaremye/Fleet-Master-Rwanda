@@ -1,0 +1,22 @@
+# Home development handover — 3 December 2026
+
+This is an interim repository checkpoint, not a release authorization. The office Mac remains browser-only. Home Windows working tree, local PostgreSQL and root .env have not been inspected or modified by this session.
+
+## Verified baseline at time of writing
+- master: 59f9ae394790ac0fb4f784f136c98741301d09fb, PR 16 merged.
+- Master backend run 47048730004 passed; frontend run 47048730025 passed on attempt 2.
+- PR 17 fuel approval head 6df363f0393968c23e3af7771477b4bf8ef2640b: backend 47048862034 and frontend 47048862080 passed; code-scanning check not reported at last inspection. Do not assume scan passed.
+- First frontend attempts timed out during ChromeDriver POST /session; lint, production build, 205 regression tests and audits passed. Retries retained mandatory Chromium assertions.
+- Trip planning candidate branches from PR 17. Review dependent PR only after PR 17 is verified/merged. Check live GitHub state before using this historical checkpoint.
+
+## Home laptop safety
+1. Open PowerShell in existing repository. Inspect git status --short, git branch --show-current, git log -1 --oneline.
+2. Preserve any uncommitted/untracked local files, especially .env, .vscode and old migrations. Do not reset, clean, force checkout or copy staging secrets. Do not commit .env.
+3. Back up home PostgreSQL using pg_dump with the actual local database name and confirm pg_restore --list reads the custom-format archive. Restore into an isolated test database and verify schema/data counts before applying changes to the home development database. Never use staging DATABASE_URL for local tests.
+4. git fetch origin; inspect git log --oneline HEAD..origin/master and git status. Only if on clean master (existing untracked files nonconflicting) use git pull --ff-only origin master. Stop on divergence or conflicts.
+5. Confirm supported Node and PostgreSQL 16 versions; install locked dependencies using npm ci --prefix backend and npm ci --include=dev --prefix frontend.
+6. Verify local database identity and migration history; use repository migration runner only with its allowed isolated test database and actual documented env configuration. Never alter old migration checksums. Do not apply 0005+ to staging or infer ownership.
+7. Execute backend npm run test:all --prefix backend only after isolated local test database configuration/provisioning; frontend npm run lint/test/build according to package scripts. Check GitHub CI and staging readiness independently.
+
+## Remaining release gates
+Trip financial authorization, dispatch/execution, expenses, documents and communications; scoped login/session token separation and legacy-route rejection; tenant route and UI integration; explicit ownership mapping/backfill, NOT NULL/tenant constraints, RLS/nonowner runtime grants; backup/restore rehearsals and acceptance tests. Current new tenant services remain unmounted. Existing legacy routes are not tenant-safe; no customer tenant activation. Keep staging unchanged until explicit approval and verified deployment procedure.

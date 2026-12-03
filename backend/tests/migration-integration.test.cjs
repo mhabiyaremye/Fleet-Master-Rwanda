@@ -850,6 +850,51 @@ test("tenant fuel drafts isolate vehicles, exact costs and finance visibility",a
  }
 });
 
+test("tenant trips bind current custody, reject overlap and isolate driver access",async()=>{
+ const database="fleet_master_assignment_test",pool=new Pool({...databaseConfig,database,max:3});
+ const {createOrganizationSession}=require("../src/modules/auth/organization-session.js");
+ const {assignTenantVehicle,unassignTenantVehicle}=require("../src/modules/assignments/tenant-assignment.service.js");
+ const {createTenantTrip,listTenantTrips,getTenantTrip}=require("../src/modules/trips/tenant-trip.service.js");
+ const {TenantAccessDenied}=require("../src/middleware/tenant-transaction.js");
+ const tag=require("node:crypto").randomUUID(),orgs=[],users=[],vehicles=[];
+ const fails=code=>e=>e.code===code;
+ try{
+  assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name,database);
+  async function org(suffix){const id=(await pool.query("INSERT INTO public.organizations(display_name,slug,status) VALUES ('Trip test',$1,'active') RETURNING organization_id",[tag+"-"+suffix])).rows[0].organization_id;orgs.push(id);return id;}
+  async function member(o,suffix,role){
+   const legacy=tag+"-"+suffix;
+   const user=(await pool.query("INSERT INTO public.users(email,password,employee_id,role,status) VALUES ($1,'synthetic-only',$2,'admin','approved') RETURNING id",[legacy+"@example.invalid",legacy])).rows[0].id;users.push(user);
+   const membership=(await pool.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,$3,$4,'approved') RETURNING membership_id",[o,user,suffix,role])).rows[0].membership_id;
+   const session=await createOrganizationSession(pool,{verifiedUserId:user,organizationId:o});
+   return {membership,access:{identity:{userId:user,sid:session.sid},organizationId:o}};
+  }
+  async function vehicle(o,suffix){const id=(await pool.query("INSERT INTO public.vehicles(organization_id,plate_number,make,model,year) VALUES ($1,$2,'Test','Test',2022) RETURNING vehicle_id",[o,"T"+tag.slice(0,10)+suffix])).rows[0].vehicle_id;vehicles.push(id);return id;}
+  const a=await org("a"),b=await org("b"),fleet=await member(a,"fleet","Fleet Manager"),driver=await member(a,"driver","Driver"),other=await member(a,"other","Driver"),foreign=await member(b,"foreign","Fleet Manager");
+  const v=await vehicle(a,"A"),outside=await vehicle(b,"B");
+  const assignment=await assignTenantVehicle(pool,fleet.access,v,driver.membership);
+  const plan={vehicle_id:v,driver_membership_id:driver.membership,assignment_id:assignment.assignment_id,purpose:"Synthetic delivery",origin:"Kigali",destination:"Musanze",departure_date:"2027-01-05",return_date:"2027-01-06",estimated_budget:"150000.25"};
+  await assert.rejects(createTenantTrip(pool,fleet.access,{...plan,vehicle_id:outside}),fails("NOT_FOUND"));
+  await assert.rejects(createTenantTrip(pool,fleet.access,{...plan,driver_membership_id:other.membership}),fails("TRIP_CONFLICT"));
+  await assert.rejects(createTenantTrip(pool,driver.access,plan),TenantAccessDenied);
+  const race=await Promise.allSettled([createTenantTrip(pool,fleet.access,plan),createTenantTrip(pool,fleet.access,plan)]);
+  assert.equal(race.filter(r=>r.status==="fulfilled").length,1);
+  assert.equal(race.filter(r=>r.status==="rejected"&&r.reason.code==="TRIP_CONFLICT").length,1);
+  const trip=race.find(r=>r.status==="fulfilled").value;
+  assert.equal(trip.status,"planned");assert.equal(trip.estimated_budget,"150000.25");
+  assert.equal((await getTenantTrip(pool,driver.access,trip.trip_id)).trip_id,trip.trip_id);
+  assert.equal(await getTenantTrip(pool,other.access,trip.trip_id),null);
+  assert.equal(await getTenantTrip(pool,foreign.access,trip.trip_id),null);
+  assert.deepEqual(await listTenantTrips(pool,other.access),{trips:[],nextCursor:null});
+  const next=await createTenantTrip(pool,fleet.access,{...plan,departure_date:"2027-01-07",return_date:"2027-01-07"});
+  assert.equal((await listTenantTrips(pool,driver.access,{limit:1})).nextCursor,trip.trip_id);
+  assert.equal((await listTenantTrips(pool,driver.access,{after:trip.trip_id})).trips[0].trip_id,next.trip_id);
+  await unassignTenantVehicle(pool,fleet.access,v,assignment.assignment_id);
+  await assert.rejects(createTenantTrip(pool,fleet.access,{...plan,departure_date:"2027-01-08",return_date:"2027-01-08"}),fails("TRIP_CONFLICT"));
+ }finally{
+  try{if(orgs.length)await pool.query("DELETE FROM public.trips WHERE organization_id=ANY($1::bigint[])",[orgs]);if(vehicles.length){await pool.query("DELETE FROM public.vehicle_assignment_history WHERE vehicle_id=ANY($1::int[])",[vehicles]);await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[vehicles]);}if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
+ }
+});
+
 // Close both database pools after all tests finish.
 test.after(async () => {
   await Promise.all([baselinePool.end(), runnerPool.end()]);
