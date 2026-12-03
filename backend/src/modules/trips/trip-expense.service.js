@@ -72,4 +72,66 @@ async function listTripExpenses(pool,access,tripId,{after="0",limit=50}={}){
   const expenses=rows.slice(0,limit);return {expenses,nextCursor:rows.length>limit?expenses.at(-1).expense_id:null};
  });
 }
-module.exports={validateExpense,submitTripExpense,reviewTripExpense,decideTripExpense,listTripExpenses,TripExpenseError};
+function nonnegative(v){
+ if(typeof v!=="string"||!/^(0|[1-9]\d{0,11})(\.\d{1,2})?$/.test(v))invalid();
+ const [a,b=""]=v.split(".");return BigInt(a)*100n+BigInt(b.padEnd(2,"0"));
+}
+async function lockApprovedExpense(client,org,tripId,expenseId,ctx){
+ const t=await lockTrip(client,org,tripId);
+ const {rows:[e]}=await client.query("SELECT funding_mode,status,approved_amount,expense_date::text AS expense_date,evidence_reference,driver_membership_id::text AS driver,fleet_reviewed_by::text AS reviewer FROM public.trip_expense_requests WHERE organization_id=$1 AND trip_id=$2 AND expense_id=$3 FOR UPDATE",[org,tripId,expenseId]);
+ if(!e)throw new TripExpenseError("NOT_FOUND");
+ if(e.status!=="approved"||!e.approved_amount||e.driver===ctx.membershipId||e.reviewer===ctx.membershipId)conflict();
+ return {t,e};
+}
+async function claimEvidence(client,org,tripId,expenseId,reference){
+ await client.query("INSERT INTO public.trip_expense_evidence_claims(organization_id,trip_id,expense_id,normalized_reference) VALUES ($1,$2,$3,lower(btrim($4)))",[org,tripId,expenseId,reference]);
+}
+// Finance records an externally completed transfer. No banking API or money movement.
+async function recordTripExpensePayment(pool,access,tripId,expenseId,input){
+ if(!validOrganizationId(tripId)||!validOrganizationId(expenseId)||input?.payment_confirmed!==true)invalid();
+ const reference=note(input.payment_reference,200),amount=money(input.amount);
+ try{return await tx(pool,access,["Finance Manager"],async(client,ctx)=>{
+  const org=ctx.organizationId,{t,e}=await lockApprovedExpense(client,org,tripId,expenseId,ctx);
+  if(amount!==money(e.approved_amount))conflict();
+  if(e.funding_mode==="advance"&&(!["authorized","dispatched","in progress"].includes(t.status)||e.expense_date<t.today))conflict();
+  if(e.funding_mode==="reimbursement"){
+   // Do not pay reimbursements while company advances remain unaccounted for.
+   const pending=await client.query("SELECT 1 FROM public.trip_expense_requests e JOIN public.trip_expense_payments p ON p.organization_id=e.organization_id AND p.expense_id=e.expense_id LEFT JOIN public.trip_advance_settlements s ON s.organization_id=p.organization_id AND s.expense_id=p.expense_id WHERE e.organization_id=$1 AND e.trip_id=$2 AND e.funding_mode='advance' AND s.expense_id IS NULL LIMIT 1",[org,tripId]);
+   if(pending.rowCount||!e.evidence_reference)conflict();
+   await claimEvidence(client,org,tripId,expenseId,e.evidence_reference);
+  }
+  if(e.funding_mode==="advance"){
+   // Prevent a new advance after reimbursement has been paid on the same trip.
+   const reimbursements=await client.query("SELECT 1 FROM public.trip_expense_requests e JOIN public.trip_expense_payments p ON p.organization_id=e.organization_id AND p.expense_id=e.expense_id WHERE e.organization_id=$1 AND e.trip_id=$2 AND e.funding_mode='reimbursement' LIMIT 1",[org,tripId]);
+   if(reimbursements.rowCount)conflict();
+  }
+  const {rows:[r]}=await client.query("INSERT INTO public.trip_expense_payments(expense_id,organization_id,trip_id,amount,payment_reference,recorded_by_membership_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING expense_id::text AS expense_id,amount,payment_reference,recorded_at",[expenseId,org,tripId,e.approved_amount,reference,ctx.membershipId]);
+  return r;
+ });}catch(e){if(e.code==="23505")conflict();throw e;}
+}
+async function settleTripAdvance(pool,access,tripId,expenseId,input){
+ if(!validOrganizationId(tripId)||!validOrganizationId(expenseId))invalid();
+ const accounted=nonnegative(input?.accounted_amount),returned=nonnegative(input?.returned_amount),reason=note(input?.settlement_note);
+ const evidence=accounted>0n?note(input.evidence_reference,200):null;
+ const returnRef=returned>0n?note(input.return_reference,200):null;
+ if((accounted===0n&&input.evidence_reference!=null)||(returned===0n&&input.return_reference!=null)||input.return_confirmed!==true&&returned>0n)invalid();
+ try{return await tx(pool,access,["Finance Manager"],async(client,ctx)=>{
+  const org=ctx.organizationId,{e}=await lockApprovedExpense(client,org,tripId,expenseId,ctx);
+  if(e.funding_mode!=="advance")conflict();
+  const {rows:[p]}=await client.query("SELECT amount FROM public.trip_expense_payments WHERE organization_id=$1 AND trip_id=$2 AND expense_id=$3 FOR SHARE",[org,tripId,expenseId]);
+  if(!p||accounted+returned!==money(p.amount)||money(p.amount)!==money(e.approved_amount))conflict();
+  if(evidence)await claimEvidence(client,org,tripId,expenseId,evidence);
+  const {rows:[r]}=await client.query("INSERT INTO public.trip_advance_settlements(expense_id,organization_id,trip_id,advance_amount,accounted_amount,returned_amount,evidence_reference,return_reference,settlement_note,recorded_by_membership_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING expense_id::text AS expense_id,advance_amount,accounted_amount,returned_amount,recorded_at",[expenseId,org,tripId,p.amount,input.accounted_amount,input.returned_amount,evidence,returnRef,reason,ctx.membershipId]);
+  return r;
+ });}catch(e){if(e.code==="23505")conflict();throw e;}
+}
+async function getTripExpenseBalance(pool,access,tripId){
+ if(!validOrganizationId(tripId))invalid();
+ return tx(pool,access,["Driver","Fleet Manager","Finance Manager"],async(client,ctx)=>{
+  const org=ctx.organizationId,t=await lockTrip(client,org,tripId);
+  if(ctx.role==="Driver"&&t.driver!==ctx.membershipId)throw new TripExpenseError("NOT_FOUND");
+  const {rows:[r]}=await client.query("SELECT COALESCE(SUM(e.approved_amount) FILTER(WHERE e.status='approved'),0)::numeric(14,2) AS approved,COALESCE(SUM(p.amount),0)::numeric(14,2) AS paid,COALESCE(SUM(s.returned_amount),0)::numeric(14,2) AS returned,COALESCE(SUM(CASE WHEN e.funding_mode='reimbursement' THEN p.amount ELSE s.accounted_amount END),0)::numeric(14,2) AS accounted,COALESCE(SUM(p.amount) FILTER(WHERE e.funding_mode='advance' AND s.expense_id IS NULL),0)::numeric(14,2) AS outstanding_advance,COALESCE(SUM(e.approved_amount) FILTER(WHERE e.status='approved' AND p.expense_id IS NULL),0)::numeric(14,2) AS approved_unpaid FROM public.trip_expense_requests e LEFT JOIN public.trip_expense_payments p ON p.organization_id=e.organization_id AND p.expense_id=e.expense_id LEFT JOIN public.trip_advance_settlements s ON s.organization_id=p.organization_id AND s.expense_id=p.expense_id WHERE e.organization_id=$1 AND e.trip_id=$2",[org,tripId]);
+  return r;
+ });
+}
+module.exports={validateExpense,submitTripExpense,reviewTripExpense,decideTripExpense,listTripExpenses,recordTripExpensePayment,settleTripAdvance,getTripExpenseBalance,TripExpenseError};

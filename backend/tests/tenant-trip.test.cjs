@@ -24,3 +24,10 @@ test("advance and personal-money reimbursement are distinct financial requests",
  assert.equal(validateExpense({...x,funding_mode:"reimbursement",evidence_reference:"Receipt-1"}).evidence_reference,"Receipt-1");
  for(const patch of [{requested_amount:5000},{requested_amount:"0"},{funding_mode:"food delivery"},{expense_date:"2027-02-30"}])assert.throws(()=>validateExpense({...x,...patch}),TripExpenseError);
 });
+
+const {recordTripExpensePayment,settleTripAdvance}=require("../src/modules/trips/trip-expense.service.js");
+test("financial records require explicit confirmation and exact amounts",async()=>{
+ const pool={connect(){throw Error("Unexpected connection");}};
+ for(const x of [{payment_confirmed:false,amount:"5",payment_reference:"P1"},{payment_confirmed:true,amount:5,payment_reference:"P1"},{payment_confirmed:true,amount:"0",payment_reference:"P1"}])await assert.rejects(recordTripExpensePayment(pool,{},"1","2",x),TripExpenseError);
+ await assert.rejects(settleTripAdvance(pool,{},"1","2",{accounted_amount:"4",returned_amount:"1",evidence_reference:"R1",return_reference:"R2",settlement_note:"Returned",return_confirmed:false}),TripExpenseError);
+});
