@@ -706,6 +706,53 @@ test("maintenance finance enforces same-company approval, exact amounts and sepa
  }
 });
 
+test("approved maintenance execution is vehicle scoped, single use and records no spending",async()=>{
+ const database="fleet_master_assignment_test",pool=new Pool({...databaseConfig,database,max:3});
+ const {createOrganizationSession}=require("../src/modules/auth/organization-session.js");
+ const {submitMaintenanceBudget,decideMaintenanceBudget}=require("../src/modules/maintenance/maintenance-finance.service.js");
+ const {startAuthorizedMaintenance}=require("../src/modules/maintenance/authorized-maintenance.service.js");
+ const {withdrawUnsafeVehicle}=require("../src/modules/maintenance/tenant-maintenance.service.js");
+ const {TenantAccessDenied}=require("../src/middleware/tenant-transaction.js");
+ const tag=require("node:crypto").randomUUID(),orgs=[],users=[],vehicles=[];
+ const fails=code=>e=>e.code===code;
+ try{
+  assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name,database);
+  async function org(suffix){const id=(await pool.query("INSERT INTO public.organizations(display_name,slug,status) VALUES ('Execution test',$1,'active') RETURNING organization_id",[tag+"-"+suffix])).rows[0].organization_id;orgs.push(id);return id;}
+  async function member(o,suffix,role){
+   const user=(await pool.query("INSERT INTO public.users(email,password,role,status) VALUES ($1,'synthetic-only','admin','approved') RETURNING id",[tag+"-"+suffix+"@example.invalid"])).rows[0].id;users.push(user);
+   await pool.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,$3,$4,'approved')",[o,user,suffix,role]);
+   const session=await createOrganizationSession(pool,{verifiedUserId:user,organizationId:o});
+   return {identity:{userId:user,sid:session.sid},organizationId:o};
+  }
+  async function vehicle(o,suffix){const id=(await pool.query("INSERT INTO public.vehicles(organization_id,plate_number,make,model,year,current_odometer) VALUES ($1,$2,'Test','Test',2022,100) RETURNING vehicle_id",[o,"E"+tag.slice(0,10)+suffix])).rows[0].vehicle_id;vehicles.push(id);return id;}
+  const a=await org("a"),b=await org("b"),fleet=await member(a,"fleet","Fleet Manager"),finance=await member(a,"finance","Finance Manager"),foreign=await member(b,"foreign","Fleet Manager");
+  const v=await vehicle(a,"A"),other=await vehicle(a,"C"),outside=await vehicle(b,"B");
+  const request=await submitMaintenanceBudget(pool,fleet,{vehicle_id:v,requested_amount:"1000.00",justification:"Synthetic brake repair"});
+  const input={odometer_reading:101,cost:"999999",description:"Unapproved substituted scope"};
+  await assert.rejects(startAuthorizedMaintenance(pool,fleet,v,request.request_id,input),fails("MAINTENANCE_CONFLICT"));
+  await decideMaintenanceBudget(pool,finance,request.request_id,{decision:"approved",approved_amount:"900.50",decision_note:"Synthetic approval"});
+  await assert.rejects(startAuthorizedMaintenance(pool,fleet,other,request.request_id,input),fails("NOT_FOUND"));
+  await assert.rejects(startAuthorizedMaintenance(pool,foreign,outside,request.request_id,input),fails("NOT_FOUND"));
+  await assert.rejects(startAuthorizedMaintenance(pool,finance,v,request.request_id,input),TenantAccessDenied);
+  await assert.rejects(startAuthorizedMaintenance(pool,fleet,v,request.request_id,{odometer_reading:99}),fails("MAINTENANCE_CONFLICT"));
+  await withdrawUnsafeVehicle(pool,fleet,v,"Synthetic defect");
+  const race=await Promise.allSettled([startAuthorizedMaintenance(pool,fleet,v,request.request_id,input),startAuthorizedMaintenance(pool,fleet,v,request.request_id,input)]);
+  assert.equal(race.filter(r=>r.status==="fulfilled").length,1);
+  assert.equal(race.filter(r=>r.status==="rejected"&&r.reason.code==="MAINTENANCE_CONFLICT").length,1);
+  const result=race.find(r=>r.status==="fulfilled").value;
+  assert.equal(result.approved_amount,"900.50");assert.equal(result.maintenance.cost,"0.00");assert.equal(result.vehicle.status,"maintenance");
+  const row=(await pool.query("SELECT description,cost,financial_request_id FROM public.maintenance_records WHERE maintenance_id=$1",[result.maintenance.maintenance_id])).rows[0];
+  assert.deepEqual(row,{description:"Synthetic brake repair",cost:"0.00",financial_request_id:request.request_id});
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM public.maintenance_records WHERE financial_request_id=$1",[request.request_id])).rows[0].n,1);
+  // Simulate completed historical work to prove the approval remains consumed.
+  await pool.query("UPDATE public.maintenance_records SET status='completed',completed_at=now() WHERE maintenance_id=$1",[result.maintenance.maintenance_id]);
+  await pool.query("UPDATE public.vehicles SET status='available' WHERE vehicle_id=$1",[v]);
+  await assert.rejects(startAuthorizedMaintenance(pool,fleet,v,request.request_id,input),fails("MAINTENANCE_CONFLICT"));
+ }finally{
+  try{if(vehicles.length){await pool.query("DELETE FROM public.maintenance_records WHERE vehicle_id=ANY($1::int[])",[vehicles]);await pool.query("DELETE FROM public.vehicle_safety_withdrawals WHERE vehicle_id=ANY($1::int[])",[vehicles]);}if(orgs.length)await pool.query("DELETE FROM public.maintenance_financial_requests WHERE organization_id=ANY($1::bigint[])",[orgs]);if(vehicles.length)await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[vehicles]);if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
+ }
+});
+
 // Close both database pools after all tests finish.
 test.after(async () => {
   await Promise.all([baselinePool.end(), runnerPool.end()]);
