@@ -659,6 +659,53 @@ test("tenant safety withdrawal closes custody without spending authorization and
  }
 });
 
+test("maintenance finance enforces same-company approval, exact amounts and separation of duties",async()=>{
+ const database="fleet_master_assignment_test",pool=new Pool({...databaseConfig,database,max:3});
+ const {createOrganizationSession}=require("../src/modules/auth/organization-session.js");
+ const {submitMaintenanceBudget,decideMaintenanceBudget,listMaintenanceBudgets}=require("../src/modules/maintenance/maintenance-finance.service.js");
+ const {TenantAccessDenied}=require("../src/middleware/tenant-transaction.js");
+ const tag=require("node:crypto").randomUUID(),orgs=[],users=[],vehicles=[];
+ try{
+  assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name,database);
+  async function org(suffix){const id=(await pool.query("INSERT INTO public.organizations(display_name,slug,status) VALUES ('Finance test',$1,'active') RETURNING organization_id",[tag+"-"+suffix])).rows[0].organization_id;orgs.push(id);return id;}
+  async function member(o,suffix,role){
+   const user=(await pool.query("INSERT INTO public.users(email,password,role,status) VALUES ($1,'synthetic-only','admin','approved') RETURNING id",[tag+"-"+suffix+"@example.invalid"])).rows[0].id;users.push(user);
+   const membership=(await pool.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,$3,$4,'approved') RETURNING membership_id",[o,user,suffix,role])).rows[0].membership_id;
+   const session=await createOrganizationSession(pool,{verifiedUserId:user,organizationId:o});
+   return {membership,access:{identity:{userId:user,sid:session.sid},organizationId:o}};
+  }
+  async function vehicle(o,suffix){const id=(await pool.query("INSERT INTO public.vehicles(organization_id,plate_number,make,model,year) VALUES ($1,$2,'Test','Test',2022) RETURNING vehicle_id",[o,"F"+tag.slice(0,10)+suffix])).rows[0].vehicle_id;vehicles.push(id);return id;}
+  const a=await org("a"),b=await org("b"),fleet=await member(a,"fleet","Fleet Manager"),finance=await member(a,"finance","Finance Manager"),foreign=await member(b,"foreign","Finance Manager");
+  const v=await vehicle(a,"A"),other=await vehicle(b,"B"),input={vehicle_id:v,requested_amount:"150000.25",justification:"Synthetic repair estimate"};
+  await assert.rejects(submitMaintenanceBudget(pool,fleet.access,{...input,vehicle_id:other}),e=>e.code==="NOT_FOUND");
+  await assert.rejects(submitMaintenanceBudget(pool,finance.access,input),TenantAccessDenied);
+  const request=await submitMaintenanceBudget(pool,fleet.access,{...input,organization_id:b,status:"approved"});
+  assert.equal(request.status,"submitted");assert.equal(request.requested_amount,"150000.25");assert.equal(request.requested_by_membership_id,fleet.membership);
+  const decision={decision:"approved",approved_amount:"120000.10",decision_note:"Synthetic approval"};
+  await assert.rejects(decideMaintenanceBudget(pool,foreign.access,request.request_id,decision),e=>e.code==="NOT_FOUND");
+  await assert.rejects(decideMaintenanceBudget(pool,fleet.access,request.request_id,decision),TenantAccessDenied);
+  await assert.rejects(decideMaintenanceBudget(pool,finance.access,request.request_id,{...decision,approved_amount:"150000.26"}),e=>e.code==="INVALID_INPUT");
+  // Role change does not permit the requester to approve their own request.
+  await pool.query("UPDATE public.organization_memberships SET role='Finance Manager' WHERE membership_id=$1",[fleet.membership]);
+  await assert.rejects(decideMaintenanceBudget(pool,fleet.access,request.request_id,decision),e=>e.code==="FINANCIAL_CONFLICT");
+  await pool.query("UPDATE public.organization_memberships SET role='Fleet Manager' WHERE membership_id=$1",[fleet.membership]);
+  const race=await Promise.allSettled([decideMaintenanceBudget(pool,finance.access,request.request_id,decision),decideMaintenanceBudget(pool,finance.access,request.request_id,decision)]);
+  assert.equal(race.filter(r=>r.status==="fulfilled").length,1);
+  assert.equal(race.filter(r=>r.status==="rejected"&&r.reason.code==="FINANCIAL_CONFLICT").length,1);
+  const approved=race.find(r=>r.status==="fulfilled").value;
+  assert.equal(approved.approved_amount,"120000.10");assert.equal(approved.decided_by_membership_id,finance.membership);
+  const next=await submitMaintenanceBudget(pool,fleet.access,input);
+  const rejected=await decideMaintenanceBudget(pool,finance.access,next.request_id,{decision:"rejected",decision_note:"Synthetic rejection"});
+  assert.equal(rejected.status,"rejected");assert.equal(rejected.approved_amount,null);
+  const page=await listMaintenanceBudgets(pool,finance.access,{limit:1});assert.equal(page.requests[0].request_id,request.request_id);assert.equal(page.nextCursor,request.request_id);
+  assert.equal((await listMaintenanceBudgets(pool,fleet.access,{after:page.nextCursor})).requests[0].request_id,next.request_id);
+  assert.deepEqual(await listMaintenanceBudgets(pool,foreign.access),{requests:[],nextCursor:null});
+  assert.equal((await pool.query("SELECT status FROM public.vehicles WHERE vehicle_id=$1",[v])).rows[0].status,"available");
+ }finally{
+  try{if(orgs.length)await pool.query("DELETE FROM public.maintenance_financial_requests WHERE organization_id=ANY($1::bigint[])",[orgs]);if(vehicles.length)await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[vehicles]);if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
+ }
+});
+
 // Close both database pools after all tests finish.
 test.after(async () => {
   await Promise.all([baselinePool.end(), runnerPool.end()]);
