@@ -65,6 +65,8 @@ jobs:
             psql -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
           CREATE ROLE fleet_master_ci LOGIN PASSWORD 'ci_only_app_password'
             NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+          CREATE ROLE fleet_master_rls_probe NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
+          GRANT fleet_master_rls_probe TO fleet_master_ci;
           CREATE DATABASE fleet_master_baseline_test OWNER fleet_master_ci;
           CREATE DATABASE fleet_master_runner_test OWNER fleet_master_ci;
           CREATE DATABASE fleet_master_assignment_test OWNER fleet_master_ci;

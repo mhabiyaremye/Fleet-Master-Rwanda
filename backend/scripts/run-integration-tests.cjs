@@ -7,6 +7,7 @@ const { spawnSync } = require("node:child_process");
 const backendDirectory = path.resolve(__dirname, "..");
 
 const integrationSuites = {
+  "operational-rls": { file: "tests/operational-rls.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_OPERATIONAL_RLS_INTEGRATION: "1" } },
   "tenant-api": { file: "tests/tenant-api.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_TENANT_API_INTEGRATION: "1" } },
   administration: {
     file: "tests/admin-bootstrap.integration.test.cjs",

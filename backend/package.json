@@ -13,12 +13,13 @@
     "test:integration:assignment": "node scripts/run-integration-tests.cjs assignment",
     "test:integration:maintenance": "node scripts/run-integration-tests.cjs maintenance",
     "test:api": "node scripts/run-integration-tests.cjs maintenance-api",
-    "test:all": "npm run test:unit && npm run test:integration && npm run test:api && npm run test:api:authentication && npm run test:api:tenant",
+    "test:all": "npm run test:unit && npm run test:integration && npm run test:api && npm run test:api:authentication && npm run test:api:tenant && npm run test:integration:rls",
     "admin:bootstrap": "node bootstrap.js",
     "test:integration:administration": "node scripts/run-integration-tests.cjs administration",
     "test:integration:email-identity": "node scripts/run-integration-tests.cjs email-identity",
     "test:api:authentication": "node scripts/run-integration-tests.cjs authentication-api",
-    "test:api:tenant": "node scripts/run-integration-tests.cjs tenant-api"
+    "test:api:tenant": "node scripts/run-integration-tests.cjs tenant-api",
+    "test:integration:rls": "node scripts/run-integration-tests.cjs operational-rls"
   },
   "keywords": [],
   "author": "Habiyaremye Mustakim",
