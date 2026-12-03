@@ -13,6 +13,7 @@ const budgets=require("../maintenance/maintenance-finance.service.js");
 const execution=require("../maintenance/authorized-maintenance.service.js");
 const reconciliation=require("../maintenance/maintenance-reconciliation.service.js");
 const fuel=require("../fuel-planning/tenant-fuel.service.js");
+const documents=require("../documents/tenant-document.service.js");
 const router=express.Router();
 router.use((req,res,next)=>{res.set("Cache-Control","no-store");next();});
 router.use(authenticateTenant);
@@ -83,4 +84,27 @@ router.get("/fuel-budgets/:proposalId",endpoint((r,a)=>fuel.getTenantFuelBudget(
 router.post("/fuel-budgets",endpoint((r,a)=>fuel.createTenantFuelDraft(pool,a,r.body),{status:201,key:"proposal"}));
 router.post("/fuel-budgets/:proposalId/submit",endpoint((r,a)=>fuel.submitTenantFuelBudget(pool,a,r.params.proposalId),{key:"proposal"}));
 router.post("/fuel-budgets/:proposalId/decision",endpoint((r,a)=>fuel.decideTenantFuelBudget(pool,a,r.params.proposalId,r.body),{key:"proposal"}));
+// Owner type and identifier are explicit; never infer driver ownership from a vehicle.
+router.get("/documents/:kind/:ownerId",endpoint((r,a)=>documents.listTenantDocuments(pool,a,r.params.kind,r.params.ownerId,page(r))));
+router.post("/documents/:kind/:ownerId",endpoint((r,a)=>documents.registerTenantDocument(pool,a,r.params.kind,r.params.ownerId,r.body),{status:201,key:"document"}));
+router.post("/documents/:kind/:ownerId/:documentId/review",endpoint((r,a)=>documents.reviewTenantDocument(pool,a,r.params.kind,r.params.ownerId,r.params.documentId,r.body),{key:"document"}));
+router.put("/documents/:kind/:ownerId/:documentId/file",express.raw({type:["application/pdf","image/jpeg","image/png"],limit:"10mb",inflate:false}),endpoint((r,a)=>documents.quarantineDocumentFile(pool,a,r.params.kind,r.params.ownerId,r.params.documentId,{bytes:r.body,content_type:r.get("content-type")}),{status:201,key:"file"}));
+router.get("/documents/:kind/:ownerId/:documentId/file",async(req,res)=>{
+ try{
+  const file=await documents.getTenantDocumentFile(pool,req.tenantAccess,req.params.kind,req.params.ownerId,req.params.documentId);
+  res.set("Content-Type",file.content_type);
+  res.set("Content-Disposition",'attachment; filename="document.'+({"application/pdf":"pdf","image/jpeg":"jpg","image/png":"png"}[file.content_type])+'"');
+  res.set("X-Content-Type-Options","nosniff");
+  res.set("Cache-Control","no-store");
+  return res.send(file.bytes);
+ }catch(e){
+  const status=e.code==="TENANT_ACCESS_DENIED"?403:e.code==="NOT_FOUND"?404:e.code==="INVALID_INPUT"?400:e.code==="DOCUMENT_CONFLICT"?409:500;
+  return res.status(status).json({success:false,code:status===500?"OPERATION_FAILED":e.code});
+ }
+});
+router.use((error,req,res,next)=>{
+ if(error.type==="entity.too.large")return res.status(413).json({success:false,code:"FILE_TOO_LARGE"});
+ if(error.status===415)return res.status(415).json({success:false,code:"UNSUPPORTED_CONTENT"});
+ return next(error);
+});
 module.exports=router;

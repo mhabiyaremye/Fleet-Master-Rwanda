@@ -50,7 +50,7 @@ async function listTenantDocuments(pool,access,kind,id,{after="0",limit=50}={}){
  return tx(pool,access,kind==="vehicle"?["Fleet Manager"]:["Fleet Manager","Driver"],async(client,ctx)=>{
   await checkOwner(client,ctx,o);
   // column comes exclusively from the closed owner() allowlist.
-  const {rows}=await client.query("SELECT "+fields+" FROM public.fleet_documents WHERE organization_id=$1 AND "+o.column+"=$2 AND document_id>$3 ORDER BY document_id LIMIT $4",[ctx.organizationId,o.id,after,limit+1]);
+  const {rows}=await client.query("SELECT "+fields+",(SELECT f.scan_status FROM public.fleet_document_files f WHERE f.organization_id=fleet_documents.organization_id AND f.document_id=fleet_documents.document_id) AS scan_status FROM public.fleet_documents WHERE organization_id=$1 AND "+o.column+"=$2 AND document_id>$3 ORDER BY document_id LIMIT $4",[ctx.organizationId,o.id,after,limit+1]);
   const documents=rows.slice(0,limit);return {documents,nextCursor:rows.length>limit?documents.at(-1).document_id:null};
  });
 }
