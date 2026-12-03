@@ -957,6 +957,48 @@ test("tenant trips bind current custody, reject overlap and isolate driver acces
  }
 });
 
+test("document registers separate vehicle and driver ownership and review",async()=>{
+ const database="fleet_master_assignment_test",pool=new Pool({...databaseConfig,database,max:3});
+ const {createOrganizationSession}=require("../src/modules/auth/organization-session.js");
+ const {registerTenantDocument,listTenantDocuments,reviewTenantDocument}=require("../src/modules/documents/tenant-document.service.js");
+ const {TenantAccessDenied}=require("../src/middleware/tenant-transaction.js");
+ const tag=require("node:crypto").randomUUID(),orgs=[],users=[],vehicles=[];
+ const fails=code=>e=>e.code===code;
+ try{
+  assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name,database);
+  async function org(suffix){const id=(await pool.query("INSERT INTO public.organizations(display_name,slug,status) VALUES ('Documents test',$1,'active') RETURNING organization_id",[tag+"-"+suffix])).rows[0].organization_id;orgs.push(id);return id;}
+  async function member(o,suffix,role){
+   const user=(await pool.query("INSERT INTO public.users(email,password,role,status) VALUES ($1,'synthetic-only','admin','approved') RETURNING id",[tag+"-"+suffix+"@example.invalid"])).rows[0].id;users.push(user);
+   const membership=(await pool.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,$3,$4,'approved') RETURNING membership_id",[o,user,suffix,role])).rows[0].membership_id;
+   const session=await createOrganizationSession(pool,{verifiedUserId:user,organizationId:o});return {membership,access:{identity:{userId:user,sid:session.sid},organizationId:o}};
+  }
+  async function vehicle(o,suffix){const id=(await pool.query("INSERT INTO public.vehicles(organization_id,plate_number,make,model,year) VALUES ($1,$2,'Test','Test',2022) RETURNING vehicle_id",[o,"D"+tag.slice(0,10)+suffix])).rows[0].vehicle_id;vehicles.push(id);return id;}
+  const a=await org("a"),b=await org("b"),fleet=await member(a,"fleet","Fleet Manager"),reviewer=await member(a,"reviewer","Fleet Manager"),driver=await member(a,"driver","Driver"),other=await member(a,"other","Driver"),foreign=await member(b,"foreign","Fleet Manager"),finance=await member(a,"finance","Finance Manager");
+  const v=await vehicle(a,"A"),outside=await vehicle(b,"B");
+  const licence={document_type:"Driving licence",document_reference:"Synthetic private licence",issued_date:"2000-01-01",expiry_date:"2001-01-01"};
+  const insurance={document_type:"Motor insurance",document_reference:"Synthetic vehicle policy",expiry_date:"2099-01-01"};
+  await assert.rejects(registerTenantDocument(pool,driver.access,"driver",other.membership,licence),fails("NOT_FOUND"));
+  await assert.rejects(registerTenantDocument(pool,fleet.access,"vehicle",outside,insurance),fails("NOT_FOUND"));
+  const d=await registerTenantDocument(pool,driver.access,"driver",driver.membership,{...licence,organization_id:b,status:"accepted"});
+  const vd=await registerTenantDocument(pool,fleet.access,"vehicle",v,insurance);
+  assert.equal(d.status,"submitted");assert.equal(d.expiry_state,"expired");
+  assert.equal(vd.expiry_state,"valid date");
+  const register=await listTenantDocuments(pool,fleet.access,"vehicle",v);
+  assert.deepEqual(register.documents.map(x=>x.document_id),[vd.document_id]);assert.ok(!JSON.stringify(register).includes(licence.document_reference));
+  assert.deepEqual((await listTenantDocuments(pool,fleet.access,"driver",driver.membership)).documents.map(x=>x.document_id),[d.document_id]);
+  await assert.rejects(listTenantDocuments(pool,foreign.access,"driver",driver.membership),fails("NOT_FOUND"));
+  await assert.rejects(listTenantDocuments(pool,other.access,"driver",driver.membership),fails("NOT_FOUND"));
+  await assert.rejects(listTenantDocuments(pool,finance.access,"driver",driver.membership),TenantAccessDenied);
+  const decision={decision:"accepted",review_note:"Synthetic metadata reviewed"};
+  await assert.rejects(reviewTenantDocument(pool,fleet.access,"vehicle",v,vd.document_id,decision),fails("DOCUMENT_CONFLICT"));
+  assert.equal((await reviewTenantDocument(pool,reviewer.access,"vehicle",v,vd.document_id,decision)).status,"accepted");
+  assert.equal((await reviewTenantDocument(pool,fleet.access,"driver",driver.membership,d.document_id,decision)).status,"accepted");
+  await assert.rejects(reviewTenantDocument(pool,fleet.access,"driver",driver.membership,d.document_id,decision),fails("DOCUMENT_CONFLICT"));
+ }finally{
+  try{if(orgs.length)await pool.query("DELETE FROM public.fleet_documents WHERE organization_id=ANY($1::bigint[])",[orgs]);if(vehicles.length)await pool.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[vehicles]);if(users.length){await pool.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[users]);await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);}if(orgs.length)await pool.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);}finally{await pool.end();}
+ }
+});
+
 // Close both database pools after all tests finish.
 test.after(async () => {
   await Promise.all([baselinePool.end(), runnerPool.end()]);

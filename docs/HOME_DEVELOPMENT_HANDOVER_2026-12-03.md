@@ -29,3 +29,6 @@ Commit 22bfa41 passed both CI pipelines (47054122563/47054122589). Subsequent ca
 
 ## Settlement checkpoint
 Commit 2d951fc passed backend 47057517990 and frontend 47057518077. Candidate 0016 records external payments and advance settlement; new CI not yet verified. PR 17 scan still unreported; master 59f9ae3. Continue independent vehicle/driver documents and communications after settlement verification. No staging/home changes.
+
+## Document register checkpoint
+Settlement commit 9519d1c passed backend 47058864851 and frontend 47058864827. Candidate 0017 adds separate vehicle/driver metadata registers and review, not file upload. Await CI. Secure document bytes and internal communications remain next; PR 17 scan unreported and master 59f9ae3 unchanged.
