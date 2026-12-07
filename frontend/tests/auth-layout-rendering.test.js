@@ -53,6 +53,9 @@ test("both authentication modes expose only a static product identity beside the
     assert.ok(brand);
     assert.ok(brand.includes("Fleet Master Rwanda"));
     assert.ok(brand.includes("Fleet management system"));
+    assert.equal((brand.match(/data-brand="fleet-master"/g) || []).length, 1);
+    assert.match(brand, /<svg[^>]*aria-hidden="true"[^>]*focusable="false"/);
+    assert.doesNotMatch(brand, /data-icon="route"/);
     assert.doesNotMatch(brand, /<button\b|<a\b|<input\b|<img\b|<p\b/);
     assert.doesNotMatch(html, /fmr-auth-explore|fmr-auth-features|Product preview|Live GPS tracking/);
     assert.ok(html.includes('name="example"'));

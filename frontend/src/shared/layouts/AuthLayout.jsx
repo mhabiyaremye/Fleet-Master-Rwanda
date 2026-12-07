@@ -1,5 +1,6 @@
 import { useId } from "react";
 import Icon from "../components/Icon.jsx";
+import FleetMasterLogo from "../branding/FleetMasterLogo.jsx";
 import "./AuthLayout.css";
 
 /** Shared public authentication shell. All forms and account logic remain in their features. */
@@ -9,7 +10,7 @@ export default function AuthLayout({ title, description, children, footer, mode 
     <main className="fmr-auth-layout" aria-labelledby={titleId}>
       <header className="fmr-auth-brand">
         <div className="fmr-auth-brand__identity">
-          <span className="fmr-auth-brand__mark" aria-hidden="true"><Icon name="route" /></span>
+          <FleetMasterLogo className="fmr-auth-brand__mark" />
           <div><strong>Fleet Master Rwanda</strong><span>Fleet management system</span></div>
         </div>
       </header>
