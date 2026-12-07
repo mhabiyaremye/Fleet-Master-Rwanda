@@ -95,7 +95,8 @@ for (const [path, role, heading] of [
       }
       else {
         assert.doesNotMatch(html, />Log out<\/span>|<img\b|fleet-login|fmr-auth-hero/);
-        assert.ok(html.includes("fmr-auth-features__scene"));
+        assert.ok(html.includes("fmr-auth-brand__identity"));
+        assert.doesNotMatch(html, /fmr-auth-explore|fmr-auth-features/);
         assert.ok(html.includes(path === "/create-account" ? "Employee registration" : "Employee access"));
         if (path === "/create-account") {
           assert.ok(html.includes("Employee information"));

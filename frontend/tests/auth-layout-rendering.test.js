@@ -46,23 +46,21 @@ test("authentication layout omits optional footer and description", () => {
   assert.match(html, /<header class="fmr-auth-panel__header"><h1[^>]*>Sign in<\/h1><\/header>/);
 });
 
-test("both authentication modes expose the shared image-free product preview", () => {
-  for (const mode of ["login","register"]) {
-    const html = render({ title:"Account access",mode });
-    for (const label of ["Fleet Master Rwanda","Vehicles","Drivers","Maintenance","Fuel budgets","Live GPS tracking","Planned","Product preview","no live fleet data"]) assert.ok(html.includes(label),label);
-    assert.doesNotMatch(html, /<img\b|https?:\/\/|fleet-login|fmr-auth-hero/);
-    assert.ok(html.indexOf("fmr-auth-main") < html.indexOf("fmr-auth-explore"));
+test("both authentication modes expose only a static product identity beside the form", () => {
+  for (const mode of ["login", "register"]) {
+    const html = render({ title: "Account access", mode }, createElement("form", null, createElement("input", { name: "example" })));
+    const brand = html.match(/<header class="fmr-auth-brand">([\s\S]*?)<\/header>/)?.[1];
+    assert.ok(brand);
+    assert.ok(brand.includes("Fleet Master Rwanda"));
+    assert.ok(brand.includes("Fleet management system"));
+    assert.equal((brand.match(/data-brand="fleet-master"/g) || []).length, 1);
+    assert.match(brand, /<svg[^>]*aria-hidden="true"[^>]*focusable="false"/);
+    assert.doesNotMatch(brand, /data-icon="route"/);
+    assert.doesNotMatch(brand, /<button\b|<a\b|<input\b|<img\b|<p\b/);
+    assert.doesNotMatch(html, /fmr-auth-explore|fmr-auth-features|Product preview|Live GPS tracking/);
+    assert.ok(html.includes('name="example"'));
     assert.ok(html.includes(mode === "register" ? "Employee registration" : "Employee access"));
   }
-});
-test("feature explorer preserves accessible button selection and live description", () => {
-  const html = render({ title:"Sign in" });
-  assert.equal((html.match(/aria-pressed="true"/g)||[]).length,1);
-  assert.equal((html.match(/aria-pressed="false"/g)||[]).length,4);
-  assert.ok(html.includes('aria-live="polite"'));
-  assert.ok(html.includes("Register vehicles and monitor availability"));
-  assert.ok(html.includes("Example workflow"));
-  for (const label of ["Register vehicle","Review records","Manage availability"]) assert.ok(html.includes(label));
 });
 
 test("superseded photo and asset folder are absent; motion is optional", () => {
@@ -74,11 +72,3 @@ test("superseded photo and asset folder are absent; motion is optional", () => {
   assert.doesNotMatch(motion, /fmr-photo-enter|fmr-auth-hero__photo/);
 });
 
-test("GPS tracking is identified as planned in both authentication modes", () => {
-  for (const mode of ["login","register"]) {
-    const html=render({title:"Account access",mode});
-    assert.ok(html.includes('data-icon="location"'));
-    assert.ok(html.includes("Planned integration"));
-    assert.ok(html.includes("Live GPS tracking is planned, not yet available."));
-  }
-});

@@ -1,4 +1,5 @@
 """Real Chromium layout checks against the production build. No external APIs or credentials."""
+import base64
 import json
 import os
 import pathlib
@@ -132,46 +133,55 @@ def run():
             for path in ("/login","/create-account"):
                 page(path,".fmr-auth-panel form")
                 measure(path,w)
-                if w==390 and os.environ.get("FMR_LAYOUT_SCREENSHOT_LOG")=="1":
+                assert js("""
+                  const footers=document.querySelectorAll('footer[aria-label="Product ownership"]');
+                  const notice=footers[0]?.querySelector('.fmr-copyright-footer__notice');
+                  if(footers.length!==1 || !notice || notice.textContent.trim()!=='© 2026 Habiyaremye Mustakim. All rights reserved.') return false;
+                  const style=getComputedStyle(notice), rect=notice.getBoundingClientRect();
+                  return style.visibility==='visible' && style.display!=='none' && rect.width>0 && rect.height>0 &&
+                    rect.left>=-1 && rect.right<=document.documentElement.clientWidth+1;
+                """), (path,w,"copyright notice missing or not visible")
+                screenshot_dir = os.environ.get("FMR_AUTH_SCREENSHOT_DIR")
+                if screenshot_dir and w in (390,1440):
                     js("window.scrollTo(0,0)")
-                    shot=cdp("Page.captureScreenshot",{"format":"jpeg","quality":70,"captureBeyondViewport":False})["data"]
-                    for index in range(0,len(shot),1000):
-                        print("FMR_SCREENSHOT="+path[1:]+":"+str(index//1000)+":"+shot[index:index+1000],flush=True)
+                    until(lambda: js("return document.fonts.status === 'loaded'"), "authentication fonts loaded")
+                    assert js("return [...document.querySelectorAll('.fmr-auth-panel input')].every(e=>['radio','checkbox'].includes(e.type)?!e.checked:!e.value)"), "Only empty authentication forms may be captured"
+                    # Include the footer even when registration needs vertical scrolling.
+                    height = js("return Math.max(window.innerHeight, document.documentElement.scrollHeight)")
+                    shot = cdp("Page.captureScreenshot", {"format":"png","captureBeyondViewport":True,
+                        "clip":{"x":0,"y":0,"width":w,"height":height,"scale":1}})["data"]
+                    directory = pathlib.Path(screenshot_dir)
+                    directory.mkdir(parents=True, exist_ok=True)
+                    (directory / f"{path[1:]}-{w}x{h}.png").write_bytes(base64.b64decode(shot, validate=True))
                 checks=js("""
-                const form=document.querySelector('.fmr-auth-panel form'), panel=document.querySelector('.fmr-auth-panel'), explorer=document.querySelector('.fmr-auth-explore');
+                const form=document.querySelector('.fmr-auth-panel form'), panel=document.querySelector('.fmr-auth-panel'), brand=document.querySelector('.fmr-auth-brand');
                 const controls=[...form.querySelectorAll('input:not([type=radio]),button')];
                 return {minHeight:Math.min(...controls.map(e=>e.getBoundingClientRect().height)),
                   minFont:Math.min(...[...form.querySelectorAll('input:not([type=radio])')].map(e=>parseFloat(getComputedStyle(e).fontSize))),
-                  order:panel.getBoundingClientRect().bottom<=explorer.getBoundingClientRect().top+1,
+                  order:brand.getBoundingClientRect().bottom<=panel.getBoundingClientRect().top+1,
+                  beside:brand.getBoundingClientRect().right<=panel.getBoundingClientRect().left,
+                  staticBrand:!brand.querySelector('button,a,input') && !document.querySelector('.fmr-auth-explore,.fmr-auth-features'),
                   icons:form.querySelectorAll('.fmr-field__label-icon svg').length,
                   motion:getComputedStyle(panel).animationName,
                   brandHeight:document.querySelector('.fmr-auth-brand').getBoundingClientRect().height,
                   formTop:form.getBoundingClientRect().top,
                   submitBottom:form.querySelector('button[type=submit]').getBoundingClientRect().bottom,
-                  explorerClosed:getComputedStyle(document.querySelector('.fmr-auth-explore__content')).display==='none',
-                  explorerGap:document.querySelector(".fmr-auth-explore__toggle").getBoundingClientRect().top-panel.getBoundingClientRect().bottom,
                   legendAligned:(()=>{const icon=document.querySelector(".fmr-registration-gender__legend svg"), label=document.querySelector(".fmr-registration-gender__legend > span"); if(!icon||!label)return true;const a=icon.getBoundingClientRect(), b=label.getBoundingClientRect();return Math.abs((a.top+a.bottom-b.top-b.bottom)/2)<=2;})(),
                   names:document.querySelector('.fmr-registration-names')?getComputedStyle(document.querySelector('.fmr-registration-names')).gridTemplateColumns:null};
                 """)
                 assert checks["minHeight"]>=44 and checks["minFont"]>=16 and checks["motion"]=="none",(path,w,checks)
                 assert checks["icons"] >= (6 if path=="/create-account" else 2),(path,w,checks)
                 assert checks["legendAligned"],(path,w,"gender legend icon alignment",checks)
+                assert checks["staticBrand"], (path,w,"authentication brand must remain static",checks)
                 if w<=880:
-                    assert 0<=checks["explorerGap"]<=40,(path,w,"explorer spacing",checks)
-                    assert checks["order"],(path,w,"form not before explorer")
-                    assert checks["brandHeight"]<=85 and checks["formTop"]<=240 and checks["explorerClosed"],(path,w,"mobile composition",checks)
+                    assert checks["order"], (path,w,"brand must precede form")
+                    assert checks["brandHeight"]<=85 and checks["formTop"]<=240,(path,w,"mobile composition",checks)
                     if path=="/login" and h>=568:
                         assert checks["submitBottom"]<=h,(path,w,"primary action below first viewport",checks)
-                    click_label(".fmr-auth-explore__toggle","Explore Fleet Master Rwanda")
-                    until(lambda:js("return getComputedStyle(document.querySelector('.fmr-auth-explore__content')).display!=='none'"),"mobile explorer opened")
+                else:
+                    assert checks["beside"], (path,w,"brand must be beside form",checks)
                 if path=="/create-account" and w<=430:
                     assert len(checks["names"].split())==1,(path,w,"name columns",checks)
-                for label in ("Drivers","Maintenance","Live GPS tracking","Fuel budgets","Vehicles"):
-                    click_label(".fmr-auth-features__controls button",label)
-                    until(lambda:js("return document.querySelector('.fmr-auth-features__controls button[aria-pressed=true]').textContent.trim().startsWith(arguments[0])",label),label)
-                    measure(path+" / "+label,w)
-                    if label=="Live GPS tracking":
-                        assert js("return document.querySelector('.fmr-auth-features__detail').textContent.includes('Not yet available')"),"Missing GPS disclosure"
                 if path=="/login":
                     click_label(".fmr-login-options button","Forgot password?")
                     until(lambda:js("return !document.querySelector('#password-recovery').hidden"),"recovery expanded")
@@ -195,11 +205,7 @@ def run():
                     until(lambda:js("return !!document.querySelector('.fleet-status-overview')"),"fleet data")
                     assert js("return [...document.querySelectorAll('.fleet-status-overview .fmr-stat-card__value')].map(e=>e.textContent.trim()).join(',')==='5,1,1,1,1,20%'"),"overview metrics"
                     measure(path+" / command centre",w)
-                    if w==390 and os.environ.get("FMR_LAYOUT_SCREENSHOT_LOG")=="1":
-                        js("window.scrollTo(0,0)")
-                        shot=cdp("Page.captureScreenshot",{"format":"jpeg","quality":70,"captureBeyondViewport":False})["data"]
-                        for index in range(0,len(shot),1000):
-                            print("FMR_SCREENSHOT=fleet-overview:"+str(index//1000)+":"+shot[index:index+1000],flush=True)
+
                     js("document.querySelector('[aria-label=\"View available\"]').click()")
                     until(lambda:js("return document.querySelector('.vehicle-search-results')?.textContent.includes('Showing 1 of 5') && document.querySelector('.vehicle-filter-button[aria-pressed=true]')?.textContent.includes('Available')"),"overview status drill-down")
                     measure(path+" / overview filter",w)
