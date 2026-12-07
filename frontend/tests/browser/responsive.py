@@ -142,7 +142,7 @@ def run():
                     rect.left>=-1 && rect.right<=document.documentElement.clientWidth+1;
                 """), (path,w,"copyright notice missing or not visible")
                 screenshot_dir = os.environ.get("FMR_AUTH_SCREENSHOT_DIR")
-                if screenshot_dir and w in (390,1440):
+                if screenshot_dir and w in (320,390,430,844,1440):
                     js("window.scrollTo(0,0)")
                     until(lambda: js("return document.fonts.status === 'loaded'"), "authentication fonts loaded")
                     assert js("return [...document.querySelectorAll('.fmr-auth-panel input')].every(e=>['radio','checkbox'].includes(e.type)?!e.checked:!e.value)"), "Only empty authentication forms may be captured"
@@ -157,6 +157,9 @@ def run():
                 const form=document.querySelector('.fmr-auth-panel form'), panel=document.querySelector('.fmr-auth-panel'), brand=document.querySelector('.fmr-auth-brand');
                 const controls=[...form.querySelectorAll('input:not([type=radio]),button')];
                 return {minHeight:Math.min(...controls.map(e=>e.getBoundingClientRect().height)),
+                  headingFont:parseFloat(getComputedStyle(panel.querySelector('h1')).fontSize),
+                  labelFont:parseFloat(getComputedStyle(form.querySelector('.fmr-field__label')).fontSize),
+                  submitFont:parseFloat(getComputedStyle(form.querySelector('button[type=submit]')).fontSize),
                   minFont:Math.min(...[...form.querySelectorAll('input:not([type=radio])')].map(e=>parseFloat(getComputedStyle(e).fontSize))),
                   order:brand.getBoundingClientRect().bottom<=panel.getBoundingClientRect().top+1,
                   beside:brand.getBoundingClientRect().right<=panel.getBoundingClientRect().left,
@@ -173,6 +176,10 @@ def run():
                 assert checks["icons"] >= (6 if path=="/create-account" else 2),(path,w,checks)
                 assert checks["legendAligned"],(path,w,"gender legend icon alignment",checks)
                 assert checks["staticBrand"], (path,w,"authentication brand must remain static",checks)
+                if w<=600:
+                    assert checks["headingFont"]==24 and checks["labelFont"]==13 and checks["submitFont"]==14,(path,w,"phone typography",checks)
+                if w>=1024:
+                    assert checks["headingFont"]>=28 and checks["labelFont"]==14 and checks["submitFont"]==16,(path,w,"desktop typography preserved",checks)
                 if w<=880:
                     assert checks["order"], (path,w,"brand must precede form")
                     assert checks["brandHeight"]<=85 and checks["formTop"]<=240,(path,w,"mobile composition",checks)

@@ -64,7 +64,7 @@ jobs:
       - name: Verify authentication screenshot set
         run: |
           for page in login create-account; do
-            for size in 390x844 1440x900; do
+            for size in 320x568 390x844 430x932 844x390 1440x900; do
               test -s "$RUNNER_TEMP/fmr-auth-screenshots/$page-$size.png" || exit 1
             done
           done
