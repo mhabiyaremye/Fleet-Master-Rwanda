@@ -1,4 +1,5 @@
 """Real Chromium layout checks against the production build. No external APIs or credentials."""
+import base64
 import json
 import os
 import pathlib
@@ -132,11 +133,15 @@ def run():
             for path in ("/login","/create-account"):
                 page(path,".fmr-auth-panel form")
                 measure(path,w)
-                if w==390 and os.environ.get("FMR_LAYOUT_SCREENSHOT_LOG")=="1":
+                screenshot_dir = os.environ.get("FMR_AUTH_SCREENSHOT_DIR")
+                if screenshot_dir and w in (390,1440):
                     js("window.scrollTo(0,0)")
-                    shot=cdp("Page.captureScreenshot",{"format":"jpeg","quality":70,"captureBeyondViewport":False})["data"]
-                    for index in range(0,len(shot),1000):
-                        print("FMR_SCREENSHOT="+path[1:]+":"+str(index//1000)+":"+shot[index:index+1000],flush=True)
+                    until(lambda: js("return document.fonts.status === 'loaded'"), "authentication fonts loaded")
+                    assert js("return [...document.querySelectorAll('.fmr-auth-panel input')].every(e=>!e.value)"), "Only empty authentication forms may be captured"
+                    shot = cdp("Page.captureScreenshot", {"format":"png","captureBeyondViewport":False})["data"]
+                    directory = pathlib.Path(screenshot_dir)
+                    directory.mkdir(parents=True, exist_ok=True)
+                    (directory / f"{path[1:]}-{w}x{h}.png").write_bytes(base64.b64decode(shot, validate=True))
                 checks=js("""
                 const form=document.querySelector('.fmr-auth-panel form'), panel=document.querySelector('.fmr-auth-panel'), explorer=document.querySelector('.fmr-auth-explore');
                 const controls=[...form.querySelectorAll('input:not([type=radio]),button')];
@@ -195,11 +200,7 @@ def run():
                     until(lambda:js("return !!document.querySelector('.fleet-status-overview')"),"fleet data")
                     assert js("return [...document.querySelectorAll('.fleet-status-overview .fmr-stat-card__value')].map(e=>e.textContent.trim()).join(',')==='5,1,1,1,1,20%'"),"overview metrics"
                     measure(path+" / command centre",w)
-                    if w==390 and os.environ.get("FMR_LAYOUT_SCREENSHOT_LOG")=="1":
-                        js("window.scrollTo(0,0)")
-                        shot=cdp("Page.captureScreenshot",{"format":"jpeg","quality":70,"captureBeyondViewport":False})["data"]
-                        for index in range(0,len(shot),1000):
-                            print("FMR_SCREENSHOT=fleet-overview:"+str(index//1000)+":"+shot[index:index+1000],flush=True)
+
                     js("document.querySelector('[aria-label=\"View available\"]').click()")
                     until(lambda:js("return document.querySelector('.vehicle-search-results')?.textContent.includes('Showing 1 of 5') && document.querySelector('.vehicle-filter-button[aria-pressed=true]')?.textContent.includes('Available')"),"overview status drill-down")
                     measure(path+" / overview filter",w)

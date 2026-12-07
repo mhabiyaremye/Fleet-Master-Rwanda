@@ -55,8 +55,24 @@ jobs:
 
       - name: Check responsive layouts in real Chromium
         env:
-          FMR_LAYOUT_SCREENSHOT_LOG: '1'
+          FMR_AUTH_SCREENSHOT_DIR: ${{ runner.temp }}/fmr-auth-screenshots
         run: |
           set -o pipefail
           python3 tests/browser/responsive.py | tee "$RUNNER_TEMP/frontend-browser.log"
           grep -qx 'RESPONSIVE_BROWSER_CHECKS_PASSED' "$RUNNER_TEMP/frontend-browser.log"
+
+      - name: Verify authentication screenshot set
+        run: |
+          for page in login create-account; do
+            for size in 390x844 1440x900; do
+              test -s "$RUNNER_TEMP/fmr-auth-screenshots/$page-$size.png" || exit 1
+            done
+          done
+
+      - name: Upload synthetic authentication previews
+        uses: actions/upload-artifact@v4
+        with:
+          name: authentication-previews
+          path: ${{ runner.temp }}/fmr-auth-screenshots/*.png
+          if-no-files-found: error
+          retention-days: 7
