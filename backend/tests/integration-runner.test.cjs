@@ -60,6 +60,7 @@ test("rejects unknown integration suites", () => {
 });
 
 const databaseSuites = [
+  ["opaque-sessions", "fleet_master_assignment_test", "RUN_OPAQUE_SESSION_INTEGRATION", "tests/opaque-session.integration.test.cjs"],
   ["administration", "fleet_master_admin_test", "RUN_ADMIN_INTEGRATION",
     "tests/admin-bootstrap.integration.test.cjs"],
   ["assignment", "fleet_master_assignment_test", "RUN_ASSIGNMENT_INTEGRATION",
