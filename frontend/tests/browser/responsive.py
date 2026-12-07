@@ -137,7 +137,7 @@ def run():
                 if screenshot_dir and w in (390,1440):
                     js("window.scrollTo(0,0)")
                     until(lambda: js("return document.fonts.status === 'loaded'"), "authentication fonts loaded")
-                    assert js("return [...document.querySelectorAll('.fmr-auth-panel input')].every(e=>!e.value)"), "Only empty authentication forms may be captured"
+                    assert js("return [...document.querySelectorAll('.fmr-auth-panel input')].every(e=>['radio','checkbox'].includes(e.type)?!e.checked:!e.value)"), "Only empty authentication forms may be captured"
                     shot = cdp("Page.captureScreenshot", {"format":"png","captureBeyondViewport":False})["data"]
                     directory = pathlib.Path(screenshot_dir)
                     directory.mkdir(parents=True, exist_ok=True)
