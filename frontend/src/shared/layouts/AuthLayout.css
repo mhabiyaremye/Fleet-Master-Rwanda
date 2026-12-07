@@ -8,8 +8,8 @@
   grid-template-columns:minmax(0,1fr) minmax(0,1.06fr);
   grid-template-areas:"brand form";
   min-height:100vh; min-height:100dvh;
-  background:#202b35;
-  color:#f8fafc;
+  background:#fff;
+  color:#202b35;
   font-family:var(--fmr-font-family);
   line-height:1.55;
 }
@@ -19,7 +19,8 @@
   place-items:center;
   min-width:0;
   padding:clamp(24px,4vw,64px);
-  background:#202b35;
+  background:#fff;
+  border-inline-end:1px solid #dce4ee;
 }
 .fmr-auth-brand__identity {
   display:flex;
@@ -31,16 +32,16 @@
 }
 .fmr-auth-brand__identity > div { min-width:0; overflow-wrap:anywhere; }
 .fmr-auth-brand__mark {
-  --fmr-logo-accent:#83c8c0;
+  --fmr-logo-accent:#25867e;
   display:block;
   flex:none;
   width:clamp(88px,9vw,128px);
   height:auto;
-  color:#f8fafc;
+  color:#202b35;
 }
 .fmr-auth-brand__identity strong {
   display:block;
-  color:#fff;
+  color:#202b35;
   font-size:clamp(1.5rem,2.6vw,2.25rem);
   font-weight:700;
   line-height:1.2;
@@ -49,7 +50,7 @@
 .fmr-auth-brand__identity div > span {
   display:block;
   margin-top:8px;
-  color:#cbd5e1;
+  color:#526174;
   font-size:1rem;
 }
 .fmr-auth-main { grid-area:form; display:grid; align-items:center; justify-items:center; min-width:0; background:#f2f5f9; padding:clamp(20px,4vw,64px); color:var(--fmr-color-text); }
@@ -73,6 +74,8 @@
   }
   .fmr-auth-brand {
     justify-items:start;
+    border-inline-end:0;
+    border-bottom:1px solid #dce4ee;
     padding:14px max(18px,env(safe-area-inset-right,0px)) 14px max(18px,env(safe-area-inset-left,0px));
   }
   .fmr-auth-brand__identity { flex-direction:row; gap:12px; text-align:left; }
