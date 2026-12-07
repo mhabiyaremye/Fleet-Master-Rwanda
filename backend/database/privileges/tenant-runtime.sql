@@ -5,7 +5,7 @@
 -- Never install these grants against a legacy live database without a cutover.
 BEGIN;
 GRANT USAGE ON SCHEMA public TO fleet_master_runtime;
-GRANT SELECT (id,email,password,status,role) ON public.users TO fleet_master_runtime;
+GRANT SELECT (id,email,password,status,role,firstname,lastname) ON public.users TO fleet_master_runtime;
 GRANT SELECT (membership_id,organization_id,user_id,role,status,employee_id) ON public.organization_memberships TO fleet_master_runtime;
 GRANT SELECT (organization_id,status) ON public.organizations TO fleet_master_runtime;
 GRANT SELECT ON public.user_sessions TO fleet_master_runtime;

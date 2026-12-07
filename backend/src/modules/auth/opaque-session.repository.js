@@ -49,13 +49,13 @@ async function transaction(pool, mode, work) {
 async function authority(client, userId, organizationId, verifiedPasswordHash) {
   const checked = verifiedPasswordHash !== undefined;
   const { rows: [user] } = await client.query(
-    "SELECT id,role FROM public.users WHERE id=$1 AND status='approved'" +
+    "SELECT id,role,firstname,lastname FROM public.users WHERE id=$1 AND status='approved'" +
       (checked ? " AND password=$2" : "") + " FOR SHARE",
     checked ? [userId, verifiedPasswordHash] : [userId]
   );
   if (!user) return null;
   if (organizationId === null) {
-    return roles.has(user.role) ? { role: user.role, membershipId: null, employeeId: null } : null;
+    return roles.has(user.role) ? { role: user.role, membershipId: null, employeeId: null, firstname: user.firstname, lastname: user.lastname } : null;
   }
   const { rows: [member] } = await client.query(`
     SELECT m.membership_id::text AS membership_id,m.role,m.employee_id
@@ -64,13 +64,14 @@ async function authority(client, userId, organizationId, verifiedPasswordHash) {
     WHERE m.user_id=$1 AND m.organization_id=$2 AND m.status='approved' AND o.status='active'
     FOR SHARE OF m,o`, [userId, organizationId]);
   return member && roles.has(member.role) && typeof member.employee_id === "string" && member.employee_id.trim()
-    ? { role: member.role, membershipId: member.membership_id, employeeId: member.employee_id } : null;
+    ? { role: member.role, membershipId: member.membership_id, employeeId: member.employee_id, firstname: user.firstname, lastname: user.lastname } : null;
 }
 
 function publicSession(row, auth) {
   return Object.freeze({
     sid: row.id, userId: row.user_id, organizationId: row.organization_id,
     membershipId: row.membership_id, employeeId: auth.employeeId, role: auth.role,
+    firstname: auth.firstname, lastname: auth.lastname,
     sessionVersion: row.session_version, expiresAt: row.expires_at.toISOString(),
     lastActivityAt: row.last_activity_at.toISOString(),
   });
