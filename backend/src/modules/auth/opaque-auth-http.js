@@ -60,6 +60,12 @@ function createOpaqueAuthHandlers({pool,mode,expectedOrigin,csrfKey,verifyLogin,
     const previous=readSessionCookie(req.headers.cookie);
     if(!previous && typeof req.headers.cookie==="string" &&
        req.headers.cookie.split(";").some(p=>p.split("=")[0].trim()===SESSION_COOKIE_NAME))return forbidden(res);
+    let previousVersion=null;
+    if(previous){
+      previousVersion=req.headers["x-fmr-session-version"];
+      if(typeof previousVersion!=="string"||!VERSION.test(previousVersion))return changed(res);
+      if(!verifyCsrfToken(req.headers["x-fmr-csrf"],previous,key))return forbidden(res);
+    }
     try {
       // Dependency must implement admission, password validation and MFA before activation.
       const verified=await verifyLogin({email:input.email,password:input.password,organizationId:mode==="tenant"?input.organizationId:null});
@@ -72,11 +78,11 @@ function createOpaqueAuthHandlers({pool,mode,expectedOrigin,csrfKey,verifyLogin,
         if(verified?.status===400)return fail(res,400,"INVALID_LOGIN_INPUT","Invalid login credentials.");
         return fail(res,401,"INVALID_CREDENTIALS","Invalid email or password.");
       }
-      // Atomic rotation is still a cutover blocker; never silently replace valid session.
-      if(previous && await repository.readOpaqueSession(pool,{mode,credential:previous}))return changed(res);
       const issued=await repository.issueOpaqueSession(pool,{mode,verifiedUserId:verified.user.id,
-        verifiedPasswordHash:verified.user.password,organizationId:mode==="tenant"?input.organizationId:null});
+        verifiedPasswordHash:verified.user.password,organizationId:mode==="tenant"?input.organizationId:null,
+        previousCredential:previous,previousVersion});
       if(!issued)return fail(res,401,"INVALID_CREDENTIALS","Invalid email or password.");
+      if(issued.conflict===true)return changed(res);
       const payload=body(issued.session,issued.credential);
       const remaining=Math.min(MAX_SESSION_AGE_SECONDS,Math.floor((Date.parse(issued.session.expiresAt)-Date.now())/1000));
       res.set("Set-Cookie",serializeSessionCookie(issued.credential,remaining));

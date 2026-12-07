@@ -61,12 +61,27 @@ test("login failures are generic and never create sessions",async()=>{
   assert.equal(calls.length,0);
  }
 });
-test("valid prior session or duplicate cookie cannot be silently replaced",async()=>{
+test("rotation requires previous session version and CSRF before verifying credentials",async()=>{
  const {handlers,calls}=fixture();
- const r=await run(handlers.login,{headers:authHeaders,body:input});
- assert.equal(r.code,409);assert.equal(r.headers["set-cookie"],undefined);
+ const missing=await run(handlers.login,{headers:{...publicHeaders,cookie:authHeaders.cookie},body:input});
+ assert.equal(missing.code,409);
+ const foreign=await run(handlers.login,{headers:{...authHeaders,"x-fmr-csrf":deriveCsrfToken(other,key)},body:input});
+ assert.equal(foreign.code,403);
  assert.equal((await run(handlers.login,{headers:{...publicHeaders,cookie:authHeaders.cookie+"; "+authHeaders.cookie},body:input})).code,403);
- assert.equal(calls.some(c=>c[0]==="issue"),false);
+ assert.equal(calls.length,0);
+});
+test("login forwards previous proof and only publishes committed successor",async()=>{
+ const {handlers,calls,repo}=fixture();
+ repo.issueOpaqueSession=async(_pool,args)=>{calls.push(["issue",args]);return {credential:other,session:{...makeSession(),sessionVersion:"12345678-1234-4321-9876-123456789abd"}};};
+ const response=await run(handlers.login,{headers:authHeaders,body:input});
+ assert.equal(response.code,200);
+ assert.equal(calls[1][1].previousCredential,credential);
+ assert.equal(calls[1][1].previousVersion,version);
+ assert.equal(response.body.csrfToken,deriveCsrfToken(other,key));
+ assert.ok(response.headers["set-cookie"].startsWith("__Host-fmr_session="+other+";"));
+ repo.issueOpaqueSession=async()=>({conflict:true});
+ const stale=await run(handlers.login,{headers:authHeaders,body:input});
+ assert.equal(stale.code,409);assert.equal(stale.headers["set-cookie"],undefined);
 });
 test("profile bootstrap uses cookie only without extending inactivity",async()=>{
  const {handlers,calls}=fixture();
