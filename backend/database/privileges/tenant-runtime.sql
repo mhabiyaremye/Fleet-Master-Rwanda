@@ -10,6 +10,8 @@ GRANT SELECT (membership_id,organization_id,user_id,role,status,employee_id) ON 
 GRANT SELECT (organization_id,status) ON public.organizations TO fleet_master_runtime;
 GRANT SELECT ON public.user_sessions TO fleet_master_runtime;
 GRANT INSERT (id,user_id,organization_id,membership_id,expires_at,device_info) ON public.user_sessions TO fleet_master_runtime;
+-- Opaque session issuance only: no update privilege on digest, kind, version or absolute expiry.
+GRANT INSERT (credential_kind,token_digest,session_version,created_at,last_activity_at) ON public.user_sessions TO fleet_master_runtime;
 GRANT UPDATE (last_activity_at,revoked_at,revocation_reason) ON public.user_sessions TO fleet_master_runtime;
 -- FOR SHARE needs UPDATE on at least one column. Transitional column grants
 -- intentionally exclude credentials, membership role/status and organization status.
