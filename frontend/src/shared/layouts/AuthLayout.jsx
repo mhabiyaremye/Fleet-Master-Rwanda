@@ -16,8 +16,8 @@ export default function AuthLayout({ title, description, children, footer, mode 
           <div><strong>Fleet Master Rwanda</strong><span>Fleet operations platform</span></div>
         </div>
         <div className="fmr-auth-brand__content">
-          <p className="fmr-auth-brand__headline">Every vehicle.<br /> Every operation.</p>
-          <p className="fmr-auth-brand__description">Manage vehicle records, driver assignments, maintenance and fuel budgets from your fleet workspace.</p>
+          <p className="fmr-auth-brand__headline">Fleet operations,<br /> in focus.</p>
+          <p className="fmr-auth-brand__description">Coordinate vehicle availability, driver assignments, service records and operating budgets in one workspace.</p>
           <p className="fmr-auth-brand__gps"><Icon name="location" /><span>Live GPS tracking <small>Planned integration</small></span></p>
         </div>
       </header>
@@ -34,7 +34,7 @@ export default function AuthLayout({ title, description, children, footer, mode 
       </div>
       <aside className="fmr-auth-explore" aria-label="About Fleet Master Rwanda">
         <button className="fmr-auth-explore__toggle" type="button" aria-expanded={exploreOpen} aria-controls={exploreId} onClick={() => setExploreOpen(open => !open)}>
-          <Icon name="overview" /><span><strong>Explore Fleet Master Rwanda</strong><small>Fleet tools and planned GPS tracking</small></span><span className="fmr-auth-explore__indicator" aria-hidden="true">{exploreOpen ? "−" : "+"}</span>
+          <Icon name="overview" /><span><strong>Explore Fleet Master Rwanda</strong><small>Explore operational workflows</small></span><span className="fmr-auth-explore__indicator" aria-hidden="true">{exploreOpen ? "−" : "+"}</span>
         </button>
         <div id={exploreId} className="fmr-auth-explore__content" data-expanded={exploreOpen}>
           <AuthFeaturePreview />

@@ -14,7 +14,7 @@ export default function AuthFeaturePreview() {
   const detailId = useId();
   const selected = features.find(feature => feature.id === active);
   return <section className="fmr-auth-features" aria-label="Explore FMR capabilities">
-    <div className="fmr-auth-features__top"><span><Icon name="overview" /> Explore the workspace</span><span>Product preview</span></div>
+    <div className="fmr-auth-features__top"><span><Icon name="overview" /> Operations overview</span><span>Product preview</span></div>
     <div className="fmr-auth-features__controls">
       {features.map(feature => <button key={feature.id} type="button" aria-pressed={active === feature.id}
         aria-controls={detailId} onClick={() => setActive(feature.id)}>
@@ -29,6 +29,6 @@ export default function AuthFeaturePreview() {
         </ol>
       </div>
     </div>
-    <p className="fmr-auth-features__caption">Explore example workflows — no live fleet data is displayed. Live GPS tracking is planned, not yet available.</p>
+    <p className="fmr-auth-features__caption">Illustrative workflows only; no live fleet data is displayed. Live GPS tracking is planned, not yet available.</p>
   </section>;
 }

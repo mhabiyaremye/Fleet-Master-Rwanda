@@ -128,3 +128,40 @@
 .fmr-auth-brand__identity > div { min-width:0; overflow-wrap:anywhere; }
 /* Keep mounted live regions but remove empty grid spacing. */
 .fmr-auth-panel form > .fmr-alert-region:empty { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+
+/* Authentication brand panel: a restrained, editorial product overview.
+   Form-side rules remain unchanged. */
+@media (min-width:881px) {
+  .fmr-auth-brand,.fmr-auth-explore {
+    background:#101e30;
+    padding-inline:clamp(28px,4vw,64px);
+  }
+  .fmr-auth-brand { padding-top:clamp(24px,4vh,48px); padding-bottom:20px; }
+  .fmr-auth-brand__content { margin-top:clamp(24px,4vh,48px); }
+  .fmr-auth-brand__headline { font-size:clamp(2rem,3.2vw,3.25rem); letter-spacing:-.045em; line-height:1.12; }
+  .fmr-auth-brand__description { margin-top:12px; font-size:.9375rem; line-height:1.65; }
+  .fmr-auth-brand__gps { display:none; }
+  .fmr-auth-explore { padding-bottom:clamp(24px,4vh,48px); }
+}
+.fmr-auth-features { background:#17283b; border-color:#3b5268; border-radius:14px; padding:16px; box-shadow:none; }
+.fmr-auth-features__top { margin-bottom:12px; }
+.fmr-auth-features__controls { display:flex; flex-wrap:wrap; gap:6px; }
+.fmr-auth-features__controls button { flex:0 1 auto; min-height:44px; padding:8px 10px; border-radius:7px; background:transparent; border-color:#52677c; font-size:.75rem; }
+.fmr-auth-features__controls button[aria-pressed="true"] { background:#304c66; border-color:#a4bfd6; box-shadow:none; }
+.fmr-auth-features__detail { margin-top:12px; }
+.fmr-auth-features__scene { background:#101e30; border-color:#3b5268; border-radius:10px; padding:16px; }
+.fmr-auth-features__steps { gap:0; margin-top:14px; }
+.fmr-auth-features__steps li { position:relative; background:none; border:0; border-radius:0; padding:9px 0; }
+.fmr-auth-features__steps li + li { border-top:1px solid #34495e; }
+.fmr-auth-features__step-icon { width:28px; height:28px; border:1px solid #52677c; border-radius:7px; }
+.fmr-auth-features__caption { line-height:1.5; }
+.fmr-auth-access-note { margin-top:14px; }
+@media (max-width:359px) {
+  .fmr-auth-features__controls button { flex:1 1 100%; }
+}
+@media (forced-colors:active) {
+  .fmr-auth-brand,.fmr-auth-explore,.fmr-auth-features,.fmr-auth-features__scene { background:Canvas; color:CanvasText; border-color:CanvasText; }
+  .fmr-auth-features__controls button { background:ButtonFace; color:ButtonText; border-color:ButtonText; }
+  .fmr-auth-features__controls button[aria-pressed="true"] { background:Highlight; color:HighlightText; border-color:Highlight; }
+  .fmr-auth-features__steps li + li,.fmr-auth-features__step-icon { border-color:CanvasText; }
+}

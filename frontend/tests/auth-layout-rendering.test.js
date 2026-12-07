@@ -82,3 +82,14 @@ test("GPS tracking is identified as planned in both authentication modes", () =>
     assert.ok(html.includes("Live GPS tracking is planned, not yet available."));
   }
 });
+
+test("brand panel uses concise operational copy without changing caller form content", () => {
+  for (const mode of ["login", "register"]) {
+    const html = render({ title: "Account access", mode }, createElement("form", null, createElement("input", { name: "example" })));
+    assert.ok(html.includes("Fleet operations,"));
+    assert.ok(html.includes("in focus."));
+    assert.ok(html.includes("Operations overview"));
+    assert.ok(html.includes('name="example"'));
+    assert.doesNotMatch(html, /Every vehicle\./);
+  }
+});
