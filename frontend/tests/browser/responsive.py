@@ -133,12 +133,23 @@ def run():
             for path in ("/login","/create-account"):
                 page(path,".fmr-auth-panel form")
                 measure(path,w)
+                assert js("""
+                  const footers=document.querySelectorAll('footer[aria-label="Product ownership"]');
+                  const notice=footers[0]?.querySelector('.fmr-copyright-footer__notice');
+                  if(footers.length!==1 || !notice || notice.textContent.trim()!=='© 2026 Habiyaremye Mustakim. All rights reserved.') return false;
+                  const style=getComputedStyle(notice), rect=notice.getBoundingClientRect();
+                  return style.visibility==='visible' && style.display!=='none' && rect.width>0 && rect.height>0 &&
+                    rect.left>=-1 && rect.right<=document.documentElement.clientWidth+1;
+                """), (path,w,"copyright notice missing or not visible")
                 screenshot_dir = os.environ.get("FMR_AUTH_SCREENSHOT_DIR")
                 if screenshot_dir and w in (390,1440):
                     js("window.scrollTo(0,0)")
                     until(lambda: js("return document.fonts.status === 'loaded'"), "authentication fonts loaded")
                     assert js("return [...document.querySelectorAll('.fmr-auth-panel input')].every(e=>['radio','checkbox'].includes(e.type)?!e.checked:!e.value)"), "Only empty authentication forms may be captured"
-                    shot = cdp("Page.captureScreenshot", {"format":"png","captureBeyondViewport":False})["data"]
+                    # Include the footer even when registration needs vertical scrolling.
+                    height = js("return Math.max(window.innerHeight, document.documentElement.scrollHeight)")
+                    shot = cdp("Page.captureScreenshot", {"format":"png","captureBeyondViewport":True,
+                        "clip":{"x":0,"y":0,"width":w,"height":height,"scale":1}})["data"]
                     directory = pathlib.Path(screenshot_dir)
                     directory.mkdir(parents=True, exist_ok=True)
                     (directory / f"{path[1:]}-{w}x{h}.png").write_bytes(base64.b64decode(shot, validate=True))
