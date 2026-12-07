@@ -1019,6 +1019,89 @@ test("document registers separate vehicle and driver ownership and review",async
  }
 });
 
+test("opaque session migration preserves existing legacy rows on a populated baseline", async () => {
+  const { randomUUID } = require("node:crypto");
+  const client = await baselinePool.connect();
+  try {
+    assert.equal((await client.query("SELECT current_database() AS name")).rows[0].name, BASELINE_DATABASE);
+    await client.query("BEGIN");
+    const user = (await client.query(
+      "INSERT INTO public.users(email,password) VALUES ($1,'synthetic-only') RETURNING id",
+      [randomUUID()+"@example.test"]
+    )).rows[0].id;
+    const id = randomUUID();
+    await client.query("INSERT INTO public.user_sessions(id,user_id,expires_at) VALUES ($1,$2,now()+interval '1 hour')",[id,user]);
+    const before = (await client.query("SELECT * FROM public.user_sessions WHERE id=$1",[id])).rows[0];
+    await client.query(fs.readFileSync(path.resolve(__dirname,"../database/migrations/0021_opaque_session_storage.sql"),"utf8"));
+    const {credential_kind,token_digest,session_version,...retained} = (await client.query("SELECT * FROM public.user_sessions WHERE id=$1",[id])).rows[0];
+    assert.deepEqual(retained,before);
+    assert.equal(credential_kind,"legacy_jwt");
+    assert.equal(token_digest,null);
+    assert.equal(session_version,null);
+  } finally {
+    try {await client.query("ROLLBACK");} finally {client.release();}
+  }
+});
+
+test("opaque session schema enforces digest, version, lifetime and tenant identity", async () => {
+  const { randomUUID } = require("node:crypto");
+  const { generateSessionCredential,digestSessionCredential } = require("../src/modules/auth/session-credential.js");
+  const database="fleet_master_assignment_test";
+  const pool=new Pool({...databaseConfig,database});
+  let client;
+  try {
+    client=await pool.connect();
+    assert.equal((await client.query("SELECT current_database() AS name")).rows[0].name,database);
+    assert.equal((await client.query("SELECT count(*)::int AS n FROM public.schema_migrations WHERE filename='0021_opaque_session_storage.sql'")).rows[0].n,1);
+    await client.query("BEGIN");
+    const user=async()=> (await client.query("INSERT INTO public.users(email,password,status) VALUES ($1,'synthetic-only','approved') RETURNING id",[randomUUID()+"@example.test"])).rows[0].id;
+    const u=await user(), other=await user();
+    const org=async()=> (await client.query("INSERT INTO public.organizations(display_name,slug,status) VALUES ('Synthetic organization',$1,'active') RETURNING organization_id",["auth-"+randomUUID()])).rows[0].organization_id;
+    const a=await org(), b=await org();
+    const member=async(o,id)=> (await client.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,$3,'Driver','approved') RETURNING membership_id",[o,id,randomUUID()])).rows[0].membership_id;
+    const ma=await member(a,u), mb=await member(b,other);
+    const credential=generateSessionCredential(), digest=digestSessionCredential(credential), version=randomUUID(), id=randomUUID();
+    const insert=(opts={})=>{
+      const p={id:randomUUID(),user:u,org:a,member:ma,kind:"opaque_v1",digest,version:randomUUID(),hours:8,activity:0,...opts};
+      return client.query(`INSERT INTO public.user_sessions(id,user_id,organization_id,membership_id,credential_kind,token_digest,session_version,created_at,expires_at,last_activity_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,transaction_timestamp(),transaction_timestamp()+($8::int*interval '1 hour'),transaction_timestamp()+($9::int*interval '1 second')) RETURNING id`,[p.id,p.user,p.org,p.member,p.kind,p.digest,p.version,p.hours,p.activity]);
+    };
+    const reject=async(opts,code,constraint)=>{
+      await client.query("SAVEPOINT opaque_probe");
+      try {
+        await assert.rejects(insert(opts),e=>e.code===code&&(!constraint||e.constraint===constraint));
+      } finally {
+        await client.query("ROLLBACK TO SAVEPOINT opaque_probe");
+        await client.query("RELEASE SAVEPOINT opaque_probe");
+      }
+    };
+    await insert({id,version});
+    const row=(await client.query("SELECT id,token_digest,session_version,extract(epoch FROM expires_at-created_at)::int AS seconds FROM public.user_sessions WHERE credential_kind='opaque_v1' AND token_digest=$1",[digest])).rows[0];
+    assert.equal(row.id,id);
+    assert.equal(row.session_version,version);
+    assert.equal(row.seconds,28800);
+    assert.equal(row.token_digest.equals(digest),true);
+    const replay=await client.query("SELECT id FROM public.user_sessions WHERE token_digest=$1",[digestSessionCredential(digest.toString("base64url"))]);
+    assert.equal(replay.rowCount,0);
+    await reject({},"23505","user_sessions_token_digest_key");
+    await reject({digest:Buffer.alloc(32,3),version},"23505","user_sessions_session_version_key");
+    for(const opts of [{digest:null},{digest:Buffer.alloc(31)},{digest:Buffer.alloc(33)},{version:null},{kind:"unknown"},{kind:"legacy_jwt"}]){
+      await reject(opts,"23514","user_sessions_credential_shape");
+    }
+    for(const opts of [{hours:7},{hours:9},{activity:-1},{activity:28800}]){
+      await reject({...opts,digest:Buffer.alloc(32,4)},"23514","user_sessions_opaque_lifetime");
+    }
+    await reject({digest:Buffer.alloc(32,5),org:b,member:ma},"23503","session_membership_identity_fk");
+    await reject({digest:Buffer.alloc(32,5),org:b,member:mb},"23503","session_membership_identity_fk");
+    await reject({digest:Buffer.alloc(32,5),org:null},"23514","session_context_pair");
+    await insert({digest:Buffer.alloc(32,6),org:null,member:null});
+    await insert({kind:"legacy_jwt",digest:null,version:null,hours:1,org:null,member:null});
+  } finally {
+    try {if(client){try {await client.query("ROLLBACK");} finally {client.release();}}}
+    finally {await pool.end();}
+  }
+});
+
 // Close both database pools after all tests finish.
 test.after(async () => {
   await Promise.all([baselinePool.end(), runnerPool.end()]);
