@@ -143,40 +143,34 @@ def run():
                     directory.mkdir(parents=True, exist_ok=True)
                     (directory / f"{path[1:]}-{w}x{h}.png").write_bytes(base64.b64decode(shot, validate=True))
                 checks=js("""
-                const form=document.querySelector('.fmr-auth-panel form'), panel=document.querySelector('.fmr-auth-panel'), explorer=document.querySelector('.fmr-auth-explore');
+                const form=document.querySelector('.fmr-auth-panel form'), panel=document.querySelector('.fmr-auth-panel'), brand=document.querySelector('.fmr-auth-brand');
                 const controls=[...form.querySelectorAll('input:not([type=radio]),button')];
                 return {minHeight:Math.min(...controls.map(e=>e.getBoundingClientRect().height)),
                   minFont:Math.min(...[...form.querySelectorAll('input:not([type=radio])')].map(e=>parseFloat(getComputedStyle(e).fontSize))),
-                  order:panel.getBoundingClientRect().bottom<=explorer.getBoundingClientRect().top+1,
+                  order:brand.getBoundingClientRect().bottom<=panel.getBoundingClientRect().top+1,
+                  beside:brand.getBoundingClientRect().right<=panel.getBoundingClientRect().left,
+                  staticBrand:!brand.querySelector('button,a,input') && !document.querySelector('.fmr-auth-explore,.fmr-auth-features'),
                   icons:form.querySelectorAll('.fmr-field__label-icon svg').length,
                   motion:getComputedStyle(panel).animationName,
                   brandHeight:document.querySelector('.fmr-auth-brand').getBoundingClientRect().height,
                   formTop:form.getBoundingClientRect().top,
                   submitBottom:form.querySelector('button[type=submit]').getBoundingClientRect().bottom,
-                  explorerClosed:getComputedStyle(document.querySelector('.fmr-auth-explore__content')).display==='none',
-                  explorerGap:document.querySelector(".fmr-auth-explore__toggle").getBoundingClientRect().top-panel.getBoundingClientRect().bottom,
                   legendAligned:(()=>{const icon=document.querySelector(".fmr-registration-gender__legend svg"), label=document.querySelector(".fmr-registration-gender__legend > span"); if(!icon||!label)return true;const a=icon.getBoundingClientRect(), b=label.getBoundingClientRect();return Math.abs((a.top+a.bottom-b.top-b.bottom)/2)<=2;})(),
                   names:document.querySelector('.fmr-registration-names')?getComputedStyle(document.querySelector('.fmr-registration-names')).gridTemplateColumns:null};
                 """)
                 assert checks["minHeight"]>=44 and checks["minFont"]>=16 and checks["motion"]=="none",(path,w,checks)
                 assert checks["icons"] >= (6 if path=="/create-account" else 2),(path,w,checks)
                 assert checks["legendAligned"],(path,w,"gender legend icon alignment",checks)
+                assert checks["staticBrand"], (path,w,"authentication brand must remain static",checks)
                 if w<=880:
-                    assert 0<=checks["explorerGap"]<=40,(path,w,"explorer spacing",checks)
-                    assert checks["order"],(path,w,"form not before explorer")
-                    assert checks["brandHeight"]<=85 and checks["formTop"]<=240 and checks["explorerClosed"],(path,w,"mobile composition",checks)
+                    assert checks["order"], (path,w,"brand must precede form")
+                    assert checks["brandHeight"]<=85 and checks["formTop"]<=240,(path,w,"mobile composition",checks)
                     if path=="/login" and h>=568:
                         assert checks["submitBottom"]<=h,(path,w,"primary action below first viewport",checks)
-                    click_label(".fmr-auth-explore__toggle","Explore Fleet Master Rwanda")
-                    until(lambda:js("return getComputedStyle(document.querySelector('.fmr-auth-explore__content')).display!=='none'"),"mobile explorer opened")
+                else:
+                    assert checks["beside"], (path,w,"brand must be beside form",checks)
                 if path=="/create-account" and w<=430:
                     assert len(checks["names"].split())==1,(path,w,"name columns",checks)
-                for label in ("Drivers","Maintenance","Live GPS tracking","Fuel budgets","Vehicles"):
-                    click_label(".fmr-auth-features__controls button",label)
-                    until(lambda:js("return document.querySelector('.fmr-auth-features__controls button[aria-pressed=true]').textContent.trim().startsWith(arguments[0])",label),label)
-                    measure(path+" / "+label,w)
-                    if label=="Live GPS tracking":
-                        assert js("return document.querySelector('.fmr-auth-features__detail').textContent.includes('Not yet available')"),"Missing GPS disclosure"
                 if path=="/login":
                     click_label(".fmr-login-options button","Forgot password?")
                     until(lambda:js("return !document.querySelector('#password-recovery').hidden"),"recovery expanded")
