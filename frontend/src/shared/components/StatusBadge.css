@@ -30,3 +30,6 @@
 
 /* Long statuses wrap without distorting the surrounding card. */
 .fmr-status-badge { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+
+.fmr-status-badge { min-width:0; overflow-wrap:normal; }
+.fmr-status-badge__text { min-width:0; overflow-wrap:normal; word-break:normal; }

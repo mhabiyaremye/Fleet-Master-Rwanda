@@ -34,7 +34,7 @@ test("approval confirmation limits role choices and requires selection", () => {
 test("account directory uses semantic table rows and contextual actions", () => {
  const html=renderToStaticMarkup(createElement(AccountList,{status:"approved",users:[{...user,role:"Fleet Manager",status:"approved"}],query:"",role:"all"}));
  assert.match(html,/<table aria-label="Approved accounts"/);
- assert.match(html,/<th scope="col">Employee ID<\/th>/);
+ assert.match(html,/<th[^>]*scope="col"[^>]*>Employee ID<\/th>/);
  assert.ok(html.includes("test@example.invalid"));
  assert.ok(html.includes(">Details</span>"));
  assert.ok(html.includes(">Deactivate</span>"));
@@ -43,9 +43,11 @@ test("account directory uses semantic table rows and contextual actions", () => 
 test("hundred accounts render only the first fifteen rows",()=>{
  const users=Array.from({length:100},(_,i)=>({...user,employee_id:"EMP-"+String(i).padStart(3,"0")}));
  const html=renderToStaticMarkup(createElement(AccountList,{status:"pending",users,query:"",role:"all"}));
- assert.equal((html.match(/<tbody>[\s\S]*?<\/tbody>/)[0].match(/<tr>/g)||[]).length,15);
+ assert.equal((html.match(/<tbody[^>]*>[\s\S]*?<\/tbody>/)[0].match(/<tr(?:\s[^>]*)?>/g)||[]).length,15);
  assert.ok(html.includes("1–15 of 100 records"));
  assert.ok(html.includes("Page 1 of 7"));
 });
 
 test("delete confirmation is disabled until exact employee ID is supplied",()=>{const props={confirmation:{action:"delete",user},role:"",busy:false};assert.match(renderToStaticMarkup(createElement(AccountConfirmation,props)),/type="submit"[^>]*disabled=""/);assert.doesNotMatch(renderToStaticMarkup(createElement(AccountConfirmation,{...props,deleteConfirmation:user.employee_id})),/type="submit"[^>]*disabled=""/);});
+
+test("account records preserve explicit semantic cells and visible mobile labels",()=>{const html=renderToStaticMarkup(createElement(AccountList,{status:"pending",users:[user],query:"",role:"all"}));assert.match(html,/fmr-data-table--records/);assert.match(html,/role="table"/);assert.match(html,/role="cell" data-column="id"/);assert.match(html,/class="fmr-data-table__field-label" aria-hidden="true">Employee ID/);assert.equal((html.match(/>Approve<\/span>/g)||[]).length,1);});

@@ -37,7 +37,7 @@ export default function FinancialWorkspace({vehicles=[],drafts=[],loading=false,
       {recordsReady&&drafts.length===0&&<p>No fuel proposals returned.</p>}
       {recordsReady&&drafts.length>0&&<>
         <div className="fmr-financial-filters"><label>Search proposals<input type="search" placeholder="Reference or budget month" value={query} onChange={e=>{setQuery(e.target.value);setSelected(null);}}/></label><label>Recorded status<select value={statusFilter} onChange={e=>{setStatusFilter(e.target.value);setSelected(null);}}><option value="all">All statuses</option>{["draft","submitted","approved","rejected"].map(status=><option key={status} value={status}>{status}</option>)}</select></label></div>
-        {filtered.length===0?<p role="status">No matching proposals.</p>:<DataTable key={JSON.stringify([query,statusFilter])} label="Financial request register" rows={filtered} rowKey={item=>item.proposal_id} columns={[
+        {filtered.length===0?<p role="status">No matching proposals.</p>:<DataTable layout="records" key={JSON.stringify([query,statusFilter])} label="Financial request register" rows={filtered} rowKey={item=>item.proposal_id} columns={[
           {id:"reference",label:"Reference",render:item=><strong>Proposal #{item.proposal_id}</strong>},
           {id:"category",label:"Category",render:()=>"Fuel"},
           {id:"month",label:"Budget month",render:item=>item.budget_month.slice(0,7)},

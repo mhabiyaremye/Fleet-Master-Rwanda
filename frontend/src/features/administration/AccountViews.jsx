@@ -53,7 +53,7 @@ export function AccountList({ status, users, query, setQuery, role, setRole, bus
       <Select label="Sort by" value={sort} onChange={event=>setSort(event.target.value)}><option value="name">Employee name</option><option value="id">Employee ID</option></Select>
     </div>
     <p className="fmr-admin__muted" role="status">{visible.length} of {users.length} accounts</p>
-    {visible.length===0?<EmptyState title={users.length?"No matching accounts":"No accounts in this category"} description={users.length?"Change your search or role filter.":"Accounts will appear here when their status changes."}/>:<DataTable key={JSON.stringify([status,query,role,sort])} label={labels[status]} rows={visible} columns={columns} rowKey={user=>user.employee_id}/>}
+    {visible.length===0?<EmptyState title={users.length?"No matching accounts":"No accounts in this category"} description={users.length?"Change your search or role filter.":"Accounts will appear here when their status changes."}/>:<DataTable layout="records" key={JSON.stringify([status,query,role,sort])} label={labels[status]} rows={visible} columns={columns} rowKey={user=>user.employee_id}/>}
     {detail&&<Dialog title="Account details" onClose={()=>setDetail(null)}><dl className="fmr-admin__details"><div><dt>Name</dt><dd>{name(detail)}</dd></div><div><dt>Employee ID</dt><dd>{detail.employee_id}</dd></div><div><dt>Email</dt><dd>{detail.email}</dd></div><div><dt>Role</dt><dd>{detail.role||"Not assigned"}</dd></div><div><dt>Gender</dt><dd>{detail.gender||"Not recorded"}</dd></div><div><dt>Status</dt><dd>{detail.status}</dd></div></dl><Button variant="secondary" onClick={()=>setDetail(null)}>Close</Button></Dialog>}
   </section>;
 }

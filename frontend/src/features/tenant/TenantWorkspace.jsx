@@ -2,6 +2,8 @@ import {useEffect,useRef,useState} from "react";
 import DashboardLayout from "../../shared/layouts/DashboardLayout.jsx";
 import DashboardNavigation from "../../shared/components/DashboardNavigation.jsx";
 import Card from "../../shared/components/Card.jsx";
+import DataTable from "../../shared/components/DataTable.jsx";
+import StatusBadge from "../../shared/components/StatusBadge.jsx";
 import Button from "../../shared/components/Button.jsx";
 import Alert from "../../shared/components/Alert.jsx";
 import {apiFetch} from "../../services/api.js";
@@ -27,7 +29,14 @@ function Action({label,onSubmit,children,busy}){
  return <form className="fmr-driver-form" onSubmit={e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.currentTarget));onSubmit(fields);}}>
  <fieldset disabled={busy}>{children}<Button type="submit" disabled={busy}>{label}</Button></fieldset></form>;
 }
-function RecordList({records,render,empty="No records returned."}){return records.length?records.map(render):<p>{empty}</p>;}
+function RecordList({records,render,empty="No records returned."}){return records.length?<div className="fmr-tenant-records">{records.map(render)}</div>:<p role="status">{empty}</p>;}
+function RecordFacts({items}){return <dl className="fmr-record-facts">{items.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value??"Not recorded"}</dd></div>)}</dl>;}
+function EmployeeRegister({rows,label}){return rows.length?<DataTable layout="records" label={label} rows={rows} rowKey={e=>e.membership_id} columns={[
+ {id:"employee",label:"Employee",render:e=><strong>{[e.firstname,e.lastname].filter(Boolean).join(" ")||e.employee_id}</strong>},
+ {id:"id",label:"Employee ID",render:e=>e.employee_id},
+ {id:"role",label:"Role",render:e=>e.role||"Not assigned"},
+ {id:"status",label:"Status",render:e=><StatusBadge variant={e.status==="approved"?"success":e.status==="pending"?"warning":"neutral"}>{e.status}</StatusBadge>}
+ ]}/>:<p role="status">No records returned.</p>;}
 function TripCreate({vehicles,run,busy}){
  return <Card><h3>Prepare trip plan</h3><Action label="Save trip plan" busy={busy} onSubmit={x=>run(()=>call("/trips",{method:"POST",body:tripPayload({...initialPlan,...x},vehicles)}))}>
  <label>Assigned vehicle<select name="vehicleId" required defaultValue=""><option value="">Select vehicle</option>{vehicles.filter(v=>v.status==="in use"&&v.assignment_id&&v.assigned_membership_id).map(v=><option key={v.vehicle_id} value={v.vehicle_id}>{v.plate_number} · Driver membership {v.assigned_membership_id}</option>)}</select></label>
@@ -38,7 +47,7 @@ function TripCreate({vehicles,run,busy}){
 function TripCard({trip,role,run,busy,showExpense}){
  const path="/trips/"+trip.trip_id;
  const act=(suffix,body)=>run(()=>call(path+suffix,{method:"POST",body}));
- return <Card><h3>Trip {trip.trip_id}: {trip.purpose}</h3><p>{trip.origin} → {trip.destination} · {trip.departure_date} to {trip.return_date}</p><p>Vehicle {trip.vehicle_id} · Driver membership {trip.driver_membership_id} · {trip.status}</p><p>Estimated budget: {trip.estimated_budget} RWF</p>
+ return <Card className="fmr-tenant-record"><h3>Trip {trip.trip_id}: {trip.purpose}</h3><p className="fmr-record-status">Trip status · {trip.status}</p><RecordFacts items={[["Route",trip.origin+" → "+trip.destination],["Departure",trip.departure_date],["Expected return",trip.return_date],["Vehicle reference",trip.vehicle_id],["Driver membership",trip.driver_membership_id],["Estimated budget",trip.estimated_budget+" RWF"]]}/>
  {role==="Fleet Manager"&&trip.status==="planned"&&<Button disabled={busy} onClick={()=>act("/submit",{})}>Submit for financial approval</Button>}
  {role==="Finance Manager"&&trip.status==="submitted"&&<Action label="Record trip decision" busy={busy} onSubmit={x=>act("/decision",{decision:x.decision,decision_note:x.note,...(x.decision==="approved"?{approved_amount:x.amount}:{})})}><label>Decision<select name="decision"><option value="approved">Approve</option><option value="rejected">Reject</option></select></label><Field label="Approved amount (RWF; leave blank if rejecting)" name="amount" required={false} defaultValue={trip.estimated_budget}/><Field label="Decision note" name="note" maxLength={2000}/></Action>}
  {role==="Fleet Manager"&&trip.status==="authorized"&&<Action label="Authorize dispatch" busy={busy} onSubmit={x=>act("/dispatch",{safety_confirmed:x.safety==="on",starting_odometer:Number(x.odometer),readiness_note:x.note})}><Field label="Starting odometer" name="odometer" type="number" min="0" step="1"/><Field label="Readiness note" name="note" maxLength={2000}/><label><input type="checkbox" name="safety" required/> Vehicle safety confirmed</label></Action>}
@@ -61,7 +70,7 @@ function Expenses({trip,records,balance,role,run,busy}){
  <RecordList records={records} render={e=>{
  const path="/trips/"+trip.trip_id+"/expenses/"+e.expense_id;
  const act=(suffix,body)=>run(()=>call(path+suffix,{method:"POST",body}));
- return <Card key={e.expense_id}><h3>{e.category} · {e.funding_mode}</h3><p>{e.requested_amount} RWF · {e.status}</p><p>{e.justification}</p>{e.payment_recorded&&<p>Payment recorded.</p>}{e.evidence_reference&&<p>Evidence: {e.evidence_reference}</p>}
+ return <Card key={e.expense_id} className="fmr-tenant-record"><h3>{e.category}</h3><RecordFacts items={[["Funding arrangement",e.funding_mode],["Requested amount",e.requested_amount+" RWF"],["Status",e.status],["Justification",e.justification]]}/>{e.payment_recorded&&<p>Payment recorded.</p>}{e.evidence_reference&&<p>Evidence: {e.evidence_reference}</p>}
  {role==="Fleet Manager"&&e.status==="submitted"&&<Action busy={busy} label="Record Fleet review" onSubmit={x=>act("/review",{decision:x.decision,review_note:x.note})}><label>Decision<select name="decision"><option value="endorse">Endorse</option><option value="reject">Reject</option></select></label><Field label="Review note" name="note" maxLength={2000}/></Action>}
  {role==="Finance Manager"&&e.status==="fleet endorsed"&&<Action busy={busy} label="Record financial decision" onSubmit={x=>act("/decision",{decision:x.decision,decision_note:x.note,...(x.decision==="approve"?{approved_amount:x.amount}:{})})}><label>Decision<select name="decision"><option value="approve">Approve</option><option value="reject">Reject</option></select></label><Field label="Approved amount (RWF)" name="amount" defaultValue={e.requested_amount} required={false}/><Field label="Decision note" name="note" maxLength={2000}/></Action>}
  {role==="Finance Manager"&&e.status==="approved"&&!e.payment_recorded&&<Action busy={busy} label="Record completed external payment" onSubmit={x=>act("/payment",{payment_confirmed:x.confirmed==="on",amount:e.approved_amount,payment_reference:x.reference})}><p>Approved: {e.approved_amount} RWF. This does not initiate a transfer.</p><Field label="Payment reference" name="reference" maxLength={200}/><label><input type="checkbox" name="confirmed" required/> External payment completed and verified</label></Action>}
@@ -106,9 +115,9 @@ export default function TenantWorkspace({role}){
  {section==="documents"&&<TenantDocuments role={role} profile={data.profile} vehicles={data.vehicles} drivers={data.employees} call={call}/>}
  {["maintenance","financial-requests","fuel-planning","fuel"].includes(section)&&<MaintenanceFuelWorkspace key={section} section={section} role={role} vehicles={data.vehicles} call={call}/>}
  {section==="overview"&&<Card><h3>Organization workspace</h3><p>Open the trip register to manage recorded journeys.</p><Button onClick={()=>navigate("trips")}>Open trips</Button></Card>}
- {["employees","drivers"].includes(section)&&<RecordList records={data.employees} render={e=><Card key={e.membership_id}><h3>{[e.firstname,e.lastname].filter(Boolean).join(" ")||e.employee_id}</h3><p>{e.employee_id} · {e.role} · {e.status}</p></Card>}/>}
+ {["employees","drivers"].includes(section)&&<EmployeeRegister key={section} rows={data.employees} label={heading}/>}
  {section==="add-vehicle"&&<Card><h3>Register vehicle</h3><Action label="Register vehicle" busy={busy} onSubmit={x=>run(()=>call("/vehicles",{method:"POST",body:x}))}><Field label="Plate number" name="plate_number" maxLength={20}/><Field label="Make" name="make" maxLength={20}/><Field label="Model" name="model" maxLength={20}/><Field label="Year" name="year" type="number" min="1980"/><Field label="Current odometer" name="current_odometer" type="number" min="0"/></Action></Card>}
- {section==="vehicles"&&<RecordList records={data.vehicles} render={v=><Card key={v.vehicle_id}><h3>{v.plate_number} · {v.make} {v.model}</h3><p>{v.status} · {v.current_odometer} km</p>{v.status==="available"&&<Action label="Assign vehicle" busy={busy} onSubmit={x=>run(()=>call("/vehicles/"+v.vehicle_id+"/assignment",{method:"POST",body:x}))}><label>Approved driver<select name="membershipId" required defaultValue=""><option value="">Select driver</option>{data.employees.map(e=><option key={e.membership_id} value={e.membership_id}>{e.employee_id} · {e.firstname} {e.lastname}</option>)}</select></label></Action>}{v.assignment_id&&<Button disabled={busy} onClick={()=>run(()=>call("/vehicles/"+v.vehicle_id+"/unassignment",{method:"POST",body:{assignmentId:v.assignment_id}}))}>Unassign vehicle</Button>}</Card>}/>}
+ {section==="vehicles"&&<RecordList records={data.vehicles} render={v=><Card key={v.vehicle_id} className="fmr-tenant-record"><h3>{v.plate_number}</h3><RecordFacts items={[["Make and model",[v.make,v.model].filter(Boolean).join(" ")],["Status",v.status],["Odometer",v.current_odometer==null?"Not recorded":v.current_odometer+" km"]]}/>{v.status==="available"&&<Action label="Assign vehicle" busy={busy} onSubmit={x=>run(()=>call("/vehicles/"+v.vehicle_id+"/assignment",{method:"POST",body:x}))}><label>Approved driver<select name="membershipId" required defaultValue=""><option value="">Select driver</option>{data.employees.map(e=><option key={e.membership_id} value={e.membership_id}>{e.employee_id} · {e.firstname} {e.lastname}</option>)}</select></label></Action>}{v.assignment_id&&<Button disabled={busy} onClick={()=>run(()=>call("/vehicles/"+v.vehicle_id+"/unassignment",{method:"POST",body:{assignmentId:v.assignment_id}}))}>Unassign vehicle</Button>}</Card>}/>}
  {["trips","expenses"].includes(section)&&<>{role==="Fleet Manager"&&<TripCreate vehicles={data.vehicles} run={run} busy={busy}/>}<RecordList records={data.trips} render={t=><TripCard key={t.trip_id} trip={t} role={role} run={run} busy={busy} showExpense={showExpense}/>}/></>}
  </>}</>}
  </section></DashboardLayout>;
