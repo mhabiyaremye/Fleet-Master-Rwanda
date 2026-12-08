@@ -148,8 +148,12 @@ def capture_record_preview(js,cdp,directory,name,selector):
       const el=document.querySelector(arguments[0]);
       if(!el||!document.querySelector('#dashboard-main')||document.querySelector('input[type=password]'))return null;
       el.scrollIntoView({block:'start'});
-      const r=el.getBoundingClientRect(),x=Math.floor(r.left+scrollX),y=Math.floor(r.top+scrollY);
-      return {x,y,width:Math.ceil(r.right+scrollX)-x,height:Math.ceil(r.bottom+scrollY)-y,scale:1};
+      const r=el.getBoundingClientRect();
+      // Include adjacent page background on desktop Admin captures so a
+      // cropped image cannot be mistaken for an edge-to-edge control.
+      const context=el.closest('.fmr-admin')&&innerWidth>=1157?8:0;
+      const x=Math.max(0,Math.floor(r.left+scrollX)-context),y=Math.max(0,Math.floor(r.top+scrollY)-context);
+      return {x,y,width:Math.min(document.documentElement.scrollWidth,Math.ceil(r.right+scrollX)+context)-x,height:Math.ceil(r.bottom+scrollY)+context-y,scale:1};
     """,selector)
     assert clip and clip["width"]>0 and 0<clip["height"]<=10000,(name,"invalid screenshot bounds",clip)
     target=pathlib.Path(directory)
@@ -442,16 +446,21 @@ def run():
                         actions=js("""
                           const row=document.querySelector('.fmr-data-table--records tbody tr'),group=row.querySelector('.fmr-admin__row-actions'),r=group.getBoundingClientRect(),buttons=[...group.querySelectorAll('button')],boxes=buttons.map(b=>b.getBoundingClientRect());
                           const total=boxes.reduce((sum,b)=>sum+b.width,0)+12*(boxes.length-1);
-                          const scroll=row.closest('.fmr-data-table__scroll'),outer=scroll.getBoundingClientRect();
+                          const scroll=row.closest('.fmr-data-table__scroll'),outer=scroll.getBoundingClientRect(),cell=group.closest('td').getBoundingClientRect(),register=row.closest('.fmr-data-table'),footer=register.querySelector('.fmr-data-table__footer'),pages=footer.querySelector('.fmr-data-table__pages').getBoundingClientRect(),desktop=getComputedStyle(row).display==='table-row';
                           return {labels:buttons.map(b=>b.textContent.trim()),rows:new Set(boxes.map(b=>Math.round(b.top))).size,height:row.getBoundingClientRect().height,
                             inline:total<=r.width+1,layout:getComputedStyle(group).display,
                             contained:scroll.scrollWidth<=scroll.clientWidth+1&&r.right<=outer.right-10&&r.left>=outer.left+10,
+                            desktop, trailingInset:Math.round(cell.right-r.right), footerInset:Math.round(footer.getBoundingClientRect().right-pages.right),
+                            desktopSpacing:!desktop||(cell.right-r.right>=35&&outer.right-r.right>=35&&footer.getBoundingClientRect().right-pages.right>=27),
                             deactivatedArrangement:boxes.length===3&&Math.abs(boxes[2].width-r.width)<=2&&boxes[2].top>=Math.max(boxes[0].bottom,boxes[1].bottom)+11&&(r.width>=252?Math.abs(boxes[0].top-boxes[1].top)<=1&&boxes[1].left-boxes[0].right>=11&&Math.abs(boxes[0].width-boxes[1].width)<=2:boxes[1].top>=boxes[0].bottom+11&&Math.abs(boxes[0].width-r.width)<=2&&Math.abs(boxes[1].width-r.width)<=2),
                             ordered:boxes.every((b,i)=>!i||(Math.abs(b.top-boxes[i-1].top)<1?b.left-boxes[i-1].right>=11:b.top-boxes[i-1].bottom>=11&&Math.abs(b.left-r.left)<=2)),
                             fits:buttons.every((b,i)=>{const q=boxes[i],l=b.querySelector('.fmr-button__label');return q.left>=r.left-1&&q.right<=r.right+1&&q.height>=44&&b.scrollWidth<=b.clientWidth+1&&l.scrollWidth<=l.clientWidth+1;})};
                         """)
                         expected={"pending":["Details","Approve","Reject","Delete"],"approved":["Details","Deactivate"],"deactivated":["Reactivate","Delete","Details"],"rejected":["Details","Delete"]}[key]
-                        assert actions["labels"]==expected and actions["fits"] and actions["ordered"] and actions["contained"],(key,w,actions)
+                        assert actions["labels"]==expected and actions["fits"] and actions["ordered"] and actions["contained"] and actions["desktopSpacing"],(key,w,actions)
+                        if key=="deactivated" and actions["desktop"]:
+                            assert actions["rows"]==2,(key,w,"desktop two-row arrangement",actions)
+                        print("ADMIN_REGISTER_GUTTERS",key,w,actions["desktop"],actions["trailingInset"],actions["footerInset"],flush=True)
                         if key=="deactivated":
                             assert actions["layout"]=="grid" and actions["deactivatedArrangement"],(key,w,"Reactivate and Delete above Details",actions)
                         else:

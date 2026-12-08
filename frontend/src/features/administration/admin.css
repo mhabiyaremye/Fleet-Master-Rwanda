@@ -111,6 +111,10 @@
   .fmr-admin .fmr-data-table--records th[data-column="role"] { width:14%; }
   .fmr-admin .fmr-data-table--records th[data-column="status"] { width:15%; }
   .fmr-admin .fmr-data-table--records th[data-column="actions"] { width:36%; }
-  .fmr-admin .fmr-data-table--records table:has(.fmr-admin__row-actions--deactivated) th[data-column="actions"] { width:30%; }
-  .fmr-admin .fmr-data-table--records td[data-column="actions"] { padding-inline:12px; }
+  .fmr-admin .fmr-data-table--records table:has(.fmr-admin__row-actions--deactivated) th[data-column="actions"] { width:34%; }
+  .fmr-admin .fmr-data-table--records :is(th,td)[data-column="actions"] { padding-inline:12px 24px; }
+  /* Deliberate internal breathing room; the full-width Details button
+     spans the action group, not the full table cell. */
+  .fmr-admin .fmr-admin__row-actions { margin-inline-end:12px; }
+  .fmr-admin .fmr-data-table--records .fmr-data-table__footer { padding-inline-end:28px; }
 }
