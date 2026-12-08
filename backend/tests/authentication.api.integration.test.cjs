@@ -686,4 +686,68 @@ if (process.env.RUN_AUTHENTICATION_API_INTEGRATION !== "1") {
     assert.equal((await del(token,target.employeeId,"rejected")).status,404);
   });
 
+  test("administrator lifecycle transitions enforce status, authorization, concurrency and session revocation", async () => {
+    const hash = await bcrypt.hash(fixturePassword, 10);
+    const admin = await createUser("lifecycle-admin", "admin", "approved", hash);
+    const second = await createUser("lifecycle-admin-two", "admin", "approved", hash);
+    const pending = await createUser("lifecycle-pending", null, "pending", hash);
+    const rejected = await createUser("lifecycle-reject", null, "pending", hash);
+    const race = await createUser("lifecycle-race", null, "pending", hash);
+    const inactive = await createUser("lifecycle-inactive", "Finance Manager", "deactivated", hash);
+    const token = (await expectSuccessfulLogin(admin)).response.data.token;
+    const token2 = (await expectSuccessfulLogin(second)).response.data.token;
+    const driver = (await expectSuccessfulLogin(users.legacy)).response.data.token;
+    const patch = async (route, auth, employeeId, role) => {
+      const res = await fetch(baseUrl + route, {
+        method: "PATCH", headers: { "Content-Type": "application/json", ...(auth ? { Authorization: "Bearer " + auth } : {}) },
+        body: JSON.stringify({ employeeId, ...(role === undefined ? {} : { role }) }),
+        signal: AbortSignal.timeout(20000),
+      });
+      return { status: res.status, data: await res.json(), cache: res.headers.get("cache-control") };
+    };
+    const state = async user => (await pool.query("SELECT status, role FROM public.users WHERE id=$1", [user.id])).rows[0];
+    for (const [route, target] of [["/approval", pending], ["/rejected", pending], ["/reactivate", inactive]]) {
+      assert.equal((await patch(route, null, target.employeeId, "Driver")).status, 401);
+      assert.equal((await patch(route, driver, target.employeeId, "Driver")).status, 403);
+      assert.equal((await patch(route, token, 123, "Driver")).status, 400);
+      assert.equal((await patch(route, token, admin.employeeId, "Driver")).status, 403);
+      assert.equal((await patch(route, token, fixturePrefix + "-missing", "Driver")).status, 404);
+    }
+    assert.equal((await patch("/approval", token, pending.employeeId, "admin")).status, 400);
+    assert.deepEqual(await state(pending), { status: "pending", role: null });
+    const approved = await patch("/approval", token, pending.employeeId, "Driver");
+    assert.equal(approved.status, 200); assert.equal(approved.data.success, true); assert.equal(approved.cache, "no-store");
+    assert.deepEqual(await state(pending), { status: "approved", role: "Driver" });
+    assert.equal((await patch("/approval", token, pending.employeeId, "Finance Manager")).status, 409);
+    assert.equal((await patch("/rejected", token, pending.employeeId)).status, 409);
+    assert.equal((await patch("/rejected", token, rejected.employeeId)).status, 200);
+    assert.deepEqual(await state(rejected), { status: "rejected", role: null });
+    assert.equal((await patch("/approval", token, rejected.employeeId, "Driver")).status, 409);
+    // Different administrators race over the same pending request; one wins.
+    const conflict = await Promise.all([
+      patch("/approval", token, race.employeeId, "Fleet Manager"),
+      patch("/rejected", token2, race.employeeId),
+    ]);
+    assert.deepEqual(conflict.map(r=>r.status).sort(), [200,409]);
+    assert.equal(conflict.find(r=>r.status===409).data.code, "ACCOUNT_STATUS_CHANGED");
+    assert.deepEqual(await state(race), conflict[0].status===200
+      ? { status: "approved", role: "Fleet Manager" } : { status: "rejected", role: null });
+    const reactivations = await Promise.all([
+      patch("/reactivate", token, inactive.employeeId),
+      patch("/reactivate", token2, inactive.employeeId),
+    ]);
+    assert.deepEqual(reactivations.map(r=>r.status).sort(), [200,409]);
+    assert.deepEqual(await state(inactive), { status: "approved", role: "Finance Manager" });
+    const active = await expectSuccessfulLogin({...pending, role: "Driver"});
+    assert.equal((await patch("/deactivated", token, pending.employeeId)).status, 200);
+    assert.deepEqual(await state(pending), { status: "deactivated", role: "Driver" });
+    const session = (await pool.query("SELECT revoked_at, revocation_reason FROM public.user_sessions WHERE id=$1", [active.claims.sid])).rows[0];
+    assert.ok(session.revoked_at); assert.equal(session.revocation_reason, "account_deactivated");
+    const profile = () => fetch(baseUrl + "/auth/me", { headers: { Authorization: "Bearer " + active.response.data.token }, signal: AbortSignal.timeout(10000) });
+    assert.equal((await profile()).status, 401);
+    assert.equal((await patch("/reactivate", token, pending.employeeId)).status, 200);
+    assert.equal((await profile()).status, 401);
+    await expectSuccessfulLogin({...pending, role: "Driver"});
+  });
+
 }
