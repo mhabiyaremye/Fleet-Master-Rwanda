@@ -105,7 +105,8 @@ export default function AdminDashboard() {
   const heading = section === "pending" ? "Pending Account Requests" : section === "approved" ? "Approved accounts" : section === "deactivated" ? "Deactivated accounts" : section==="rejected"?"Rejected accounts":"Account overview";
 
   return <DashboardLayout title="Administrator Dashboard" className="admin-dashboard fmr-admin" busy={saving}
-    navigation={<DashboardNavigation items={navigation} active={section} onChange={changeSection} disabled={saving} label="Administrator navigation" />}>
+    workspaceLabel="Account administration" currentSection={navigation.find(item=>item.id===section)?.label||"Overview"}
+    navigation={close=><DashboardNavigation items={navigation} active={section} onChange={id=>{changeSection(id);close();}} disabled={saving} label="Administrator navigation" />}>
         <div className="fmr-admin__toolbar"><p>Manage employee access and account permissions.</p><Button variant="secondary" icon="refresh" loading={loading} loadingLabel="Refreshing…" disabled={saving} onClick={refresh}>Refresh accounts</Button></div>
         <Alert variant="success">{success}</Alert>
         <Alert variant="error">{message}</Alert>

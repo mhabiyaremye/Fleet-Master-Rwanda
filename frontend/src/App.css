@@ -13,7 +13,7 @@
   min-width: 0;
 }
 /* Existing page roots previously reserved a full viewport themselves. */
-.fmr-app-content > :is(.fmr-auth-layout, .admin-dashboard, .fleet-manager-dashboard) {
+.fmr-app-content > :is(.fmr-auth-layout, .fmr-dashboard) {
   flex: 1 0 auto;
   min-height: 0;
 }
