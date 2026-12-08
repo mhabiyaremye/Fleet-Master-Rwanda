@@ -85,7 +85,14 @@ export default function TenantWorkspace({role}){
   }catch(e){if(active)setError(e.message);}}
   load();return()=>{active=false;controller.abort();};
  },[role,section,attempt,selected]);
- function navigate(id){if(inFlight.current)return;setSection(id);setSelected(null);setData(null);setError("");setNotice("");}
+ function navigate(id){
+  if(inFlight.current)return;
+  // Reselecting the current root section must not discard its data: the
+  // retrieval effect would not rerun because its dependencies are unchanged.
+  // When a record detail is open, the same section still returns to its list.
+  if(id===section&&selected===null)return;
+  setSection(id);setSelected(null);setData(null);setError("");setNotice("");
+ }
  function refresh(){setData(null);setError("");setAttempt(x=>x+1);}
  async function run(work){if(inFlight.current)return;inFlight.current=true;setBusy(true);setError("");setNotice("");try{await work();setNotice("Operation recorded.");refresh();}catch(e){setError(e.message+" Refresh records before repeating a write.");}finally{inFlight.current=false;setBusy(false);}}
  function showExpense(trip){setSelected(trip);setData(null);setError("");setNotice("");}

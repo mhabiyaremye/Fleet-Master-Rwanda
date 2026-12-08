@@ -1,4 +1,5 @@
 """Real browser -> Express -> PostgreSQL. Synthetic fixtures only; no mocked APIs."""
+import base64
 import json
 import os
 import pathlib
@@ -34,6 +35,11 @@ def run():
             return request("POST","/session/"+session+path,data)
         def js(script,*args):
             return command("/execute/sync",{"script":script,"args":list(args)})
+        def cdp(cmd,params):
+            return command("/goog/cdp/execute",{"cmd":cmd,"params":params})
+        def viewport(w,h,mobile):
+            cdp("Emulation.setDeviceMetricsOverride",{"width":w,"height":h,"deviceScaleFactor":1,"mobile":mobile,"screenWidth":w,"screenHeight":h})
+            cdp("Emulation.setEmulatedMedia",{"features":[{"name":"prefers-reduced-motion","value":"reduce"}]})
         def wait(fn,label):
             until(fn,label,timeout=25)
         def click(label):
@@ -60,7 +66,18 @@ def run():
         def logout():
             click("Log out")
             field("organizationId")
+        def open_menu():
+            # HTMLElement.click() alone does not focus the invoker. Exercise
+            # keyboard activation and verify the actual focus precondition.
+            wait(lambda:js("const e=document.querySelector('.fmr-dashboard__menu-toggle');if(!e||e.disabled)return false;e.focus();return document.activeElement===e;"),"tenant menu trigger focused")
+            element=command("/element",{"using":"css selector","value":".fmr-dashboard__menu-toggle"})
+            element_id=element["element-6066-11e4-a52e-4f735466cecf"]
+            command("/element/"+element_id+"/value",{"text":"\ue007"})
+            wait(lambda:js("return !!document.querySelector('.fmr-workspace-drawer[open]')"),"tenant drawer open")
+            assert js("return document.querySelector('.fmr-workspace-drawer').contains(document.activeElement)"),"focus inside modal drawer"
         def nav(label):
+            if js("return !!document.querySelector('.fmr-dashboard__menu-toggle') && !document.querySelector('.fmr-workspace-drawer[open]')"):
+                open_menu()
             click(label)
         login("fleet")
         nav("Add Vehicle")
@@ -149,6 +166,84 @@ def run():
         text_present("No records returned.")
         assert not js("return document.body.innerText.includes(arguments[0])",fixture["purpose"])
         logout()
+
+        # Real tenant-mode layout coverage, separate from the write workflow.
+        # Only synthetic fixtures; no login screenshots or browser storage dumps.
+        preview_dir=os.environ.get("FMR_TENANT_SCREENSHOT_DIR")
+        if preview_dir:
+            directory=pathlib.Path(preview_dir)
+            directory.mkdir(parents=True,exist_ok=True)
+        def capture(name):
+            if preview_dir:
+                assert js("return !!document.querySelector('#dashboard-main') && !document.querySelector('input[type=password]')"),"authenticated synthetic workspace only"
+                wait(lambda:js("return document.fonts.status==='loaded'"),"fonts loaded")
+                (directory / (name+".png")).write_bytes(base64.b64decode(cdp("Page.captureScreenshot",{"format":"png"})["data"],validate=True))
+        def geometry(w,label):
+            result=js("""
+              const main=document.querySelector('#dashboard-main'),header=document.querySelector('.fmr-dashboard__header'),footer=document.querySelector('footer[aria-label="Product ownership"]');
+              const width=document.documentElement.clientWidth, rect=e=>e.getBoundingClientRect();
+              const inside=e=>rect(e).width===0 || (rect(e).left>=-1&&rect(e).right<=width+1);
+              const controls=[...document.querySelectorAll('#dashboard-main button,#dashboard-main input:not([type=checkbox]):not([type=radio]),#dashboard-main select,#dashboard-main textarea,.fmr-dashboard__header button,.fmr-dashboard__menu-toggle')].filter(e=>!e.closest('.fmr-data-table__scroll')&&!e.closest('dialog:not([open])'));
+              return {viewport:innerWidth,width,scroll:document.documentElement.scrollWidth,
+                inside:[main,header,...controls].every(inside),footerAfter:rect(footer).top>=rect(main).bottom-1,
+                touch:[...header.querySelectorAll('button'),...document.querySelectorAll('.fmr-dashboard__menu-toggle')].every(e=>rect(e).height>=44)};
+            """)
+            assert result["viewport"]==w and result["scroll"]<=result["width"]+1 and result["inside"] and result["footerAfter"] and result["touch"],(label,w,result)
+        checks=0
+        for who,route,section in [("admin","/admin","Employees"),("fleet","/fleet-manager","Overview"),("driver","/driver","Overview"),("finance","/finance-manager","Overview")]:
+            viewport(1440,900,False)
+            login(who)
+            wait(lambda:js("return location.pathname===arguments[0] && document.querySelector('.fmr-dashboard__profile-name')?.textContent.includes('Synthetic Browser Employee')",route),"tenant role and profile")
+            for w,h,mobile in [(320,568,True),(390,844,True),(430,932,True),(844,390,True),(768,1024,False),(1023,768,False),(1024,768,False),(1280,800,False),(1440,900,False)]:
+                viewport(w,h,mobile)
+                compact=w<1024
+                wait(lambda:js("return !!document.querySelector('.fmr-dashboard__menu-toggle')===arguments[0] && !!document.querySelector('.fmr-dashboard__sidebar-toggle')!==arguments[0]",compact),"tenant navigation breakpoint")
+                js("window.scrollTo(0,0)")
+                geometry(w,who)
+                assert js("return (getComputedStyle(document.querySelector('.fmr-dashboard__breadcrumb')).display==='none')===arguments[0]",compact),"breadcrumb visibility"
+                if w in (390,844,1440):
+                    capture(who+"-"+str(w)+"x"+str(h))
+                if compact:
+                    open_menu()
+                    assert js("""
+                      const d=document.querySelector('.fmr-workspace-drawer'),r=d.getBoundingClientRect(),buttons=[...d.querySelectorAll('.fmr-dashboard__navigation button')],first=buttons[0].getBoundingClientRect();
+                      return r.left>=-1&&r.right<=document.documentElement.clientWidth+1&&r.top>=-1&&r.bottom<=innerHeight+1&&d.scrollWidth<=d.clientWidth+1&&buttons.every(b=>Math.abs(b.getBoundingClientRect().left-first.left)<=2&&b.getBoundingClientRect().height>=44);
+                    """),(who,w,"tenant drawer geometry")
+                    if w==390:
+                        capture(who+"-menu-390x844")
+                    cdp("Input.dispatchKeyEvent",{"type":"keyDown","key":"Escape","code":"Escape","windowsVirtualKeyCode":27})
+                    cdp("Input.dispatchKeyEvent",{"type":"keyUp","key":"Escape","code":"Escape","windowsVirtualKeyCode":27})
+                    wait(lambda:js("return !document.querySelector('.fmr-workspace-drawer') && document.activeElement?.classList.contains('fmr-dashboard__menu-toggle')"),"tenant focus restored")
+                else:
+                    click("Collapse")
+                    wait(lambda:js("return document.querySelector('.fmr-dashboard').dataset.sidebarCollapsed==='true'"),"tenant collapsed")
+                    geometry(w,who+" collapsed")
+                    click("Expand")
+                    wait(lambda:js("return document.querySelector('.fmr-dashboard').dataset.sidebarCollapsed==='false'"),"tenant expanded")
+                checks+=1
+                print("TENANT_RESPONSIVE_PASS",who,w,flush=True)
+            # Representative connected screens on a narrow phone. Navigation only.
+            viewport(390,844,True)
+            # Selecting the active section must retain loaded data. Exercise
+            # all roles, not only the admin's single-section navigation.
+            text_present("Organization "+fixture[who]["organizationId"])
+            nav(section)
+            wait(lambda:js("return !document.querySelector('.fmr-workspace-drawer')"),"active section drawer dismissed")
+            assert js("return document.querySelector('.fmr-trip-workspace').innerText.includes(arguments[0]) && !document.querySelector('.fmr-trip-workspace').innerText.includes('Loading organization records…')","Organization "+fixture[who]["organizationId"]), (who,"active section lost loaded records")
+            if who=="admin":
+                text_present("Synthetic Browser Employee")
+            target={"admin":"Employees","fleet":"Add Vehicle","driver":"My trips","finance":"Trip budgets"}[who]
+            nav(target)
+            wait(lambda:js("return document.querySelector('.fmr-trip-workspace h2')?.textContent===arguments[0] && !document.querySelector('.fmr-workspace-drawer')",target),"tenant mobile section")
+            text_present("Organization "+fixture[who]["organizationId"])
+            if who=="fleet":
+                field("plate_number")
+            elif who in ("driver","finance"):
+                text_present(fixture["purpose"])
+            geometry(390,who+" mobile section")
+            logout()
+        assert checks==36
+        print("TENANT_RESPONSIVE_CHECKS_PASSED 36",flush=True)
         print("TENANT_BROWSER_WORKFLOW_PASSED",flush=True)
     finally:
         if session:
