@@ -444,15 +444,20 @@ def run():
                           const total=boxes.reduce((sum,b)=>sum+b.width,0)+12*(boxes.length-1);
                           return {labels:buttons.map(b=>b.textContent.trim()),rows:new Set(boxes.map(b=>Math.round(b.top))).size,height:row.getBoundingClientRect().height,
                             inline:total<=r.width+1,layout:getComputedStyle(group).display,
+                            deactivatedArrangement:boxes.length===3&&Math.abs(boxes[2].width-r.width)<=2&&boxes[2].top>=Math.max(boxes[0].bottom,boxes[1].bottom)+11&&(r.width>=252?Math.abs(boxes[0].top-boxes[1].top)<=1&&boxes[1].left-boxes[0].right>=11&&Math.abs(boxes[0].width-boxes[1].width)<=2:boxes[1].top>=boxes[0].bottom+11&&Math.abs(boxes[0].width-r.width)<=2&&Math.abs(boxes[1].width-r.width)<=2),
                             ordered:boxes.every((b,i)=>!i||(Math.abs(b.top-boxes[i-1].top)<1?b.left-boxes[i-1].right>=11:b.top-boxes[i-1].bottom>=11&&Math.abs(b.left-r.left)<=2)),
                             fits:buttons.every((b,i)=>{const q=boxes[i],l=b.querySelector('.fmr-button__label');return q.left>=r.left-1&&q.right<=r.right+1&&q.height>=44&&b.scrollWidth<=b.clientWidth+1&&l.scrollWidth<=l.clientWidth+1;})};
                         """)
-                        expected={"pending":["Details","Approve","Reject","Delete"],"approved":["Details","Deactivate"],"deactivated":["Details","Reactivate","Delete"],"rejected":["Details","Delete"]}[key]
-                        assert actions["labels"]==expected and actions["fits"] and actions["layout"]=="flex" and actions["ordered"],(key,w,actions)
-                        if actions["inline"]:
-                            assert actions["rows"]==1,(key,w,"unnecessary wrap",actions)
+                        expected={"pending":["Details","Approve","Reject","Delete"],"approved":["Details","Deactivate"],"deactivated":["Reactivate","Delete","Details"],"rejected":["Details","Delete"]}[key]
+                        assert actions["labels"]==expected and actions["fits"] and actions["ordered"],(key,w,actions)
+                        if key=="deactivated":
+                            assert actions["layout"]=="grid" and actions["deactivatedArrangement"],(key,w,"Reactivate and Delete above Details",actions)
+                        else:
+                            assert actions["layout"]=="flex",(key,w,actions)
+                            if actions["inline"]:
+                                assert actions["rows"]==1,(key,w,"unnecessary wrap",actions)
                         if w==1440:
-                            assert actions["rows"]<=(1 if key!="pending" else 2) and actions["height"]<=150,(key,w,"desktop record density",actions)
+                            assert actions["rows"]<=(2 if key in ("pending","deactivated") else 1) and actions["height"]<=150,(key,w,"desktop record density",actions)
                         if w in (390,1157,1280,1366,1440):
                             capture_record_preview(js,cdp,os.environ.get("FMR_DASHBOARD_SCREENSHOT_DIR"),f"register-admin-{key}-{w}",".fmr-data-table--records")
                         if w in (390,1366,1440):

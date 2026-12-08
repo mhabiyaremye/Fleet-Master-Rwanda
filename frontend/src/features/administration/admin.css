@@ -79,3 +79,27 @@
 @container record-register (max-width:30rem) {
   .fmr-admin .fmr-data-table--records td[data-column="actions"] .fmr-admin__row-actions > .fmr-button { width:auto; }
 }
+
+/* Owner-approved deactivated layout: Reactivate | Delete, then Details.
+   DOM, reading and keyboard order match the visual sequence. */
+.fmr-admin .fmr-data-table--records td[data-column="actions"] > .fmr-data-table__field-value {
+  container:account-row-actions / inline-size;
+}
+.fmr-admin .fmr-admin__row-actions--deactivated {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  align-items:stretch;
+}
+.fmr-admin .fmr-data-table--records td[data-column="actions"] .fmr-admin__row-actions--deactivated > .fmr-button {
+  width:100%;
+  min-width:0;
+}
+.fmr-admin .fmr-admin__row-actions--deactivated > .fmr-button:last-child {
+  grid-column:1/-1;
+}
+@container account-row-actions (min-width:15.75rem) {
+  .fmr-admin .fmr-admin__row-actions--deactivated { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@container record-register (width > 60rem) {
+  .fmr-admin .fmr-data-table--records td[data-column="actions"]:has(.fmr-admin__row-actions--deactivated) { min-width:18rem; }
+}
