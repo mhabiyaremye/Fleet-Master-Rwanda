@@ -355,3 +355,58 @@ test("legacy own-profile transaction uses restricted role, verifies live authori
     await legacyPool.end();
   }
 });
+
+test("GET and HEAD use SELECT-only operational role; tenant boundaries and activity remain enforced",async()=>{
+  const a=await issue(),ids=[];
+  try{
+    const va=await vehicle(orgA,"R");ids.push(va);
+    const vb=await vehicle(orgB,"S");ids.push(vb);
+    await owner.query("WITH t AS (SELECT statement_timestamp() AS n) UPDATE public.user_sessions SET created_at=t.n-interval '1 hour',expires_at=t.n+interval '7 hours',last_activity_at=t.n-interval '9 minutes' FROM t WHERE id=$1",[a.session.sid]);
+    const before=await read(a);
+    for(const method of ["GET","HEAD"]){
+      await business(await grant(a,{method}),async(client,ctx)=>{
+        assert.equal(ctx.organizationId,orgA);
+        assert.equal((await client.query("SELECT current_user AS name")).rows[0].name,"fleet_master_operations_read");
+        assert.deepEqual((await client.query("SELECT vehicle_id FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[ids])).rows,[{vehicle_id:va}]);
+      },method==="GET","read");
+    }
+    const after=await read(a);
+    assert.ok(Date.parse(after.lastActivityAt)>Date.parse(before.lastActivityAt));
+    assert.equal(after.expiresAt,before.expiresAt);
+  }finally{if(ids.length)await owner.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[ids]);}
+});
+test("database rejects mutations and secret reads even inside a read-classified callback",async()=>{
+  const a=await issue(),id=await vehicle(orgA,"T");
+  try{
+    const before=await read(a);
+    const attempts=[
+      ["UPDATE public.vehicles SET make='Denied' WHERE vehicle_id=$1",[id]],
+      ["DELETE FROM public.vehicles WHERE vehicle_id=$1",[id]],
+      ["INSERT INTO public.vehicles(plate_number,make,model,year,organization_id) VALUES ('DENIED','Test','Test',2022,$1)",[orgA]],
+      ["SELECT vehicle_id FROM public.vehicles WHERE vehicle_id=$1 FOR UPDATE",[id]],
+      ["SELECT password FROM public.users WHERE id=$1",[user]],
+      ["SELECT token_digest FROM public.user_sessions WHERE id=$1",[a.session.sid]],
+      ["SELECT * FROM public.fleet_document_files LIMIT 1",[]],
+      ["SELECT nextval('public.vehicles_vehicle_id_seq')",[]]
+    ];
+    for(const [sql,args] of attempts){
+      let denied=false;
+      await assert.rejects(business(await grant(a,{method:"GET"}),async(client)=>{
+        try{await client.query(sql,args);}catch(e){denied=e.code==="42501";throw e;}
+      },true,"read"),e=>e.code==="OPAQUE_TRANSACTION_FAILED");
+      assert.equal(denied,true,sql);
+    }
+    assert.equal((await owner.query("SELECT make FROM public.vehicles WHERE vehicle_id=$1",[id])).rows[0].make,"Synthetic");
+    assert.equal((await read(a)).lastActivityAt,before.lastActivityAt);
+  }finally{await owner.query("DELETE FROM public.vehicles WHERE vehicle_id=$1",[id]);}
+});
+test("read role permission drift fails closed before callback",async()=>{
+  const a=await issue();
+  await owner.query("GRANT UPDATE (make) ON public.vehicles TO fleet_master_operations_read");
+  try{
+    let called=false;
+    await assert.rejects(business(await grant(a,{method:"GET"}),()=>{called=true;},false,"read"),e=>e.code==="OPAQUE_TRANSACTION_FAILED");
+    assert.equal(called,false);
+  }finally{await owner.query("REVOKE UPDATE (make) ON public.vehicles FROM fleet_master_operations_read");}
+  await business(await grant(a,{method:"GET"}),async()=>{},false,"read");
+});

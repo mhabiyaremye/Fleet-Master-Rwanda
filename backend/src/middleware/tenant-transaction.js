@@ -7,12 +7,35 @@ class TenantAccessDenied extends Error {
  constructor(){super("Organization access denied");this.name="TenantAccessDenied";this.code="TENANT_ACCESS_DENIED";}
 }
 // Shared guard for both transaction implementations; no change to legacy semantics.
-async function enterRestrictedOperationalRole(client){
-   await client.query("SET LOCAL ROLE fleet_master_operations");
+async function enterRestrictedOperationalRole(client,effect="write"){
+   if(!["read","write"].includes(effect))throw Error("Invalid operational effect");
+   const expected=effect==="read"?"fleet_master_operations_read":"fleet_master_operations";
+   await client.query(effect==="read"?"SET LOCAL ROLE fleet_master_operations_read":"SET LOCAL ROLE fleet_master_operations");
    const {rows:[role]}=await client.query("SELECT current_user AS name,rolsuper,rolbypassrls,rolcreaterole,rolcreatedb,rolcanlogin FROM pg_roles WHERE rolname=current_user");
-   if(!role||role.name!=="fleet_master_operations"||role.rolsuper||role.rolbypassrls||role.rolcreaterole||role.rolcreatedb||role.rolcanlogin)throw Error("Unsafe operational database role");
+   if(!role||role.name!==expected||role.rolsuper||role.rolbypassrls||role.rolcreaterole||role.rolcreatedb||role.rolcanlogin)throw Error("Unsafe operational database role");
    const {rows:[check]}=await client.query("SELECT count(*)::int AS count FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1::text[]) AND c.relrowsecurity AND NOT pg_has_role(current_user,c.relowner,'MEMBER') AND NOT pg_has_role(session_user,c.relowner,'MEMBER')",[operationalTables]);
    if(check.count!==operationalTables.length)throw Error("Operational RLS boundary missing");
+   if(effect==="read") {
+    // Check effective privileges, including PUBLIC and inherited grants, before
+    // business SQL. Never grant row-lock UPDATE or sequence usage to readers.
+    const {rows:[read]}=await client.query(`
+      SELECT
+        EXISTS(SELECT 1 FROM pg_roles p WHERE p.rolname<>current_user AND pg_has_role(current_user,p.oid,'MEMBER')) AS membership,
+        has_schema_privilege(current_user,'public','CREATE') AS schema_create,
+        has_database_privilege(current_user,current_database(),'CREATE') AS database_create,
+        EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f')
+          AND (has_any_column_privilege(current_user,c.oid,'INSERT,UPDATE,REFERENCES')
+            OR has_table_privilege(current_user,c.oid,'DELETE,TRUNCATE,TRIGGER'))) AS mutation,
+        EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='public' AND c.relkind='S'
+            AND has_sequence_privilege(current_user,c.oid,'USAGE,UPDATE')) AS sequence_write,
+        has_column_privilege(current_user,'public.users','password','SELECT') AS password_read,
+        has_any_column_privilege(current_user,'public.user_sessions','SELECT') AS session_read
+    `);
+    if(!read||read.membership||read.schema_create||read.database_create||read.mutation||
+      read.sequence_write||read.password_read||read.session_read)throw Error("Unsafe read-only operational grants");
+   }
 
 }
 // Internal trusted database work only. Identity must come from verified JWT,
