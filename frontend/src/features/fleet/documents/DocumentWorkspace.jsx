@@ -27,7 +27,7 @@ export function DocumentDirectory({vehicles=[],drivers=[],driverState="loading",
       {kind==="driver"&&driverState==="loading"&&<p role="status">Loading approved drivers…</p>}
       <label htmlFor="document-owner">Select {kind}</label><select id="document-owner" disabled={busy||(kind==="driver"&&driverState!=="ready")} value={selected} onChange={e=>setSelected(e.target.value)}><option value="">Choose record</option>{kind==="vehicle"?vehicles.map(v=><option key={v.vehicle_id} value={String(v.vehicle_id)}>{v.plate_number}</option>):drivers.map(d=><option key={d.employee_id} value={d.employee_id}>{driverName(d)} ({d.employee_id})</option>)}</select>
       <label htmlFor="document-search">Search record owners</label><input id="document-search" type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder={kind==="vehicle"?"Registration or vehicle reference":"Driver name or employee ID"}/>
-      {filtered.length>0?<DataTable key={kind+":"+query} label={kind==="vehicle"?"Vehicle document owners":"Driver document owners"} rows={filtered} rowKey={ownerKey} columns={[
+      {filtered.length>0?<DataTable layout="records" key={kind+":"+query} label={kind==="vehicle"?"Vehicle document owners":"Driver document owners"} rows={filtered} rowKey={ownerKey} columns={[
         {id:"owner",label:kind==="vehicle"?"Registration":"Driver",render:v=><strong>{ownerName(v)}</strong>},
         {id:"reference",label:kind==="vehicle"?"Vehicle reference":"Employee ID",render:ownerKey},
         {id:"record",label:"Document retrieval",render:()=>"Not connected"},

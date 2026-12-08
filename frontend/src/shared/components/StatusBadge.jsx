@@ -8,7 +8,7 @@ export default function StatusBadge({ children, variant = "neutral", className =
   return (
     <span {...props} className={["fmr-status-badge", `fmr-status-badge--${tone}`, className].filter(Boolean).join(" ")}>
       <span className="fmr-status-badge__dot" aria-hidden="true" />
-      {children}
+      <span className="fmr-status-badge__text">{children}</span>
     </span>
   );
 }

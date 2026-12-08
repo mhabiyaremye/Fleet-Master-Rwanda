@@ -103,6 +103,18 @@ def assert_workspace_design(js,label,width):
     assert not result["cramped"],(label,width,"squeezed grid tracks",result["cramped"])
     if width<=480:
         assert result["stacked"],(label,width,"profile and logout must reflow",result)
+    registers=js("""
+      return [...document.querySelectorAll('.fmr-data-table--records')].map(e=>{
+        const box=e.querySelector('.fmr-data-table__scroll'),row=e.querySelector('tbody tr'),cells=[...e.querySelectorAll('tbody td')];
+        const stacked=e.clientWidth<=(e.dataset.density==='wide'?1184:960);
+        const labels=cells.map(c=>c.querySelector('.fmr-data-table__field-label'));
+        return {stacked,labels:labels.every(l=>!!l&&(getComputedStyle(l).display!=='none')===stacked),
+          fits:box.scrollWidth<=box.clientWidth+2,
+          cells:cells.every(c=>c.getBoundingClientRect().width>0),hasRow:!!row};
+      });
+    """)
+    assert all(r["labels"] and r["fits"] and r["cells"] for r in registers),(label,width,"record register reflow",registers)
+
 
 def run():
     assert (ROOT / "index.html").is_file(), "Build frontend first"

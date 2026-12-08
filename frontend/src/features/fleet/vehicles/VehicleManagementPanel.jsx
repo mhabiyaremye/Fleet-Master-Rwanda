@@ -199,7 +199,7 @@ export default function VehicleManagementPanel({
           vehicles
         </p>
       </div>
-      {sortedVehicles.length>0&&<DataTable key={JSON.stringify([vehicleSearch,vehicleStatusFilter,sort])} label="Vehicle directory" rows={sortedVehicles} rowKey={vehicle=>vehicle.vehicle_id} columns={[
+      {sortedVehicles.length>0&&<DataTable layout="records" key={JSON.stringify([vehicleSearch,vehicleStatusFilter,sort])} label="Vehicle directory" rows={sortedVehicles} rowKey={vehicle=>vehicle.vehicle_id} columns={[
         {id:"plate",label:"Registration",render:v=><strong>{clean(v.plate_number)||"Not recorded"}</strong>},
         {id:"model",label:"Make and model",render:v=>[clean(v.make),clean(v.model)].filter(Boolean).join(" ")||"Not available"},
         {id:"year",label:"Year",render:v=>Number.isSafeInteger(v.year)?v.year:"Not available"},

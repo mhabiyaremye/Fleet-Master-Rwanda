@@ -46,3 +46,10 @@
 .fmr-admin__row-identity span{font-size:.8125rem;color:var(--fmr-color-text-muted)}
 .fmr-admin__row-actions{display:flex;flex-wrap:wrap;gap:6px;min-width:9rem}
 .fmr-admin__row-actions .fmr-button{white-space:nowrap}
+
+/* Register actions never compete with identity or status for narrow tracks. */
+.fmr-admin__row-identity { min-width:0; max-width:none; gap:4px; }
+.fmr-admin__row-identity span { font-size:.875rem; }
+.fmr-admin__row-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr)); min-width:0; gap:8px; }
+.fmr-admin__row-actions .fmr-button { min-height:44px; white-space:normal; }
+.fmr-admin__stats { grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr)); }

@@ -24,3 +24,45 @@
  .fmr-data-table th,.fmr-data-table td { padding:10px 12px; }
  .fmr-data-table__pages { justify-content:flex-start; gap:8px; }
 }
+
+/* Read-oriented registers: switch by actual container width, not device name. */
+.fmr-data-table--records { container:record-register / inline-size; }
+.fmr-data-table--records .fmr-data-table__field-label { display:none; }
+.fmr-data-table--records .fmr-data-table__field-value { min-width:0; overflow-wrap:anywhere; }
+.fmr-data-table--records table { min-width:0; table-layout:auto; }
+.fmr-data-table--records th,.fmr-data-table--records td { padding:14px 12px; vertical-align:top; overflow-wrap:normal; }
+.fmr-data-table--records th { white-space:normal; }
+.fmr-data-table--records td[data-primary="true"] { min-width:10rem; }
+.fmr-data-table--records td:is([data-column="status"],[data-column="role"],[data-column="custody"],[data-column="record"]) { min-width:7.5rem; }
+.fmr-data-table--records td:is([data-column="actions"],[data-column="action"]) { min-width:9rem; }
+.fmr-data-table--records td[data-column="status"] .fmr-status-badge { width:max-content; max-width:100%; }
+.fmr-data-table--records .fmr-data-table__footer { font-size:.875rem; gap:16px; }
+.fmr-data-table--records .fmr-data-table__pages .fmr-button { min-height:44px; }
+@container record-register (max-width:60rem) {
+ .fmr-data-table--records[data-density="standard"] table,.fmr-data-table--records[data-density="standard"] tbody,
+ .fmr-data-table--records[data-density="standard"] tr { display:block; min-width:0; width:100%; }
+ .fmr-data-table--records[data-density="standard"] thead { position:absolute; width:1px; height:1px; padding:0; margin:-1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap; }
+ .fmr-data-table--records[data-density="standard"] tbody tr { padding:16px; border-bottom:1px solid var(--fmr-color-border); }
+ .fmr-data-table--records[data-density="standard"] tbody tr:last-child { border-bottom:0; }
+ .fmr-data-table--records[data-density="standard"] td { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.65fr); align-items:start; gap:8px 16px; border:0; padding:9px 0; min-width:0; }
+ .fmr-data-table--records[data-density="standard"] .fmr-data-table__field-label { display:block; color:var(--fmr-color-text-muted); font-size:.875rem; font-weight:600; }
+ .fmr-data-table--records[data-density="standard"] td[data-primary="true"] { grid-template-columns:minmax(0,1fr); padding-block:0 12px; margin-bottom:6px; border-bottom:1px solid var(--fmr-color-border); }
+ .fmr-data-table--records[data-density="standard"] td:is([data-column="actions"],[data-column="action"]) { grid-template-columns:minmax(0,1fr); padding-top:12px; margin-top:6px; border-top:1px solid var(--fmr-color-border); }
+}
+@container record-register (max-width:74rem) {
+ .fmr-data-table--records[data-density="wide"] table,.fmr-data-table--records[data-density="wide"] tbody,
+ .fmr-data-table--records[data-density="wide"] tr { display:block; min-width:0; width:100%; }
+ .fmr-data-table--records[data-density="wide"] thead { position:absolute; width:1px; height:1px; padding:0; margin:-1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap; }
+ .fmr-data-table--records[data-density="wide"] tbody tr { padding:16px; border-bottom:1px solid var(--fmr-color-border); }
+ .fmr-data-table--records[data-density="wide"] tbody tr:last-child { border-bottom:0; }
+ .fmr-data-table--records[data-density="wide"] td { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.65fr); align-items:start; gap:8px 16px; border:0; padding:9px 0; min-width:0; }
+ .fmr-data-table--records[data-density="wide"] .fmr-data-table__field-label { display:block; color:var(--fmr-color-text-muted); font-size:.875rem; font-weight:600; }
+ .fmr-data-table--records[data-density="wide"] td[data-primary="true"] { grid-template-columns:minmax(0,1fr); padding-block:0 12px; margin-bottom:6px; border-bottom:1px solid var(--fmr-color-border); }
+ .fmr-data-table--records[data-density="wide"] td:is([data-column="actions"],[data-column="action"]) { grid-template-columns:minmax(0,1fr); padding-top:12px; margin-top:6px; border-top:1px solid var(--fmr-color-border); }
+}
+@container record-register (max-width:30rem) {
+ .fmr-data-table--records[data-density] td { grid-template-columns:minmax(0,1fr); gap:4px; padding-block:8px; }
+ .fmr-data-table--records td:is([data-column="actions"],[data-column="action"]) .fmr-button { width:100%; min-height:44px; white-space:normal; }
+ .fmr-data-table--records .fmr-data-table__pages { display:grid; grid-template-columns:1fr 1fr; width:100%; gap:8px; }
+ .fmr-data-table--records .fmr-data-table__pages > span { grid-column:1/-1; grid-row:1; text-align:center; }
+}

@@ -25,7 +25,7 @@ export function DriverDirectory({drivers, vehicles, onOpen, busy=false}) {
       <p role="status">Showing {filtered.length} of {drivers.length} approved drivers</p>
     </Card>
     <p className="fmr-driver__note">Account approval and vehicle custody do not establish driver availability or licence eligibility.</p>
-    {filtered.length ? <DataTable key={JSON.stringify([query,custody,sort])} label="Approved driver directory" rows={filtered} rowKey={driver=>driver.employee_id} columns={[
+    {filtered.length ? <DataTable layout="records" key={JSON.stringify([query,custody,sort])} label="Approved driver directory" rows={filtered} rowKey={driver=>driver.employee_id} columns={[
       {id:"name",label:"Driver",render:driver=><strong>{driverName(driver)}</strong>},
       {id:"id",label:"Employee ID",render:driver=>driver.employee_id},
       {id:"status",label:"Account",render:()=> <StatusBadge variant="success">Approved account</StatusBadge>},

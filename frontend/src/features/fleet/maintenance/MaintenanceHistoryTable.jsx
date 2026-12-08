@@ -35,7 +35,7 @@ export default function MaintenanceHistoryTable({records,actions,onComplete,onRe
  </div>}
  ];
  return <>
- <DataTable rows={sorted} columns={columns} rowKey={r=>r.maintenance_id} label="Maintenance history"/>
+ <DataTable layout="records" rows={sorted} columns={columns} rowKey={r=>r.maintenance_id} label="Maintenance history"/>
  {detail&&<Dialog title="Maintenance record" onClose={()=>setDetailId(null)}>
  <dl className="fmr-maintenance-table__details">{[["Maintenance type",detail.maintenance_type||"Not recorded"],["Status",status(detail)[0]],["Service date",dateText(detail.maintenance_date)],["Odometer",km(detail.odometer_reading)],["Recorded cost",cost(detail.cost)],["Completed",dateText(detail.completed_at)],["Readiness confirmed",dateText(detail.ready_confirmed_at)],["Description",detail.description||"Not recorded"]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
  <Button variant="secondary" onClick={()=>setDetailId(null)}>Close</Button>
