@@ -2,7 +2,7 @@
 const { Router } = require("express");
 const { SESSION_COOKIE_NAME, MAX_SESSION_AGE_SECONDS, readSessionCookie, serializeSessionCookie, clearSessionCookie } = require("./session-cookie.js");
 const { isCanonicalHttpsOrigin, hasTrustedRequestOrigin, deriveCsrfToken, verifyCsrfToken } = require("./session-csrf.js");
-const { issueOpaqueSession, readOpaqueSession, revokeOpaqueSession } = require("./opaque-session.repository.js");
+const { issueOpaqueSession, readOpaqueSession, revokeOpaqueSession, isOpaqueCredentialStale } = require("./opaque-session.repository.js");
 const { validOrganizationId } = require("../../middleware/organization-context.js");
 
 const VERSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -24,7 +24,7 @@ const forbidden = res => fail(res,403,"REQUEST_FORBIDDEN","Request is not permit
 const changed = res => fail(res,409,"SESSION_CHANGED","Session changed. Sign in again.");
 const unavailable = res => fail(res,503,"AUTH_UNAVAILABLE","Authentication temporarily unavailable.");
 
-function createOpaqueAuthHandlers({pool,mode,expectedOrigin,csrfKey,verifyLogin,repository={issueOpaqueSession,readOpaqueSession,revokeOpaqueSession}}={}) {
+function createOpaqueAuthHandlers({pool,mode,expectedOrigin,csrfKey,verifyLogin,repository={issueOpaqueSession,readOpaqueSession,revokeOpaqueSession,isOpaqueCredentialStale}}={}) {
   if (!pool || !["legacy","tenant"].includes(mode) || !isCanonicalHttpsOrigin(expectedOrigin) ||
       !Buffer.isBuffer(csrfKey) || csrfKey.length!==32 || typeof verifyLogin!=="function") {
     throw new TypeError("Invalid opaque authentication configuration");
@@ -114,7 +114,24 @@ function createOpaqueAuthHandlers({pool,mode,expectedOrigin,csrfKey,verifyLogin,
       return res.status(204).end();
     }catch{return fail(res,503,"LOGOUT_UNCONFIRMED","Unable to confirm sign out.");}
   }
-  return Object.freeze({login,me,logout});
+  // Explicit same-origin POST for a browser that lost in-memory session proof.
+  // No active session is mutated; never use this as a substitute for logout.
+  async function clearStale(req,res) {
+    if(!boundary(req,res,true))return;
+    const credential=readSessionCookie(req.headers.cookie);
+    if(!credential){
+      if(typeof req.headers.cookie==="string" &&
+         req.headers.cookie.split(";").some(p=>p.split("=")[0].trim()===SESSION_COOKIE_NAME))return forbidden(res);
+      // No app cookie: no Set-Cookie, avoiding an unnecessary delayed clear.
+      return res.status(204).end();
+    }
+    try {
+      if(!await repository.isOpaqueCredentialStale(pool,{mode,credential}))return changed(res);
+      res.set("Set-Cookie",clearSessionCookie());
+      return res.status(204).end();
+    }catch{return unavailable(res);}
+  }
+  return Object.freeze({login,me,logout,clearStale});
 }
 // Deliberately unmounted until frontend, rotation, admission, MFA and deployment gates.
 function createOpaqueAuthRouter(options) {
@@ -123,6 +140,7 @@ function createOpaqueAuthRouter(options) {
   router.post("/login",handlers.login);
   router.get("/me",handlers.me);
   router.post("/logout",handlers.logout);
+  router.post("/session/clear-stale",handlers.clearStale);
   return router;
 }
 module.exports={createOpaqueAuthHandlers,createOpaqueAuthRouter};

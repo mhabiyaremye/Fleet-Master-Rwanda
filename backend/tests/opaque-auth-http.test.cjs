@@ -13,6 +13,7 @@ function fixture(overrides={}){
  const repo={
   issueOpaqueSession:async(_pool,args)=>{calls.push(["issue",args]);return {credential,session:makeSession()};},
   readOpaqueSession:async(_pool,args)=>{calls.push(["read",args]);return args.credential===credential?makeSession():null;},
+  isOpaqueCredentialStale:async(_pool,args)=>{calls.push(["stale",args]);return args.credential===other;},
   revokeOpaqueSession:async(_pool,args)=>{calls.push(["revoke",args]);return args.credential===credential&&args.expectedVersion===version;}
  };
  const handlers=createOpaqueAuthHandlers({pool:{},mode:"tenant",expectedOrigin:origin,csrfKey:key,
@@ -112,4 +113,41 @@ test("dependency failures return sanitized errors and do not clear unconfirmed l
  const r=await run(handlers.logout,{headers:authHeaders});assert.equal(r.code,503);assert.equal(r.body.code,"LOGOUT_UNCONFIRMED");assert.equal(r.headers["set-cookie"],undefined);assert.ok(!JSON.stringify(r.body).includes("private"));
  assert.equal((await run(handlers.login,{headers:publicHeaders,body:input})).code,503);
  assert.equal((await run(handlers.me,{headers:{cookie:authHeaders.cookie}})).code,503);
+});
+
+test("stale-cookie recovery clears only a repository-confirmed stale cookie",async()=>{
+ const {handlers,calls}=fixture();
+ const stale=await run(handlers.clearStale,{headers:{...publicHeaders,cookie:"__Host-fmr_session="+other}});
+ assert.equal(stale.code,204);
+ assert.match(stale.headers["set-cookie"],/^__Host-fmr_session=; Max-Age=0;/);
+ const live=await run(handlers.clearStale,{headers:{...publicHeaders,cookie:authHeaders.cookie}});
+ assert.equal(live.code,409);
+ assert.equal(live.headers["set-cookie"],undefined);
+ assert.equal(calls.length,2);
+ assert.equal(calls.every(c=>c[0]==="stale"),true);
+});
+test("stale-cookie recovery requires trusted origin, secure transport, and unambiguous cookie",async()=>{
+ const {handlers,calls}=fixture();
+ for(const options of [
+  {headers:{cookie:authHeaders.cookie}}, {secure:false,headers:authHeaders},
+  {headers:{...authHeaders,origin:"https://foreign.example.test"}},
+  {headers:{...publicHeaders,cookie:authHeaders.cookie+"; "+authHeaders.cookie}},
+  {headers:{...publicHeaders,cookie:"__Host-fmr_session=invalid"}}
+ ]){
+  const result=await run(handlers.clearStale,options);
+  assert.equal(result.code,403);
+  assert.equal(result.headers["set-cookie"],undefined);
+ }
+ const absent=await run(handlers.clearStale,{headers:publicHeaders});
+ assert.equal(absent.code,204);
+ assert.equal(absent.headers["set-cookie"],undefined);
+ assert.equal(calls.length,0);
+});
+test("stale-cookie recovery fails closed when database status is unknown",async()=>{
+ const {handlers,repo}=fixture();
+ repo.isOpaqueCredentialStale=async()=>{throw Error("Synthetic private error");};
+ const r=await run(handlers.clearStale,{headers:authHeaders});
+ assert.equal(r.code,503);
+ assert.equal(r.headers["set-cookie"],undefined);
+ assert.equal(r.body.code,"AUTH_UNAVAILABLE");
 });

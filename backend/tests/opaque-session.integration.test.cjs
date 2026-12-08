@@ -3,8 +3,8 @@ const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { Pool } = require("pg");
-const { issueOpaqueSession, readOpaqueSession, revokeOpaqueSession } = require("../src/modules/auth/opaque-session.repository.js");
-const { digestSessionCredential } = require("../src/modules/auth/session-credential.js");
+const { issueOpaqueSession, readOpaqueSession, revokeOpaqueSession, isOpaqueCredentialStale } = require("../src/modules/auth/opaque-session.repository.js");
+const { digestSessionCredential, generateSessionCredential } = require("../src/modules/auth/session-credential.js");
 require("../src/config/environment.js");
 
 const database = "fleet_master_assignment_test";
@@ -165,4 +165,29 @@ test("failed successor insertion rolls back predecessor revocation",async()=>{
   }};
   await assert.rejects(issueOpaqueSession(failingPool,{mode:"tenant",verifiedUserId:user,verifiedPasswordHash:hash,organizationId:orgA,previousCredential:a.credential,previousVersion:a.session.sessionVersion}),e=>e.code==="SESSION_REPOSITORY_FAILED");
   assert.ok(await read(a));
+});
+
+test("stale-cookie status distinguishes unknown, expired, revoked and live sessions",async()=>{
+  const live=await issue(), idle=await issue(), absolute=await issue(), revoked=await issue();
+  const stale=credential=>isOpaqueCredentialStale(runtime,{mode:"tenant",credential});
+  assert.equal(await stale(live.credential),false);
+  assert.equal(await stale(generateSessionCredential()),true);
+  await owner.query("WITH t AS (SELECT statement_timestamp() AS n) UPDATE public.user_sessions SET created_at=t.n-interval '1 hour',expires_at=t.n+interval '7 hours',last_activity_at=t.n-interval '10 minutes 1 second' FROM t WHERE id=$1",[idle.session.sid]);
+  await owner.query("WITH t AS (SELECT statement_timestamp() AS n) UPDATE public.user_sessions SET created_at=t.n-interval '8 hours 1 second',expires_at=t.n-interval '1 second',last_activity_at=t.n-interval '2 seconds' FROM t WHERE id=$1",[absolute.session.sid]);
+  await revokeOpaqueSession(runtime,{mode:"tenant",credential:revoked.credential,expectedVersion:revoked.session.sessionVersion});
+  assert.equal(await stale(idle.credential),true);
+  assert.equal(await stale(absolute.credential),true);
+  assert.equal(await stale(revoked.credential),true);
+  assert.equal(await stale(live.credential),false);
+  assert.ok(await read(live));
+});
+test("authority denial and wrong mode do not classify live credentials as stale",async()=>{
+  const a=await issue(), legacy=await issueOpaqueSession(owner,{mode:"legacy",verifiedUserId:user,verifiedPasswordHash:hash});
+  const stale=credential=>isOpaqueCredentialStale(runtime,{mode:"tenant",credential});
+  assert.equal(await stale(legacy.credential),false);
+  await owner.query("UPDATE public.organization_memberships SET status='deactivated' WHERE membership_id=$1",[memberA]);
+  try{
+    assert.equal(await read(a),null);
+    assert.equal(await stale(a.credential),false);
+  }finally{await owner.query("UPDATE public.organization_memberships SET status='approved' WHERE membership_id=$1",[memberA]);}
 });

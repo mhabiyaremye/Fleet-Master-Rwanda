@@ -166,4 +166,25 @@ async function revokeOpaqueSession(pool, { mode, credential, expectedVersion } =
     return result.rowCount === 1;
   });
 }
-module.exports = { issueOpaqueSession, readOpaqueSession, revokeOpaqueSession };
+/** Stale-cookie recovery is deliberately independent of account authorization.
+ * An otherwise active session is not stale just because a role or membership
+ * check fails. Do not revoke or clear an active credential in this flow. */
+async function isOpaqueCredentialStale(pool, { mode, credential } = {}) {
+  if (!modes.has(mode) || !isSessionCredential(credential)) return false;
+  return transaction(pool, mode, async client => {
+    const { rows: [row] } = await client.query(
+      "SELECT id FROM public.user_sessions WHERE token_digest=$1 AND credential_kind='opaque_v1' FOR UPDATE",
+      [digestSessionCredential(credential)]
+    );
+    if (!row) return true;
+    // Time must be sampled after the lock, not before a concurrent activity update.
+    // Check all opaque rows, including a different mode, to avoid clearing a live cookie.
+    const { rows: [state] } = await client.query(`
+      WITH tick AS MATERIALIZED (SELECT clock_timestamp() AS instant)
+      SELECT (s.revoked_at IS NOT NULL OR s.expires_at<=tick.instant
+        OR s.last_activity_at<=tick.instant-INTERVAL '10 minutes') AS stale
+      FROM public.user_sessions s CROSS JOIN tick WHERE s.id=$1`, [row.id]);
+    return state?.stale === true;
+  });
+}
+module.exports = { issueOpaqueSession, readOpaqueSession, revokeOpaqueSession, isOpaqueCredentialStale };
