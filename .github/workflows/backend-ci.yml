@@ -41,12 +41,30 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version: '24'
           package-manager-cache: false
+
+      - name: Generate exact-commit authentication inventory
+        working-directory: .
+        run: |
+          set -euo pipefail
+          node scripts/auth-consumer-inventory.cjs --self-test
+          node scripts/auth-consumer-inventory.cjs b7b10c3975094548343ed3273f95ec0e577ce619 > "$RUNNER_TEMP/fmr-auth-inventory-baseline.json"
+          node scripts/auth-consumer-inventory.cjs HEAD > "$RUNNER_TEMP/fmr-auth-inventory-checkout.json"
+          node -e 'for (const f of process.argv.slice(1)) { const r=require(f); console.log(JSON.stringify({commit:r.commit,trackedEntries:r.trackedEntries,scannedTextFiles:r.scannedTextFiles,excluded:r.excluded.length,counts:r.counts,categoryCounts:r.categoryCounts})); }' "$RUNNER_TEMP/fmr-auth-inventory-baseline.json" "$RUNNER_TEMP/fmr-auth-inventory-checkout.json"
+
+      - name: Upload authentication consumer inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: authentication-consumer-inventory
+          path: ${{ runner.temp }}/fmr-auth-inventory-*.json
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Install locked backend dependencies
         run: npm ci
