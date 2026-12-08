@@ -224,6 +224,14 @@ def run():
                 print("TENANT_RESPONSIVE_PASS",who,w,flush=True)
             # Representative connected screens on a narrow phone. Navigation only.
             viewport(390,844,True)
+            # Selecting the active section must retain loaded data. Exercise
+            # all roles, not only the admin's single-section navigation.
+            text_present("Organization "+fixture[who]["organizationId"])
+            nav(section)
+            wait(lambda:js("return !document.querySelector('.fmr-workspace-drawer')"),"active section drawer dismissed")
+            assert js("return document.querySelector('.fmr-trip-workspace').innerText.includes(arguments[0]) && !document.querySelector('.fmr-trip-workspace').innerText.includes('Loading organization records…')","Organization "+fixture[who]["organizationId"]), (who,"active section lost loaded records")
+            if who=="admin":
+                text_present("Synthetic Browser Employee")
             target={"admin":"Employees","fleet":"Add Vehicle","driver":"My trips","finance":"Trip budgets"}[who]
             nav(target)
             wait(lambda:js("return document.querySelector('.fmr-trip-workspace h2')?.textContent===arguments[0] && !document.querySelector('.fmr-workspace-drawer')",target),"tenant mobile section")
