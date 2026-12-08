@@ -7,7 +7,7 @@ import shutil
 import socket
 import subprocess
 import urllib.request
-from responsive import until
+from responsive import until, assert_workspace_design
 
 def run():
     fixture=json.loads(os.environ["FMR_BROWSER_FIXTURE"])
@@ -76,9 +76,11 @@ def run():
             wait(lambda:js("return !!document.querySelector('.fmr-workspace-drawer[open]')"),"tenant drawer open")
             assert js("return document.querySelector('.fmr-workspace-drawer').contains(document.activeElement)"),"focus inside modal drawer"
         def nav(label):
-            if js("return !!document.querySelector('.fmr-dashboard__menu-toggle') && !document.querySelector('.fmr-workspace-drawer[open]')"):
+            compact=js("return matchMedia('(max-width:1023px)').matches")
+            wait(lambda:js("return !!document.querySelector('.fmr-dashboard__menu-toggle')===arguments[0] && !!document.querySelector('.fmr-dashboard__sidebar-toggle')!==arguments[0]",compact),"navigation matches current viewport")
+            if compact and not js("return !!document.querySelector('.fmr-workspace-drawer[open]')"):
                 open_menu()
-            click(label)
+            wait(lambda:js("const scope=arguments[1]?document.querySelector('.fmr-workspace-drawer[open]'):document.querySelector('.fmr-dashboard__sidebar');const e=scope&&[...scope.querySelectorAll('.fmr-dashboard__navigation button')].find(b=>!b.disabled&&b.textContent.trim()===arguments[0]);if(!e)return false;e.click();return true",label,compact),"enabled navigation button "+label)
         login("fleet")
         nav("Add Vehicle")
         field("plate_number")
@@ -189,6 +191,7 @@ def run():
                 touch:[...header.querySelectorAll('button'),...document.querySelectorAll('.fmr-dashboard__menu-toggle')].every(e=>rect(e).height>=44)};
             """)
             assert result["viewport"]==w and result["scroll"]<=result["width"]+1 and result["inside"] and result["footerAfter"] and result["touch"],(label,w,result)
+            assert_workspace_design(js,label,w)
         checks=0
         for who,route,section in [("admin","/admin","Employees"),("fleet","/fleet-manager","Overview"),("driver","/driver","Overview"),("finance","/finance-manager","Overview")]:
             viewport(1440,900,False)
@@ -224,6 +227,7 @@ def run():
                 print("TENANT_RESPONSIVE_PASS",who,w,flush=True)
             # Representative connected screens on a narrow phone. Navigation only.
             viewport(390,844,True)
+            wait(lambda:js("return !!document.querySelector('.fmr-dashboard__menu-toggle') && !document.querySelector('.fmr-dashboard__sidebar-toggle')"),"mobile navigation settled")
             # Selecting the active section must retain loaded data. Exercise
             # all roles, not only the admin's single-section navigation.
             text_present("Organization "+fixture[who]["organizationId"])

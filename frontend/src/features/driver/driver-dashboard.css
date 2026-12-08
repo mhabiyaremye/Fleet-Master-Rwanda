@@ -1,5 +1,5 @@
 .fmr-driver-own-workspace{display:grid;gap:1rem;min-width:0;overflow-wrap:anywhere}
-.fmr-driver-own-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:1rem}
+.fmr-driver-own-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:1rem}
 .fmr-driver-own-actions{display:flex;flex-wrap:wrap;gap:.5rem}
 .fmr-driver-form,.fmr-driver-form>div{display:grid;gap:.5rem;min-width:0}
 .fmr-driver-form input,.fmr-driver-form select,.fmr-driver-form textarea{width:100%;min-width:0;box-sizing:border-box;min-height:44px;font:inherit;font-size:16px;padding:.5rem;border:1px solid var(--fmr-color-control-border);border-radius:var(--fmr-radius-sm);background:var(--fmr-color-surface);color:var(--fmr-color-text)}
