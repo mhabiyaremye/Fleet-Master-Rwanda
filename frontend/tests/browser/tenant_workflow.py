@@ -225,7 +225,7 @@ def run():
                     wait(lambda:js("return document.querySelector('.fmr-dashboard').dataset.sidebarCollapsed==='false'"),"tenant expanded")
                 checks+=1
                 print("TENANT_RESPONSIVE_PASS",who,w,flush=True)
-            for boundary in (1157,1158):
+            for boundary in (1157,1158,1280,1366):
                 viewport(boundary,800,False)
                 geometry(boundary,who+" action boundary")
                 assert_action_breakpoint(js,who,boundary)

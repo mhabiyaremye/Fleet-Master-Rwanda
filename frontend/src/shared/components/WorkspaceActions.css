@@ -1,8 +1,10 @@
-.fmr-workspace-actions{container:workspace-actions / inline-size;list-style:none;margin:0;padding:0;min-width:0}.fmr-workspace-actions li{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--fmr-color-border)}.fmr-workspace-actions li:last-child{border-bottom:0}.fmr-workspace-actions li>.fmr-icon{color:var(--fmr-color-text-muted)}.fmr-workspace-actions li strong{font-weight:600}.fmr-workspace-actions li p{margin:4px 0 0;color:var(--fmr-color-text-muted);font-size:.875rem;overflow-wrap:anywhere}.fmr-workspace-actions li button{margin:0;min-width:0}@container workspace-actions (max-width:32rem){.fmr-workspace-actions li{grid-template-columns:20px minmax(0,1fr)}.fmr-workspace-actions li>button{grid-column:2;justify-self:stretch}}
+.fmr-workspace-actions{container:workspace-actions / inline-size;list-style:none;margin:0;padding:0;min-width:0}.fmr-workspace-actions li{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--fmr-color-border)}.fmr-workspace-actions li:last-child{border-bottom:0}.fmr-workspace-actions li>.fmr-icon{color:var(--fmr-color-text-muted)}.fmr-workspace-actions li strong{font-weight:600}.fmr-workspace-actions li p{margin:4px 0 0;color:var(--fmr-color-text-muted);font-size:.875rem;overflow-wrap:anywhere}.fmr-workspace-actions li button{margin:0;min-width:0}@container workspace-actions (max-width:48rem){.fmr-workspace-actions li{grid-template-columns:20px minmax(0,1fr)}.fmr-workspace-actions li>button{grid-column:2;justify-self:stretch}}
 
 /* Move the action below the description at the shared viewport breakpoint;
-   the component's 32rem container rule remains a fallback at wider widths. */
+   the component's 48rem container rule remains a fallback at wider widths. */
 @media (max-width:1157px) {
  .fmr-dashboard .fmr-workspace-actions li { grid-template-columns:20px minmax(0,1fr); }
  .fmr-dashboard .fmr-workspace-actions li > button { grid-column:2; justify-self:stretch; min-height:44px; white-space:normal; }
 }
+
+.fmr-dashboard .fmr-workspace-actions li > button { min-height:44px; max-width:100%; white-space:normal; }
