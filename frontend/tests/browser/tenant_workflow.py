@@ -7,7 +7,7 @@ import shutil
 import socket
 import subprocess
 import urllib.request
-from responsive import until, assert_workspace_design
+from responsive import until, assert_workspace_design, capture_record_preview
 
 def run():
     fixture=json.loads(os.environ["FMR_BROWSER_FIXTURE"])
@@ -245,6 +245,14 @@ def run():
             elif who in ("driver","finance"):
                 text_present(fixture["purpose"])
             geometry(390,who+" mobile section")
+            if who=="fleet":
+                nav("Vehicles")
+                wait(lambda:js("return document.querySelector('.fmr-trip-workspace h2')?.textContent==='Vehicles'"),"tenant vehicle register")
+                text_present(fixture["plate"])
+                geometry(390,"fleet mobile vehicles")
+            selector=".fmr-data-table--records" if who=="admin" else ".fmr-tenant-record"
+            wait(lambda:js("return !!document.querySelector(arguments[0])",selector),"tenant record visible")
+            capture_record_preview(js,cdp,preview_dir,"register-"+who+"-390",selector)
             logout()
         assert checks==36
         print("TENANT_RESPONSIVE_CHECKS_PASSED 36",flush=True)

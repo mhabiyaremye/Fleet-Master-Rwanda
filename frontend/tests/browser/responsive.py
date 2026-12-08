@@ -116,6 +116,25 @@ def assert_workspace_design(js,label,width):
     assert all(r["labels"] and r["fits"] and r["cells"] for r in registers),(label,width,"record register reflow",registers)
 
 
+
+def capture_record_preview(js,cdp,directory,name,selector):
+    """Capture the complete selected synthetic record/register, not just viewport top."""
+    if not directory:
+        return
+    until(lambda:js("return document.fonts.status==='loaded'"),"record fonts loaded")
+    clip=js("""
+      const el=document.querySelector(arguments[0]);
+      if(!el||!document.querySelector('#dashboard-main')||document.querySelector('input[type=password]'))return null;
+      el.scrollIntoView({block:'start'});
+      const r=el.getBoundingClientRect(),x=Math.floor(r.left+scrollX),y=Math.floor(r.top+scrollY);
+      return {x,y,width:Math.ceil(r.right+scrollX)-x,height:Math.ceil(r.bottom+scrollY)-y,scale:1};
+    """,selector)
+    assert clip and clip["width"]>0 and 0<clip["height"]<=10000,(name,"invalid screenshot bounds",clip)
+    target=pathlib.Path(directory)
+    target.mkdir(parents=True,exist_ok=True)
+    shot=cdp("Page.captureScreenshot",{"format":"png","captureBeyondViewport":True,"clip":clip})
+    (target/(name+".png")).write_bytes(base64.b64decode(shot["data"],validate=True))
+
 def run():
     assert (ROOT / "index.html").is_file(), "Build frontend first"
     driver = shutil.which("chromedriver")
@@ -391,6 +410,32 @@ def run():
                         click_label(".fmr-maintenance__authorization button","Prepare maintenance budget")
                         until(lambda:js("return document.querySelector('#financial-vehicle')?.value==='1'"),"maintenance budget handoff")
                     measure(path+" / "+view,w)
+                    if w in (390,1440) and path=="/admin" and view!="Overview":
+                        key={"Pending users":"pending","Approved accounts":"approved","Deactivated accounts":"deactivated","Rejected accounts":"rejected"}[view]
+                        until(lambda:js("return !!document.querySelector('.fmr-data-table--records tbody tr .fmr-admin__row-actions')"),"account register loaded")
+                        actions=js("""
+                          const row=document.querySelector('.fmr-data-table--records tbody tr'),group=row.querySelector('.fmr-admin__row-actions'),r=group.getBoundingClientRect(),buttons=[...group.querySelectorAll('button')];
+                          return {labels:buttons.map(b=>b.textContent.trim()),rows:new Set(buttons.map(b=>Math.round(b.getBoundingClientRect().top))).size,height:row.getBoundingClientRect().height,
+                            fits:buttons.every(b=>{const q=b.getBoundingClientRect();return q.left>=r.left-1&&q.right<=r.right+1&&q.height>=44&&b.scrollWidth<=b.clientWidth+1;})};
+                        """)
+                        expected={"pending":["Details","Approve","Reject","Delete"],"approved":["Details","Deactivate"],"deactivated":["Details","Reactivate","Delete"],"rejected":["Details","Delete"]}[key]
+                        assert actions["labels"]==expected and actions["fits"],(key,w,actions)
+                        if w==1440:
+                            assert actions["rows"]<=2 and actions["height"]<=150,(key,w,"desktop record density",actions)
+                        capture_record_preview(js,cdp,os.environ.get("FMR_DASHBOARD_SCREENSHOT_DIR"),f"register-admin-{key}-{w}",".fmr-data-table--records")
+                        if key=="pending":
+                            # Open and cancel each existing destructive/approval confirmation;
+                            # never submit a write in this synthetic frontend suite.
+                            for action in ("Approve","Reject","Delete"):
+                                click_label(".fmr-admin__row-actions button",action)
+                                until(lambda:js("return document.querySelector('dialog[open] h2')?.textContent===arguments[0]",action+" account"),action+" confirmation")
+                                assert js("return document.querySelector('dialog[open]').textContent.includes('TEST-pending') && document.querySelector('dialog[open] button[type=submit]')?.textContent.includes(arguments[0])",action.lower()),(action,"confirmation identity")
+                                if action in ("Approve","Delete"):
+                                    assert js("return document.querySelector('dialog[open] button[type=submit]').disabled"),(action,"required confirmation")
+                                click_label("dialog[open] button","Cancel")
+                                until(lambda:js("return !document.querySelector('dialog[open]') && document.activeElement?.textContent.trim()===arguments[0]",action),"account action focus restored")
+                    if w in (390,1440) and path=="/fleet-manager" and view in ("Vehicles","Drivers"):
+                        capture_record_preview(js,cdp,os.environ.get("FMR_DASHBOARD_SCREENSHOT_DIR"),f"register-fleet-{view.lower()}-{w}",".fmr-data-table--records")
                 js("sessionStorage.clear()")
         for w,h,mobile in [(320,568,True),(390,844,True),(768,1024,False),(1440,900,False)]:
             viewport(w,h,mobile)

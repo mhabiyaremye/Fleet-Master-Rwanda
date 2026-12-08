@@ -87,6 +87,17 @@ jobs:
             test -s "$RUNNER_TEMP/fmr-dashboard-screenshots/$page-menu-390x844.png" || exit 1
           done
 
+      - name: Verify complete record register previews
+        run: |
+          for width in 390 1440; do
+            for status in pending approved deactivated rejected; do
+              test -s "$RUNNER_TEMP/fmr-dashboard-screenshots/register-admin-$status-$width.png" || exit 1
+            done
+            for register in vehicles drivers; do
+              test -s "$RUNNER_TEMP/fmr-dashboard-screenshots/register-fleet-$register-$width.png" || exit 1
+            done
+          done
+
       - name: Upload synthetic dashboard previews
         uses: actions/upload-artifact@v4
         with:

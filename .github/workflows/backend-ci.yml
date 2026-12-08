@@ -157,6 +157,12 @@ jobs:
             done
           done
 
+      - name: Verify complete tenant record previews
+        run: |
+          for role in admin fleet driver finance; do
+            test -s "$RUNNER_TEMP/fmr-tenant-dashboard-screenshots/register-$role-390.png" || exit 1
+          done
+
       - name: Upload synthetic tenant dashboard previews
         uses: actions/upload-artifact@v4
         with:

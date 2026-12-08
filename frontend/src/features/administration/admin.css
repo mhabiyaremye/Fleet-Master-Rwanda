@@ -53,3 +53,12 @@
 .fmr-admin__row-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr)); min-width:0; gap:8px; }
 .fmr-admin__row-actions .fmr-button { min-height:44px; white-space:normal; }
 .fmr-admin__stats { grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr)); }
+
+/* The desktop account table reserves space for two action columns instead of
+   allowing auto table sizing to turn four controls into four separate rows. */
+@container record-register (min-width:60.001rem) {
+ .fmr-admin .fmr-data-table--records td[data-column="actions"] { min-width:16rem; }
+ .fmr-admin .fmr-admin__row-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+.fmr-admin .fmr-admin__row-actions .fmr-button { overflow-wrap:normal; }
+.fmr-admin .fmr-admin__row-actions .fmr-button__label { overflow-wrap:normal; }
