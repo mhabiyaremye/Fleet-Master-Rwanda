@@ -113,3 +113,16 @@ test("aborted requests fail closed before fetch",async()=>{
  await assert.rejects(f.client.request("business",{path:"/api/tenant/vehicles",signal:controller.signal}),code("REQUEST_UNCONFIRMED"));
  assert.equal(f.calls.length,0);
 });
+
+test("every raw ASCII control character, space and DEL in a URL is rejected before fetch",async()=>{
+ const {client,calls}=fixture();
+ for(const value of [...Array.from({length:33},(_,i)=>i),127]){
+  const char=String.fromCharCode(value);
+  for(const path of ["/api/tenant/vehicles"+char,"/api/tenant/vehicles?limit=20"+char]){
+   await assert.rejects(client.request("business",{path}),code("INVALID_ENDPOINT"));
+  }
+ }
+ assert.equal(calls.length,0);
+ await client.request("business",{path:"/api/tenant/vehicles?search=vehicle%20one"});
+ assert.equal(calls.length,1);
+});

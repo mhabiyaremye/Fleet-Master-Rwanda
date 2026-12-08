@@ -28,7 +28,13 @@ function businessPath(mode,path){
  // Only root-relative, canonical path segments. Encoded path separators/dot
  // segments are rejected; queries can be percent encoded but never contain
  // auth secrets. No caller-selected origin, auth endpoint, or mode fallback.
- if(typeof path!=="string"||path.length>4096||!path.startsWith("/")||/[\\#\u0000-\u0020\u007f]/.test(path))reject("INVALID_ENDPOINT");
+ if(typeof path!=="string"||path.length>4096||!path.startsWith("/")||path.includes("\\")||path.includes("#"))reject("INVALID_ENDPOINT");
+ // Explicit code-unit checks preserve the C0/space/DEL restriction without
+ // a control-character regex or an ESLint exemption.
+ for(let i=0;i<path.length;i++){
+  const code=path.charCodeAt(i);
+  if(code<=32||code===127)reject("INVALID_ENDPOINT");
+ }
  const [pathname]=path.split("?",1);
  if(!/^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(pathname))reject("INVALID_ENDPOINT");
  const segments=pathname.slice(1).split("/");
