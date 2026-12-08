@@ -266,3 +266,112 @@
   .fmr-dashboard--workspace .fmr-dashboard__mobile-navigation { padding-block:4px; }
   .fmr-dashboard .fmr-dashboard__main { padding-block:12px; }
 }
+
+/* Workspace design system v2. Scoped tokens intentionally leave public auth unchanged.
+   Prefer reflow and comfortable line lengths to squeezing text or controls. */
+.fmr-dashboard {
+  --fmr-text-body:1rem;
+  --fmr-text-small:.9375rem;
+  --fmr-text-heading:clamp(1.3125rem,1.2vw + .65rem,1.5rem);
+  --fmr-text-subheading:clamp(1.0625rem,.6vw + .85rem,1.125rem);
+  --fmr-workspace-meta:.875rem;
+  --fmr-workspace-primary:#28547f;
+  --fmr-workspace-primary-hover:#21466b;
+  --fmr-workspace-focus:#345d88;
+  --fmr-color-text:#263548;
+  --fmr-color-heading:#17263a;
+  --fmr-color-text-muted:#475569;
+  --fmr-color-label:#334155;
+  --fmr-color-background:#f1f5f9;
+  --fmr-color-surface-soft:#f8fafc;
+  --fmr-color-border:#d4dee9;
+  --fmr-color-control-border:#64748b;
+  --fmr-color-success:#166534;
+  --fmr-color-warning:#854d0e;
+  --fmr-color-danger:#991b1b;
+  --fmr-page-gutter:clamp(16px,2.5vw,32px);
+  line-height:1.6;
+}
+.fmr-dashboard .fmr-dashboard__titles h1 { font-size:clamp(1.25rem,1.15vw + .6rem,1.5rem); line-height:1.3; }
+.fmr-dashboard .fmr-dashboard__product,.fmr-dashboard .fmr-dashboard__profile-role { font-size:var(--fmr-workspace-meta); }
+.fmr-dashboard .fmr-dashboard__profile-name { font-size:var(--fmr-text-small); font-weight:600; }
+.fmr-dashboard .fmr-dashboard__navigation button { font-size:var(--fmr-text-small); line-height:1.45; }
+.fmr-dashboard .fmr-dashboard__main { container:dashboard-content / inline-size; gap:clamp(16px,2vw,24px); }
+.fmr-dashboard .fmr-dashboard__main h2 { line-height:1.35; }
+.fmr-dashboard .fmr-dashboard__main h3 { line-height:1.45; }
+.fmr-dashboard .fmr-dashboard__main :is(.fmr-button,.fmr-field__label) { font-size:var(--fmr-text-small); line-height:1.5; }
+.fmr-dashboard .fmr-dashboard__main :is(.fmr-field__hint,.fmr-field__error,.fmr-stat-card__detail,.fmr-alert,.fmr-status-badge) { font-size:var(--fmr-workspace-meta); line-height:1.5; }
+.fmr-dashboard .fmr-dashboard__main :is(input:not([type=checkbox]):not([type=radio]),select,textarea) { font-size:1rem; }
+.fmr-dashboard .fmr-dashboard__main .fmr-stat-card { gap:12px; }
+.fmr-dashboard .fmr-stat-card--illustrated .fmr-stat-card__metric { padding-inline-end:0; }
+.fmr-dashboard .fmr-stat-card .fmr-stat-card__icon { position:static; flex:none; width:34px; height:34px; }
+.fmr-dashboard .fmr-stat-card .fmr-stat-card__label { font-size:var(--fmr-text-small); line-height:1.5; }
+.fmr-dashboard .fmr-stat-card .fmr-stat-card__value { font-size:clamp(1.5rem,1.4vw + 1rem,2rem); line-height:1.3; }
+.fmr-dashboard .fmr-dashboard__header { gap:16px; }
+.fmr-dashboard .fmr-dashboard__identity { flex:1 1 17rem; }
+.fmr-dashboard .fmr-dashboard__account { flex:0 1 auto; max-width:100%; gap:12px; }
+.fmr-dashboard .fmr-dashboard__profile { flex:1 1 14rem; padding:10px 12px; }
+.fmr-dashboard .fmr-dashboard__account .fmr-logout { flex:0 0 auto; }
+.fmr-dashboard .fmr-dashboard__account .fmr-logout .fmr-button { padding-inline:14px; }
+.fmr-dashboard .fmr-dashboard__main :is(.fmr-driver-form,.fmr-finance-form,.fmr-financial-form,.fmr-message-composer,.fmr-document-preparation) fieldset {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:12px;
+}
+.fmr-dashboard .fmr-dashboard__main :is(.fmr-driver-form,.fmr-finance-form) label { min-width:0; }
+.fmr-dashboard .fmr-dashboard__main :is(.fmr-driver-form,.fmr-finance-form) input:is([type=checkbox],[type=radio]) { width:20px; min-width:20px; height:20px; min-height:20px; padding:0; }
+.fmr-dashboard .fmr-data-table__pages { flex-wrap:wrap; gap:8px; }
+.fmr-dashboard .fmr-data-table__pages > span { min-width:0; }
+.fmr-dashboard .fmr-data-table table { font-size:var(--fmr-text-small); }
+.fmr-dashboard .fmr-data-table :is(th,td) { line-height:1.5; }
+.fmr-dashboard .fmr-data-table__scroll { overflow-x:auto; }
+@container dashboard-content (max-width:34rem) {
+  .fmr-dashboard .fmr-dashboard__main :is(.fmr-admin__toolbar,.fmr-fleet-refresh,.fmr-driver-own-actions,.fmr-finance-actions,.fmr-document-actions,.fmr-financial-actions,.fmr-message-channels,.fmr-trip-lifecycle__tabs,.fmr-vehicle-profile__actions,.fmr-vehicle-status-filters,.vehicle-status-filters) > .fmr-button {
+    flex:1 1 13rem; max-width:100%; white-space:normal;
+  }
+  .fmr-dashboard .fmr-dashboard__main :is(.fmr-admin__toolbar,.fmr-fleet-refresh) { align-items:stretch; justify-content:flex-start; }
+  .fmr-dashboard .fmr-dashboard__main :is(.fmr-admin__toolbar,.fmr-fleet-refresh) > p { flex:1 1 100%; }
+  .fmr-dashboard .fmr-dashboard__main :is(.fmr-vehicle-card__details,.fmr-maintenance__record-details) { grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr)); }
+}
+@media(max-width:680px) {
+  .fmr-dashboard { --fmr-page-gutter:16px; }
+  .fmr-dashboard .fmr-dashboard__header { padding-block:16px; gap:12px; }
+  .fmr-dashboard .fmr-dashboard__identity { flex-basis:100%; }
+  .fmr-dashboard .fmr-dashboard__account { width:100%; flex-basis:100%; justify-content:flex-start; }
+  .fmr-dashboard .fmr-dashboard__profile { flex:1 1 14rem; }
+  .fmr-dashboard .fmr-dashboard__main .fmr-card { padding:16px; }
+  .fmr-dashboard .fmr-dashboard__main .fmr-button { min-height:44px; }
+}
+@media(max-width:480px) {
+  .fmr-dashboard .fmr-dashboard__account { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
+  .fmr-dashboard .fmr-dashboard__profile { width:100%; }
+  .fmr-dashboard .fmr-dashboard__account .fmr-logout { width:100%; justify-items:start; }
+  .fmr-dashboard .fmr-dashboard__account .fmr-logout .fmr-button { width:100%; }
+  .fmr-dashboard .fmr-dashboard__main :is(.fmr-admin__toolbar,.fmr-fleet-refresh) > .fmr-button { width:100%; }
+  .fmr-dashboard .fmr-dialog__header { align-items:flex-start; }
+  .fmr-dashboard .fmr-dialog__header h2 { flex:1 1 100%; }
+}
+@media(max-width:359px) { .fmr-dashboard { --fmr-page-gutter:12px; } }
+@media(max-width:1023px) {
+  .fmr-dashboard--workspace .fmr-dashboard__mobile-navigation { gap:14px; padding-block:10px; }
+  .fmr-dashboard--workspace .fmr-dashboard__mobile-section { font-size:var(--fmr-text-small); line-height:1.5; }
+  .fmr-dashboard--workspace .fmr-workspace-drawer { width:min(380px,calc(100% - 16px)); }
+  .fmr-dashboard--workspace .fmr-workspace-drawer .fmr-dashboard__navigation button { font-size:var(--fmr-text-small); padding:12px; }
+  .fmr-dashboard--workspace .fmr-workspace-drawer .fmr-dashboard__nav-group-label { font-size:var(--fmr-workspace-meta); }
+  .fmr-dashboard--workspace .fmr-workspace-drawer .fmr-dialog__header h2 { flex:1 1 120px; }
+}
+@media(max-width:1023px) and (forced-colors:none) {
+  /* Light compact drawer; dark selected state still carries aria-current and a border. */
+  .fmr-dashboard--workspace .fmr-workspace-drawer {
+    --fmr-color-navigation:#f1f5f9;
+    --fmr-workspace-nav-text:#334155;
+    --fmr-workspace-nav-hover:#28547f;
+    --fmr-workspace-nav-selected:#28547f;
+    --fmr-workspace-nav-selected-hover:#21466b;
+    --fmr-workspace-nav-border:#345d88;
+  }
+  .fmr-dashboard--workspace .fmr-workspace-drawer .fmr-dashboard__nav-group-label { color:var(--fmr-color-text-muted); }
+  .fmr-dashboard--workspace .fmr-workspace-drawer .fmr-dashboard__navigation button:focus-visible { outline-color:var(--fmr-color-focus); }
+}
+@media(max-width:1023px) and (max-height:480px) and (orientation:landscape) {
+  .fmr-dashboard .fmr-dashboard__header { padding-block:10px; gap:10px; }
+  .fmr-dashboard--workspace .fmr-dashboard__mobile-navigation { padding-block:6px; }
+}

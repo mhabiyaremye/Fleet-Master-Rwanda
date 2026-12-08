@@ -13,7 +13,7 @@
 .fleet-manager-dashboard .fmr-maintenance .fmr-button:disabled { background: var(--fmr-color-background); color: var(--fmr-color-text-muted); opacity: 1; }
 .fleet-manager-dashboard .fmr-maintenance .fmr-field__control { border-color: var(--fmr-color-control-border); }
 .fleet-manager-dashboard .fmr-maintenance :is(.fmr-button, .fmr-field__control):focus-visible { outline: 2px solid var(--fmr-color-focus); outline-offset: 2px; }
-@media (min-width: 720px) { .fmr-maintenance__form { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fmr-maintenance__form > button { justify-self: start; } }
+@container dashboard-content (min-width: 44rem) { .fmr-maintenance__form { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fmr-maintenance__form > button { justify-self: start; } }
 
 /* Distinct headings, compact status badges and responsive history cards. */
 .fmr-maintenance__section-heading { display:flex; align-items:center; gap:var(--fmr-space-3); margin-bottom:var(--fmr-space-4); min-width:0; }
@@ -31,7 +31,7 @@
 .fmr-maintenance__record-header { display:grid; grid-template-columns:40px minmax(0,1fr); justify-content:start; align-items:center; }
 .fmr-maintenance__record-status { display:flex; align-items:center; }
 .fmr-maintenance__record-description { margin:0; color:var(--fmr-color-text-muted); font-size:.9rem; }
-.fmr-maintenance__record-details { grid-template-columns:repeat(2,minmax(0,1fr)); margin:0; padding-top:var(--fmr-space-3); border-top:1px solid var(--fmr-color-border); }
+.fmr-maintenance__record-details { grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr)); margin:0; padding-top:var(--fmr-space-3); border-top:1px solid var(--fmr-color-border); }
 .fmr-maintenance__record-details dt { font-size:.75rem; }
 .fmr-maintenance__record-details dd { font-size:.875rem; }
 .fmr-maintenance__record > .fmr-button { margin-top:auto; width:100%; }

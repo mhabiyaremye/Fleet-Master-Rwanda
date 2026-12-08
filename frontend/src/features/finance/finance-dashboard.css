@@ -1,5 +1,5 @@
 .fmr-finance-workspace{display:grid;gap:1rem;min-width:0;overflow-wrap:anywhere}
-.fmr-finance-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:1rem}
+.fmr-finance-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:1rem}
 .fmr-finance-grid dd{margin:0}
 .fmr-finance-actions{display:flex;flex-wrap:wrap;gap:.5rem}
 .fmr-finance-form{display:grid;gap:.5rem;min-width:0}

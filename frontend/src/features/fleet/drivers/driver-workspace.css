@@ -20,7 +20,7 @@
 .fmr-driver__facts dd {margin:4px 0 0;font-weight:650;overflow-wrap:anywhere;}
 .fmr-driver__back {display:flex;align-items:center;flex-wrap:wrap;gap:10px;}
 .fmr-driver__back > span {font-size:.8125rem;color:var(--fm-muted);overflow-wrap:anywhere;}
-.fmr-driver__tabs {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:6px;}
+.fmr-driver__tabs {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:10px;}
 .fmr-driver__tabs .fmr-button {min-width:0;min-height:44px;justify-content:flex-start;text-align:left;white-space:normal;padding:8px 10px;}
 .fmr-driver__records {display:grid;gap:8px;}
 .fmr-driver__reference {display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px;border:1px solid var(--fm-border);border-radius:8px;}
@@ -29,4 +29,4 @@
 .fmr-driver__document-types {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:8px;}
 .fmr-driver__document-types > div {display:flex;gap:8px;padding:12px;background:var(--fm-surface-soft);border-radius:8px;min-width:0;font-size:.875rem;}
 .fmr-driver__document-types small {display:block;color:var(--fm-muted);}
-@media(max-width:359px){.fmr-driver__tabs{grid-template-columns:repeat(2,minmax(0,1fr));}.fmr-driver__tabs .fmr-button{font-size:.8125rem;}}
+

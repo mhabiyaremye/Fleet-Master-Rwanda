@@ -240,7 +240,7 @@
 .fleet-manager-dashboard .fmr-vehicle-list-heading { margin:0; font-size:var(--fmr-text-heading); }
 .fmr-fleet-overview__header p,.fmr-vehicle-list-header p { margin:4px 0 0; color:var(--fm-muted); font-size:.9rem; }
 .fleet-manager-dashboard .fleet-status-overview {
-  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--fmr-space-3); width:100%;
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap:var(--fmr-space-4); width:100%;
 }
 .fleet-manager-dashboard .fleet-status-overview .fmr-stat-card { padding:clamp(12px,2vw,20px); }
 .fleet-manager-dashboard .fleet-status-overview .fmr-stat-card__label { font-size:.8125rem; }
@@ -295,9 +295,6 @@
 }
 @media (min-width:768px) {
   .fleet-manager-dashboard .fleet-status-overview { gap:var(--fmr-space-4); }
-}
-@media (min-width:1100px) {
-  .fleet-manager-dashboard .fleet-status-overview { grid-template-columns:repeat(4,minmax(0,1fr)); }
 }
 @media (max-width:480px) {
   .fleet-manager-dashboard .vehicle-filter-button { flex:1 1 auto; }

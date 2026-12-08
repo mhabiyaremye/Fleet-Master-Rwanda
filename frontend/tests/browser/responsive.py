@@ -65,6 +65,41 @@ def until(fn, label, timeout=12):
         time.sleep(.1)
     raise AssertionError("Timed out: " + label)
 
+
+def assert_workspace_design(js,label,width):
+    """Targeted AA palette checks and content-width sizing, not a full WCAG audit."""
+    result=js("""
+      const root=document.querySelector('.fmr-dashboard'),main=document.querySelector('#dashboard-main');
+      if(!root||!main)return null;
+      const style=getComputedStyle(root),v=k=>style.getPropertyValue(k).trim();
+      const luminance=hex=>{if(!/^#[0-9a-f]{6}$/i.test(hex))throw Error('Expected opaque color token: '+hex);
+        const rgb=hex.slice(1).match(/../g).map(x=>parseInt(x,16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);
+        return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];};
+      const ratio=(a,b)=>{const x=luminance(a),y=luminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
+      const pairs=[['--fmr-color-text','--fmr-color-background'],['--fmr-color-text-muted','--fmr-color-background'],['--fmr-color-text-muted','--fmr-color-surface-soft'],['--fmr-color-heading','--fmr-color-surface'],['--fmr-color-label','--fmr-color-surface'],['--fmr-color-on-primary','--fmr-workspace-primary'],['--fmr-color-on-primary','--fmr-workspace-primary-hover'],['--fmr-color-success','--fmr-color-success-bg'],['--fmr-color-warning','--fmr-color-warning-bg'],['--fmr-color-danger','--fmr-color-danger-bg'],['--fmr-workspace-nav-text','--fmr-color-navigation'],['--fmr-color-on-primary','--fmr-workspace-nav-selected']];
+      const contrast=pairs.map(([a,b])=>[a,b,ratio(v(a),v(b))]);
+      const gridRules=[['.fmr-operations .fleet-status-overview',240],['.fmr-operations__action-grid',224],['.fmr-driver__tabs',192],['.fmr-vehicle-profile__tabs',192],['.fmr-driver-own-grid',240],['.fmr-finance-grid',240]];
+      const cramped=[];
+      for(const [selector,min] of gridRules)for(const e of main.querySelectorAll(selector)){
+        const s=getComputedStyle(e),available=e.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight);
+        const tracks=s.gridTemplateColumns.split(' ').map(parseFloat).filter(n=>Number.isFinite(n)&&n>0);
+        if(available>0&&tracks.some(n=>n+2<Math.min(min,available)))cramped.push({selector,available,tracks});
+      }
+      const profile=root.querySelector('.fmr-dashboard__profile'),logout=root.querySelector('.fmr-logout');
+      const p=profile.getBoundingClientRect(),l=logout.getBoundingClientRect();
+      return {body:parseFloat(style.fontSize),line:parseFloat(style.lineHeight),contrast,
+        controlBorder:ratio(v('--fmr-color-control-border'),v('--fmr-color-surface')),
+        cramped, stacked: l.top>=p.bottom-1,
+        inputs:[...main.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select,textarea')].filter(e=>e.getBoundingClientRect().width>0&&!e.closest('dialog:not([open])')).every(e=>parseFloat(getComputedStyle(e).fontSize)>=16)};
+    """)
+    if result is None:
+        return
+    assert result["body"]>=16 and result["line"]>=24 and result["inputs"],(label,width,"typography",result)
+    assert all(p[2]>=4.5 for p in result["contrast"]) and result["controlBorder"]>=3,(label,width,"contrast",result["contrast"])
+    assert not result["cramped"],(label,width,"squeezed grid tracks",result["cramped"])
+    if width<=480:
+        assert result["stacked"],(label,width,"profile and logout must reflow",result)
+
 def run():
     assert (ROOT / "index.html").is_file(), "Build frontend first"
     driver = shutil.which("chromedriver")
@@ -126,6 +161,7 @@ def run():
             assert result["viewport"] == width, (label,"viewport",result)
             assert result["scroll"] <= result["width"]+1 and not result["offenders"], (label,"overflow",result)
             assert result["footerAfter"],(label,"footer overlap",result)
+            assert_workspace_design(js,label,width)
             print("PASS",label,width,json.dumps(result),flush=True)
         sizes=[(320,568,True),(360,800,True),(390,844,True),(430,932,True),(844,390,True),(768,1024,False),(1024,768,False),(1440,900,False)]
         for w,h,mobile in sizes:
@@ -435,7 +471,7 @@ def run():
             cdp("Input.dispatchMouseEvent",{"type":"mouseMoved","x":1400,"y":5})
             js("sessionStorage.clear()")
         assert all(t==typography[0] for t in typography),("inconsistent workspace typography",typography)
-        assert typography[0][1:]==["15px","23.25px","20px","600"],("workspace typography scale",typography[0])
+        assert typography[0][1:]==["16px","25.6px","24px","600"],("workspace typography scale",typography[0])
 
         # Shared shell regression: every role across both sides of the breakpoint,
         # phone landscape and common laptop widths. Keep earlier section tests.

@@ -9,7 +9,7 @@
   outline-offset: 2px;
 }
 .fleet-manager-dashboard .fmr-vehicle-registration input.fmr-field__control:disabled { background: var(--fmr-color-background); }
-@media (min-width: 720px) {
+@container dashboard-content (min-width: 44rem) {
   .fmr-vehicle-registration__form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fmr-vehicle-registration__form > .fmr-button { justify-self: start; }
 }
