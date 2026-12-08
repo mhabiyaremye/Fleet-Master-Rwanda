@@ -71,6 +71,7 @@ jobs:
           GRANT fleet_master_operations TO fleet_master_ci;
           CREATE ROLE fleet_master_runtime LOGIN PASSWORD 'ci_only_runtime_password' NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
           GRANT fleet_master_operations TO fleet_master_runtime WITH INHERIT FALSE, SET TRUE, ADMIN FALSE;
+          CREATE ROLE fleet_master_legacy_profile LOGIN PASSWORD 'ci_only_legacy_profile_password' NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
           CREATE DATABASE fleet_master_baseline_test OWNER fleet_master_ci;
           CREATE DATABASE fleet_master_runner_test OWNER fleet_master_ci;
           CREATE DATABASE fleet_master_assignment_test OWNER fleet_master_ci;
@@ -91,6 +92,7 @@ jobs:
           db_name=fleet_master_assignment_test
           JWT_SECRET=ci_only_jwt_secret_not_for_production
           TEST_TENANT_RUNTIME_PASSWORD=ci_only_runtime_password
+          TEST_LEGACY_PROFILE_PASSWORD=ci_only_legacy_profile_password
           ENV
 
       - name: Initialize versioned test schemas
@@ -106,6 +108,7 @@ jobs:
         run: |
           PGPASSWORD=ci_only_app_password psql -h 127.0.0.1 -p "$POSTGRES_PORT" -U fleet_master_ci -d fleet_master_assignment_test -v ON_ERROR_STOP=1 -f database/privileges/tenant-operations.sql
           PGPASSWORD=ci_only_app_password psql -h 127.0.0.1 -p "$POSTGRES_PORT" -U fleet_master_ci -d fleet_master_assignment_test -v ON_ERROR_STOP=1 -f database/privileges/tenant-runtime.sql
+          PGPASSWORD=ci_only_app_password psql -h 127.0.0.1 -p "$POSTGRES_PORT" -U fleet_master_ci -d fleet_master_assignment_test -v ON_ERROR_STOP=1 -f database/privileges/legacy-profile-probe.sql
 
       - name: Install locked frontend dependencies for browser integration
         working-directory: frontend

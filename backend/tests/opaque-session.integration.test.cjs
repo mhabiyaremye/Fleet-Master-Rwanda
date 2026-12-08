@@ -5,6 +5,8 @@ const { randomUUID } = require("node:crypto");
 const { Pool } = require("pg");
 const { issueOpaqueSession, readOpaqueSession, revokeOpaqueSession, isOpaqueCredentialStale } = require("../src/modules/auth/opaque-session.repository.js");
 const { digestSessionCredential, generateSessionCredential } = require("../src/modules/auth/session-credential.js");
+const {readOpaqueLegacyOwnProfile}=require("../src/middleware/opaque-legacy-profile.js");
+const {deriveCsrfToken}=require("../src/modules/auth/session-csrf.js");
 const { createOpaqueProtectedRequest }=require("../src/middleware/opaque-protected-request.js");
 const { withOpaqueTenantTransaction }=require("../src/middleware/opaque-tenant-transaction.js");
 const { TenantAccessDenied }=require("../src/middleware/tenant-transaction.js");
@@ -196,17 +198,18 @@ test("authority denial and wrong mode do not classify live credentials as stale"
 });
 
 const origin="https://fleet.example.test", csrfKey=Buffer.alloc(32,9);
-async function grant(issued) {
-  const middleware=createOpaqueProtectedRequest({pool:runtime,mode:"tenant",expectedOrigin:origin,csrfKey})(["Fleet Manager","Driver","Finance Manager"]);
+async function grant(issued,{method="POST",pool=runtime,mode="tenant"}={}) {
+  const middleware=createOpaqueProtectedRequest({pool,mode,expectedOrigin:origin,csrfKey})(["Fleet Manager","Driver","Finance Manager"]);
   const headers={cookie:"__Host-fmr_session="+issued.credential,"x-fmr-session-version":issued.session.sessionVersion};
-  const req={method:"GET",secure:true,headers,rawHeaders:Object.entries(headers).flat()};
+  if(method!=="GET"&&method!=="HEAD")Object.assign(headers,{origin,"x-fmr-request":"1","x-fmr-csrf":deriveCsrfToken(issued.credential,csrfKey)});
+  const req={method,secure:true,headers,rawHeaders:Object.entries(headers).flat()};
   const res={set(){return this;},status(code){throw Error("Unexpected preflight status "+code);}};
   let next=false;
   await middleware(req,res,()=>{next=true;});
   assert.equal(next,true);
   return req.opaqueAccess;
 }
-const business=(access,work,touch=true)=>withOpaqueTenantTransaction(runtime,access,{allowedRoles:["Fleet Manager","Driver","Finance Manager"],touch},work);
+const business=(access,work,touch=true,effect="write")=>withOpaqueTenantTransaction(runtime,access,{allowedRoles:["Fleet Manager","Driver","Finance Manager"],touch,effect},work);
 async function vehicle(org,suffix) {
   return (await owner.query("INSERT INTO public.vehicles(plate_number,make,model,year,organization_id) VALUES ($1,'Synthetic','Test',2022,$2) RETURNING vehicle_id",["S"+tag.slice(0,8)+suffix,org])).rows[0].vehicle_id;
 }
@@ -228,11 +231,11 @@ test("opaque business transaction uses restricted RLS role and commits only scop
     assert.equal(result,"committed");
     assert.equal((await owner.query("SELECT make FROM public.vehicles WHERE vehicle_id=$1",[va])).rows[0].make,"Committed");
     assert.equal((await owner.query("SELECT make FROM public.vehicles WHERE vehicle_id=$1",[vb])).rows[0].make,"Synthetic");
-    const other=await grant(b);
+    const other=await grant(b,{method:"GET"});
     await business(other,async(client,ctx)=>{
       assert.equal(ctx.organizationId,orgB);
       assert.deepEqual((await client.query("SELECT vehicle_id FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[ids])).rows,[{vehicle_id:vb}]);
-    },false);
+    },false,"read");
     await assert.rejects(business(access,()=>{throw Error("grant reused");}),TenantAccessDenied);
   }finally{if(ids.length)await owner.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[ids]);}
 });
@@ -315,4 +318,40 @@ test("absolute expiry during business work rolls back before commit",async()=>{
     assert.equal((await owner.query("SELECT make FROM public.vehicles WHERE vehicle_id=$1",[id])).rows[0].make,"Synthetic");
     assert.equal(await read(a),null);
   }finally{await owner.query("DELETE FROM public.vehicles WHERE vehicle_id=$1",[id]);}
+});
+
+test("safe HTTP grant cannot authorize a business mutation classification",async()=>{
+  const access=await grant(await issue(),{method:"GET"});
+  let called=false;
+  await assert.rejects(business(access,()=>{called=true;},true,"write"),TenantAccessDenied);
+  assert.equal(called,false);
+  await business(access,async()=>{called=true;},false,"read");
+  assert.equal(called,true);
+});
+test("legacy own-profile transaction uses restricted role, verifies live authority and never exposes global fleet SQL",async()=>{
+  assert.ok(process.env.TEST_LEGACY_PROFILE_PASSWORD,"Dedicated synthetic profile role required");
+  const legacyPool=new Pool({...config,user:"fleet_master_legacy_profile",password:process.env.TEST_LEGACY_PROFILE_PASSWORD});
+  const savedTenant=process.env.TENANT_ONLY_MODE,savedIntegration=process.env.TENANT_INTEGRATION_ENABLED;
+  try{
+    delete process.env.TENANT_ONLY_MODE;delete process.env.TENANT_INTEGRATION_ENABLED;
+    const a=await issueOpaqueSession(owner,{mode:"legacy",verifiedUserId:user,verifiedPasswordHash:hash});
+    const ownGrant=()=>grant(a,{method:"GET",pool:legacyPool,mode:"legacy"});
+    const readProfile=access=>readOpaqueLegacyOwnProfile(legacyPool,access,{expectedDatabase:database});
+    const access=await ownGrant();
+    assert.deepEqual(await readProfile(access),{firstname:null,lastname:null,role:"Driver"});
+    await assert.rejects(readProfile(access),TenantAccessDenied);
+    await assert.rejects(legacyPool.query("SELECT password FROM public.users"),e=>e.code==="42501");
+    await assert.rejects(legacyPool.query("SELECT vehicle_id FROM public.vehicles"),e=>e.code==="42501");
+    const denied=await ownGrant();
+    await owner.query("UPDATE public.users SET role='Finance Manager' WHERE id=$1",[user]);
+    try{await assert.rejects(readProfile(denied),TenantAccessDenied);}
+    finally{await owner.query("UPDATE public.users SET role='Driver' WHERE id=$1",[user]);}
+    const stale=await ownGrant();
+    await revokeOpaqueSession(owner,{mode:"legacy",credential:a.credential,expectedVersion:a.session.sessionVersion});
+    await assert.rejects(readProfile(stale),TenantAccessDenied);
+  }finally{
+    if(savedTenant===undefined)delete process.env.TENANT_ONLY_MODE;else process.env.TENANT_ONLY_MODE=savedTenant;
+    if(savedIntegration===undefined)delete process.env.TENANT_INTEGRATION_ENABLED;else process.env.TENANT_INTEGRATION_ENABLED=savedIntegration;
+    await legacyPool.end();
+  }
 });
