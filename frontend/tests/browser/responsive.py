@@ -117,6 +117,28 @@ def assert_workspace_design(js,label,width):
 
 
 
+
+def assert_action_breakpoint(js,label,width):
+    """Verify viewport policy and actual visible action layouts at the boundary."""
+    result=js("""
+      const root=document.querySelector('.fmr-dashboard'),main=document.querySelector('#dashboard-main');
+      const viewportCompact=arguments[0]<=1157;
+      const mainStyle=getComputedStyle(main),available=main.clientWidth-parseFloat(mainStyle.paddingLeft)-parseFloat(mainStyle.paddingRight);
+      const compact=viewportCompact||available<=1088;
+      const groups=[...main.querySelectorAll('.fmr-admin__toolbar,.fmr-fleet-refresh,.fmr-admin__actions,.fmr-driver-own-actions,.fmr-finance-actions,.fmr-document-actions,.fmr-financial-actions,.fmr-message-channels,.fmr-trip-lifecycle__tabs,.fmr-vehicle-profile__actions,.fmr-vehicle-status-filters,.vehicle-status-filters,.fmr-vehicle-dialog__actions,.fmr-maintenance-table__actions,.fmr-fuel__draft')];
+      const rect=e=>e.getBoundingClientRect();
+      const visible=e=>rect(e).width>0&&rect(e).height>0&&!e.closest('dialog:not([open])');
+      const buttons=groups.flatMap(g=>[...g.children].filter(e=>e.matches('button')&&visible(e)).map(e=>[g,e]));
+      const lists=[...main.querySelectorAll('.fmr-workspace-actions li > button')].filter(visible);
+      return {policy:getComputedStyle(root).getPropertyValue('--fmr-action-reflow').trim(),
+        fits:buttons.every(([g,e])=>{const a=rect(g),b=rect(e),l=e.querySelector('.fmr-button__label');return b.left>=a.left-1&&b.right<=a.right+1&&b.height>=44&&e.scrollWidth<=e.clientWidth+2&&(!l||l.scrollWidth<=l.clientWidth+2);}),
+        flex:!compact||buttons.every(([,e])=>getComputedStyle(e).flexBasis==='208px'),
+        list:lists.every(e=>{const r=rect(e),p=rect(e.previousElementSibling),li=rect(e.parentElement),narrow=viewportCompact||e.closest('.fmr-workspace-actions').clientWidth<=768;return r.height>=44&&r.left>=li.left-1&&r.right<=li.right+1&&(!narrow||r.top>=p.bottom-1);}),
+        count:buttons.length+lists.length};
+    """,width)
+    assert result["policy"]==("1" if width<=1157 else "0") and result["fits"] and result["flex"] and result["list"],(label,width,"action breakpoint",result)
+    print("ACTION_BREAKPOINT_PASS",label,width,result["count"],flush=True)
+
 def capture_record_preview(js,cdp,directory,name,selector):
     """Capture the complete selected synthetic record/register, not just viewport top."""
     if not directory:
@@ -269,7 +291,7 @@ def run():
                     until(lambda:js("return document.querySelector('input[name=password]').type==='text'"),"show password")
                     click_label(".fmr-login-options button","Hide password")
                     until(lambda:js("return document.querySelector('input[name=password]').type==='password'"),"hide password")
-        for w,h,mobile in [(320,568,True),(390,844,True),(768,1024,False),(1440,900,False)]:
+        for w,h,mobile in [(320,568,True),(390,844,True),(768,1024,False),(1366,768,False),(1440,900,False)]:
             viewport(w,h,mobile)
             for path,role,token,views in [
                 ("/admin","admin","layout-admin",["Pending users","Approved accounts","Deactivated accounts","Rejected accounts","Overview"]),
@@ -410,6 +432,8 @@ def run():
                         click_label(".fmr-maintenance__authorization button","Prepare maintenance budget")
                         until(lambda:js("return document.querySelector('#financial-vehicle')?.value==='1'"),"maintenance budget handoff")
                     measure(path+" / "+view,w)
+                    if w==1366:
+                        assert_action_breakpoint(js,path+" / "+view,w)
                     if w in (390,1440) and path=="/admin" and view!="Overview":
                         key={"Pending users":"pending","Approved accounts":"approved","Deactivated accounts":"deactivated","Rejected accounts":"rejected"}[view]
                         until(lambda:js("return !!document.querySelector('.fmr-data-table--records tbody tr .fmr-admin__row-actions')"),"account register loaded")
@@ -607,6 +631,10 @@ def run():
                     measure(path+" / shared collapsed sidebar",w)
                     click_label(".fmr-dashboard__sidebar-toggle","Expand")
                     until(lambda:js("return document.querySelector('.fmr-dashboard').dataset.sidebarCollapsed==='false'"),"shared expanded sidebar")
+            for boundary in (1157,1158,1280,1366):
+                viewport(boundary,800,False)
+                measure(path+" / action boundary",boundary)
+                assert_action_breakpoint(js,path,boundary)
             js("sessionStorage.clear()")
         print("RESPONSIVE_BROWSER_CHECKS_PASSED",flush=True)
     finally:

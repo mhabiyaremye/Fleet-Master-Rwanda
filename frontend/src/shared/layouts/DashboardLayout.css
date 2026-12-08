@@ -375,3 +375,72 @@
   .fmr-dashboard .fmr-dashboard__header { padding-block:10px; gap:10px; }
   .fmr-dashboard--workspace .fmr-dashboard__mobile-navigation { padding-block:6px; }
 }
+
+/* Dashboard action reflow — owner breakpoint: 1157 CSS px.
+   Navigation (1023px) and register/container thresholds are independent.
+   Keep the existing narrow-container fallback for constrained wide screens. */
+.fmr-dashboard { --fmr-action-reflow:0; }
+@media (max-width:1157px) {
+  .fmr-dashboard { --fmr-action-reflow:1; }
+  .fmr-dashboard .fmr-dashboard__main :is(.fmr-admin__toolbar,.fmr-fleet-refresh,.fmr-admin__actions,.fmr-driver-own-actions,.fmr-finance-actions,.fmr-document-actions,.fmr-financial-actions,.fmr-message-channels,.fmr-trip-lifecycle__tabs,.fmr-vehicle-profile__actions,.fmr-vehicle-status-filters,.vehicle-status-filters,.fmr-vehicle-dialog__actions,.fmr-maintenance-table__actions,.fmr-fuel__draft) {
+    flex-wrap:wrap; align-items:stretch; gap:8px;
+  }
+  .fmr-dashboard .fmr-dashboard__main :is(.fmr-admin__toolbar,.fmr-fleet-refresh,.fmr-admin__actions,.fmr-driver-own-actions,.fmr-finance-actions,.fmr-document-actions,.fmr-financial-actions,.fmr-message-channels,.fmr-trip-lifecycle__tabs,.fmr-vehicle-profile__actions,.fmr-vehicle-status-filters,.vehicle-status-filters,.fmr-vehicle-dialog__actions,.fmr-maintenance-table__actions,.fmr-fuel__draft) > :is(.fmr-button,button) {
+    flex:1 1 13rem; min-width:0; max-width:100%; min-height:44px; white-space:normal;
+  }
+  .fmr-dashboard .fmr-dashboard__main :is(.fmr-admin__toolbar,.fmr-fleet-refresh) {
+    justify-content:flex-start;
+  }
+  .fmr-dashboard .fmr-dashboard__main :is(.fmr-admin__toolbar,.fmr-fleet-refresh) > p {
+    flex:1 1 100%;
+  }
+  .fmr-dashboard .fmr-dashboard__main .fmr-maintenance-table__actions {
+    min-width:0;
+  }
+  .fmr-dashboard .fmr-dashboard__main .fmr-admin__row-actions {
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr));
+  }
+  .fmr-dashboard .fmr-dashboard__main :is(.fmr-vehicle-registration__form,.fmr-maintenance__form,.fmr-fuel__form) > .fmr-button {
+    justify-self:stretch; max-width:100%; min-height:44px; white-space:normal;
+  }
+}
+
+/* A 1366px laptop can have less than 68rem of actual workspace after
+   subtracting sidebar and page gutters. Reflow by usable content as well. */
+@container dashboard-content (max-width:68rem) {
+  .fmr-dashboard .fmr-dashboard__main :is(.fmr-admin__toolbar,.fmr-fleet-refresh,.fmr-admin__actions,.fmr-driver-own-actions,.fmr-finance-actions,.fmr-document-actions,.fmr-financial-actions,.fmr-message-channels,.fmr-trip-lifecycle__tabs,.fmr-vehicle-profile__actions,.fmr-vehicle-status-filters,.vehicle-status-filters,.fmr-vehicle-dialog__actions,.fmr-maintenance-table__actions,.fmr-fuel__draft) {
+    flex-wrap:wrap; align-items:stretch; gap:8px;
+  }
+  .fmr-dashboard .fmr-dashboard__main :is(.fmr-admin__toolbar,.fmr-fleet-refresh,.fmr-admin__actions,.fmr-driver-own-actions,.fmr-finance-actions,.fmr-document-actions,.fmr-financial-actions,.fmr-message-channels,.fmr-trip-lifecycle__tabs,.fmr-vehicle-profile__actions,.fmr-vehicle-status-filters,.vehicle-status-filters,.fmr-vehicle-dialog__actions,.fmr-maintenance-table__actions,.fmr-fuel__draft) > :is(.fmr-button,button) {
+    flex:1 1 13rem; min-width:0; max-width:100%; min-height:44px; white-space:normal;
+  }
+  .fmr-dashboard .fmr-dashboard__main :is(.fmr-admin__toolbar,.fmr-fleet-refresh) {
+    justify-content:flex-start;
+  }
+  .fmr-dashboard .fmr-dashboard__main :is(.fmr-admin__toolbar,.fmr-fleet-refresh) > p {
+    flex:1 1 100%;
+  }
+  .fmr-dashboard .fmr-dashboard__main .fmr-maintenance-table__actions {
+    min-width:0;
+  }
+  .fmr-dashboard .fmr-dashboard__main .fmr-admin__row-actions {
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr));
+  }
+  .fmr-dashboard .fmr-dashboard__main :is(.fmr-vehicle-registration__form,.fmr-maintenance__form,.fmr-fuel__form) > .fmr-button {
+    justify-self:stretch; max-width:100%; min-height:44px; white-space:normal;
+  }
+}
+
+/* Protect action labels at every width. These groups use wrapping, not
+   compressed fixed-width tracks. Record table actions keep their own sizing. */
+.fmr-dashboard .fmr-dashboard__main :is(.fmr-admin__toolbar,.fmr-fleet-refresh,.fmr-admin__actions,.fmr-driver-own-actions,.fmr-finance-actions,.fmr-document-actions,.fmr-financial-actions,.fmr-message-channels,.fmr-trip-lifecycle__tabs,.fmr-vehicle-profile__actions,.fmr-vehicle-status-filters,.vehicle-status-filters,.fmr-vehicle-dialog__actions) > :is(.fmr-button,button) {
+  min-inline-size:min(100%,8rem); flex-shrink:0; max-inline-size:100%; min-height:44px; white-space:normal;
+}
+@container dashboard-content (max-width:68rem) {
+  .fmr-dashboard .fmr-dashboard__main .fmr-operations__action-grid {
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));
+  }
+  .fmr-dashboard .fmr-dashboard__main :is(.fmr-driver__tabs,.fmr-vehicle-profile__tabs) {
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));
+  }
+}
