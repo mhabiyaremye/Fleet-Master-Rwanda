@@ -464,6 +464,16 @@ def run():
                     bottom:footer.getBoundingClientRect().bottom,viewport:window.innerHeight};
                 """)
                 assert shell["inside"] and shell["touch"] and shell["bottom"]>=shell["viewport"]-1,(path,w,shell)
+                density=js("""
+                  const breadcrumb=document.querySelector('.fmr-dashboard__breadcrumb');
+                  const alerts=[...document.querySelectorAll('#dashboard-main > .fmr-alert-region:empty')];
+                  return {breadcrumbVisible:getComputedStyle(breadcrumb).display!=='none',
+                    emptyAlerts:alerts.every(e=>getComputedStyle(e).position==='absolute'&&e.getBoundingClientRect().height<=1&&e.hasAttribute('aria-atomic')&&['alert','status'].includes(e.getAttribute('role'))),
+                    emptyAlertCount:alerts.length};
+                """)
+                assert density["breadcrumbVisible"]!=compact and density["emptyAlerts"],(path,w,"compact density",density)
+                if role=="admin":
+                    assert density["emptyAlertCount"]>=3,(path,w,"persistent accessible feedback regions",density)
                 directory=os.environ.get("FMR_DASHBOARD_SCREENSHOT_DIR")
                 if directory and w in (390,844,1440):
                     target=pathlib.Path(directory)

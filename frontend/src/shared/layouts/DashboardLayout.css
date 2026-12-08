@@ -243,3 +243,26 @@
   }
   .fmr-dashboard__main .fmr-button { white-space:normal; }
 }
+
+/* Empty feedback remains mounted for assistive technology, but must not
+   participate in flex/grid spacing until a message actually exists. */
+.fmr-dashboard__main > .fmr-alert-region:empty {
+  position:absolute;
+  inline-size:1px;
+  block-size:1px;
+  padding:0;
+  margin:0;
+  clip-path:inset(50%);
+  overflow:hidden;
+}
+@media (max-width:1023px) {
+  /* The menu bar already announces the current section on compact screens. */
+  .fmr-dashboard--workspace .fmr-dashboard__breadcrumb { display:none; }
+}
+@media (max-width:1023px) and (max-height:480px) and (orientation:landscape) {
+  .fmr-dashboard .fmr-dashboard__header { padding-block:8px; gap:8px; }
+  .fmr-dashboard__identity { gap:8px; }
+  .fmr-dashboard__brand { width:36px; height:36px; }
+  .fmr-dashboard--workspace .fmr-dashboard__mobile-navigation { padding-block:4px; }
+  .fmr-dashboard .fmr-dashboard__main { padding-block:12px; }
+}
