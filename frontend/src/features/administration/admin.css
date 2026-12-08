@@ -44,21 +44,41 @@
 .fmr-admin__row-identity{display:grid;gap:3px;min-width:9rem;max-width:19rem;overflow-wrap:anywhere}
 .fmr-admin__row-identity strong{font-weight:600;color:var(--fmr-color-heading)}
 .fmr-admin__row-identity span{font-size:.8125rem;color:var(--fmr-color-text-muted)}
-.fmr-admin__row-actions{display:flex;flex-wrap:wrap;gap:6px;min-width:9rem}
-.fmr-admin__row-actions .fmr-button{white-space:nowrap}
 
 /* Register actions never compete with identity or status for narrow tracks. */
 .fmr-admin__row-identity { min-width:0; max-width:none; gap:4px; }
 .fmr-admin__row-identity span { font-size:.875rem; }
-.fmr-admin__row-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr)); min-width:0; gap:8px; }
-.fmr-admin__row-actions .fmr-button { min-height:44px; white-space:normal; }
 .fmr-admin__stats { grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr)); }
 
-/* The desktop account table reserves space for two action columns instead of
-   allowing auto table sizing to turn four controls into four separate rows. */
-@container record-register (min-width:60.001rem) {
- .fmr-admin .fmr-data-table--records td[data-column="actions"] { min-width:16rem; }
- .fmr-admin .fmr-admin__row-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+/* Dedicated account actions: size by the actual action cell, not the viewport.
+   Keep a single DOM/tab order; on a deactivated row Details and Reactivate
+   share the first line, and the destructive action occupies a separate line. */
+.fmr-admin .fmr-data-table--records td[data-column="actions"] > .fmr-data-table__field-value {
+  container:account-row-actions / inline-size;
+  min-width:0;
 }
-.fmr-admin .fmr-admin__row-actions .fmr-button { overflow-wrap:normal; }
-.fmr-admin .fmr-admin__row-actions .fmr-button__label { overflow-wrap:normal; }
+.fmr-admin .fmr-admin__row-actions {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  align-items:stretch;
+  gap:12px;
+  min-width:0;
+}
+.fmr-admin .fmr-admin__row-actions > .fmr-button {
+  width:100%;
+  min-width:0;
+  min-height:44px;
+  margin:0;
+  padding:8px 12px;
+  white-space:normal;
+}
+.fmr-admin .fmr-admin__row-actions .fmr-button__label { overflow-wrap:anywhere; }
+@container account-row-actions (min-width:15.75rem) {
+  .fmr-admin .fmr-admin__row-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .fmr-admin .fmr-admin__row-actions > .fmr-button:last-child:nth-child(odd) { grid-column:1/-1; }
+}
+/* Reserve 18rem including the cell gutters in the desktop table. Smaller
+   registers already reflow into full-width labeled records. */
+@container record-register (width > 60rem) {
+  .fmr-admin .fmr-data-table--records td[data-column="actions"] { min-width:18rem; }
+}
