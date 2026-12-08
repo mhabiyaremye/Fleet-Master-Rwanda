@@ -25,6 +25,10 @@ The intended customers include hotels, NGOs, logistics companies and other organ
 - [Engineering workflow](#engineering-workflow)
 - [Roadmap and documentation](#roadmap-and-documentation)
 
+## Engineering handbook
+
+Start with the [Engineering & product handbook](docs/ENGINEERING_HANDBOOK.md) for system architecture, business boundaries, secure implementation rules, CI, future-feature design and release gates. Review the handbook with its referenced authoritative ADRs and acceptance records; proposed process rules require owner approval.
+
 ## Current capabilities
 
 **Authoritative delivery plan:** [Engineering master plan](docs/ENGINEERING_MASTER_PLAN.md) and [active acceptance checklist](docs/WORKFLOW_ACCEPTANCE_CHECKLIST.md). These supersede older roadmap status statements. Hosted release identity remains unverified; tenant functionality is gated and not approved for customer data.
