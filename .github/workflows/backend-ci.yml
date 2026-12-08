@@ -142,10 +142,28 @@ jobs:
         run: npm run build
 
       - name: Run complete backend regression suite
+        env:
+          FMR_TENANT_SCREENSHOT_DIR: ${{ runner.temp }}/fmr-tenant-dashboard-screenshots
         run: |
           set -o pipefail
           npm run test:all | tee "$RUNNER_TEMP/backend-tests.tap"
           node ../scripts/assert-test-results.cjs "$RUNNER_TEMP/backend-tests.tap"
+
+      - name: Verify tenant responsive screenshot set
+        run: |
+          for role in admin fleet driver finance; do
+            for size in 390x844 844x390 1440x900 menu-390x844; do
+              test -s "$RUNNER_TEMP/fmr-tenant-dashboard-screenshots/$role-$size.png" || exit 1
+            done
+          done
+
+      - name: Upload synthetic tenant dashboard previews
+        uses: actions/upload-artifact@v4
+        with:
+          name: tenant-dashboard-responsive-previews
+          path: ${{ runner.temp }}/fmr-tenant-dashboard-screenshots/*.png
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Remove temporary test environment
         if: always()
