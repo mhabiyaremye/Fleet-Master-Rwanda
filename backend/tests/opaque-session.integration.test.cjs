@@ -124,3 +124,45 @@ test("restricted runtime cannot mutate stored digest, session version or absolut
   }
   await assert.rejects(runtime.query("DELETE FROM public.user_sessions WHERE id=$1",[a.session.sid]),e=>e.code==="42501");
 });
+
+test("atomic rotation invalidates previous credential and selects only approved tenant context",async()=>{
+  const a=await issue(), unrelated=await issue();
+  const next=await issue(orgB,{previousCredential:a.credential,previousVersion:a.session.sessionVersion});
+  assert.ok(next&&!next.conflict);
+  assert.equal(next.credential===a.credential,false);
+  assert.notEqual(next.session.sessionVersion,a.session.sessionVersion);
+  assert.equal(next.session.organizationId,orgB);
+  assert.equal(next.session.membershipId,memberB);
+  assert.equal(await read(a),null);
+  assert.ok(await read(next));assert.ok(await read(unrelated));
+  const row=(await owner.query("SELECT revocation_reason FROM public.user_sessions WHERE id=$1",[a.session.sid])).rows[0];
+  assert.equal(row.revocation_reason,"session_rotated");
+});
+test("concurrent rotation of one predecessor commits exactly one successor",async()=>{
+  const a=await issue();
+  const previous={previousCredential:a.credential,previousVersion:a.session.sessionVersion};
+  const results=await Promise.all([issue(orgA,previous),issue(orgB,previous)]);
+  assert.equal(results.filter(x=>x?.conflict===true).length,1);
+  const success=results.filter(x=>x?.credential);
+  assert.equal(success.length,1);
+  assert.ok(await read(success[0]));
+  assert.equal(await read(a),null);
+});
+test("stale version and changed password do not revoke a valid predecessor",async()=>{
+  const a=await issue();
+  assert.equal((await issue(orgA,{previousCredential:a.credential,previousVersion:randomUUID()})).conflict,true);
+  assert.equal(await issue(orgA,{previousCredential:a.credential,previousVersion:a.session.sessionVersion,verifiedPasswordHash:"wrong"}),null);
+  assert.ok(await read(a));
+});
+test("failed successor insertion rolls back predecessor revocation",async()=>{
+  const a=await issue();
+  const failingPool={async connect(){
+    const client=await runtime.connect();
+    return {query(sql,params){
+      if(sql.includes("INSERT INTO public.user_sessions AS s"))throw Error("Synthetic insertion failure");
+      return client.query(sql,params);
+    },release(destroy){client.release(destroy);}};
+  }};
+  await assert.rejects(issueOpaqueSession(failingPool,{mode:"tenant",verifiedUserId:user,verifiedPasswordHash:hash,organizationId:orgA,previousCredential:a.credential,previousVersion:a.session.sessionVersion}),e=>e.code==="SESSION_REPOSITORY_FAILED");
+  assert.ok(await read(a));
+});

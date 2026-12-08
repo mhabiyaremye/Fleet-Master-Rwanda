@@ -79,14 +79,30 @@ function publicSession(row, auth) {
 const projection = "s.id,s.user_id,s.organization_id::text AS organization_id,s.membership_id::text AS membership_id,s.session_version,s.expires_at,s.last_activity_at";
 
 /** Inactive until paired route cutover. Return raw credential only after confirmed commit. */
-async function issueOpaqueSession(pool, { mode, verifiedUserId, verifiedPasswordHash, organizationId = null, deviceInfo = null } = {}) {
+async function issueOpaqueSession(pool, { mode, verifiedUserId, verifiedPasswordHash, organizationId = null, deviceInfo = null, previousCredential = null, previousVersion = null } = {}) {
   if (!modes.has(mode) || !validUserId(verifiedUserId) ||
+      ((previousCredential !== null || previousVersion !== null) &&
+        (!isSessionCredential(previousCredential) || !validVersion(previousVersion))) ||
       typeof verifiedPasswordHash !== "string" || !verifiedPasswordHash || verifiedPasswordHash.length > 1024 ||
       (mode === "tenant" ? !validOrganizationId(organizationId) : organizationId !== null) ||
       (deviceInfo !== null && (typeof deviceInfo !== "string" || Buffer.byteLength(deviceInfo, "utf8") > 1024 || /[\u0000-\u001f\u007f]/.test(deviceInfo)))) return null;
   return transaction(pool, mode, async client => {
     const auth = await authority(client, verifiedUserId, organizationId, verifiedPasswordHash);
     if (!auth) return null;
+    if (previousCredential !== null) {
+      // Only replace a session belonging to the freshly verified account.
+      // A tenant may select another approved organization; mode cannot change.
+      // The conditional UPDATE serializes concurrent rotation/logout. If issuance
+      // subsequently fails, the enclosing transaction rolls back revocation.
+      const scope = mode === "tenant" ? "organization_id IS NOT NULL AND membership_id IS NOT NULL" :
+        "organization_id IS NULL AND membership_id IS NULL";
+      const revoked = await client.query(`
+        UPDATE public.user_sessions SET revoked_at=clock_timestamp(), revocation_reason='session_rotated'
+        WHERE token_digest=$1 AND session_version=$2 AND user_id=$3
+        AND credential_kind='opaque_v1' AND revoked_at IS NULL AND ${scope}`,
+        [digestSessionCredential(previousCredential),previousVersion,verifiedUserId]);
+      if (revoked.rowCount !== 1) return Object.freeze({ conflict: true });
+    }
     const credential = generateSessionCredential();
     // Unique index conflict fails closed, never reuses an existing token or row.
     const { rows: [row] } = await client.query(`
