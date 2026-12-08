@@ -49,7 +49,7 @@
  .fmr-data-table--records[data-density="standard"] td[data-primary="true"] { grid-template-columns:minmax(0,1fr); padding-block:0 12px; margin-bottom:6px; border-bottom:1px solid var(--fmr-color-border); }
  .fmr-data-table--records[data-density="standard"] td:is([data-column="actions"],[data-column="action"]) { grid-template-columns:minmax(0,1fr); padding-top:12px; margin-top:6px; border-top:1px solid var(--fmr-color-border); }
 }
-@container record-register (max-width:74rem) {
+@container record-register (max-width:64rem) {
  .fmr-data-table--records[data-density="wide"] table,.fmr-data-table--records[data-density="wide"] tbody,
  .fmr-data-table--records[data-density="wide"] tr { display:block; min-width:0; width:100%; }
  .fmr-data-table--records[data-density="wide"] thead { position:absolute; width:1px; height:1px; padding:0; margin:-1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap; }

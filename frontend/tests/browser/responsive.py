@@ -106,7 +106,7 @@ def assert_workspace_design(js,label,width):
     registers=js("""
       return [...document.querySelectorAll('.fmr-data-table--records')].map(e=>{
         const box=e.querySelector('.fmr-data-table__scroll'),row=e.querySelector('tbody tr'),cells=[...e.querySelectorAll('tbody td')];
-        const stacked=e.clientWidth<=(e.dataset.density==='wide'?1184:960);
+        const stacked=e.clientWidth<=(e.dataset.density==='wide'?1024:960);
         const labels=cells.map(c=>c.querySelector('.fmr-data-table__field-label'));
         return {stacked,labels:labels.every(l=>!!l&&(getComputedStyle(l).display!=='none')===stacked),
           fits:box.scrollWidth<=box.clientWidth+2,
@@ -435,6 +435,14 @@ def run():
                                 click_label("dialog[open] button","Cancel")
                                 until(lambda:js("return !document.querySelector('dialog[open]') && document.activeElement?.textContent.trim()===arguments[0]",action),"account action focus restored")
                     if w in (390,1440) and path=="/fleet-manager" and view in ("Vehicles","Drivers"):
+                        comparison=js("""
+                          const table=document.querySelector('.fmr-data-table--records table');
+                          return {table:getComputedStyle(table).display==='table',rows:[...table.tBodies[0].rows].map(r=>r.getBoundingClientRect().height)};
+                        """)
+                        if w==1440:
+                            assert comparison["table"] and max(comparison["rows"])<=160,(view,w,"desktop comparison density",comparison)
+                        else:
+                            assert not comparison["table"],(view,w,"mobile record reflow",comparison)
                         capture_record_preview(js,cdp,os.environ.get("FMR_DASHBOARD_SCREENSHOT_DIR"),f"register-fleet-{view.lower()}-{w}",".fmr-data-table--records")
                 js("sessionStorage.clear()")
         for w,h,mobile in [(320,568,True),(390,844,True),(768,1024,False),(1440,900,False)]:
