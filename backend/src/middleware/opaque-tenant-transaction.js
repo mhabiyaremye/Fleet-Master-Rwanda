@@ -54,7 +54,8 @@ async function verifyTime(client,access,touch) {
  * as access or allowedRoles. Callback must use this client, explicit tenant
  * predicates, and must not commit, switch roles, or perform external effects.
  * One method-bound preflight grant, one transaction attempt; no automatic retries.
- * Effect classification is not a SQL sandbox; trusted read callbacks must not mutate business data.
+ * Read callbacks run under SELECT-only operational grants; trusted callbacks
+ * must not reset roles or transaction control. This is not an arbitrary SQL sandbox.
  * Role-change rotation, MFA/step-up and route classification remain gates. */
 async function withOpaqueTenantTransaction(pool,access,{allowedRoles,touch,effect}={},work) {
   if(process.env.TENANT_ONLY_MODE!=="true" || !validGrant(access) ||
@@ -74,11 +75,11 @@ async function withOpaqueTenantTransaction(pool,access,{allowedRoles,touch,effec
     const context=await lockAuthority(client,access);
     await verifyTime(client,access,false);
     await client.query("SELECT set_config('fmr.organization_id',$1,true),set_config('fmr.membership_id',$2,true)",[context.organizationId,context.membershipId]);
-    await enterRestrictedOperationalRole(client);
+    await enterRestrictedOperationalRole(client,effect);
     const result=await work(client,context);
     // Verify the callback did not alter effective role or transaction scope.
     const {rows:[effective]}=await client.query("SELECT current_user AS name");
-    if(effective?.name!=="fleet_master_operations"){destroy=true;throw Error("Operational role changed");}
+    if(effective?.name!==(effect==="read"?"fleet_master_operations_read":"fleet_master_operations")){destroy=true;throw Error("Operational role changed");}
     await client.query("RESET ROLE");
     await assertTenantRuntime(client);
     const final=await scope(client);
