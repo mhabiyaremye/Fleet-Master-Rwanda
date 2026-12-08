@@ -71,11 +71,6 @@
   white-space:normal;
 }
 .fmr-admin .fmr-admin__row-actions .fmr-button__label { overflow-wrap:anywhere; }
-/* Three actions fit on one line with a 24rem cell, including gutters.
-   Four actions may wrap naturally; other columns retain their minimums. */
-@container record-register (width > 60rem) {
-  .fmr-admin .fmr-data-table--records td[data-column="actions"] { min-width:24rem; }
-}
 @container record-register (max-width:30rem) {
   .fmr-admin .fmr-data-table--records td[data-column="actions"] .fmr-admin__row-actions > .fmr-button { width:auto; }
 }
@@ -100,6 +95,22 @@
 @container account-row-actions (min-width:15.75rem) {
   .fmr-admin .fmr-admin__row-actions--deactivated { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+/* Explicit column budget prevents intrinsic table sizing from consuming the
+   action cell's trailing padding on laptops. Keep the existing mobile register
+   layout and the approved deactivated action order. */
 @container record-register (width > 60rem) {
-  .fmr-admin .fmr-data-table--records td[data-column="actions"]:has(.fmr-admin__row-actions--deactivated) { min-width:18rem; }
+  .fmr-admin .fmr-data-table--records table {
+    table-layout:fixed;
+    width:100%;
+  }
+  .fmr-admin .fmr-data-table--records :is(th,td) {
+    min-width:0;
+    box-sizing:border-box;
+  }
+  .fmr-admin .fmr-data-table--records th[data-column="id"] { width:13%; }
+  .fmr-admin .fmr-data-table--records th[data-column="role"] { width:14%; }
+  .fmr-admin .fmr-data-table--records th[data-column="status"] { width:15%; }
+  .fmr-admin .fmr-data-table--records th[data-column="actions"] { width:36%; }
+  .fmr-admin .fmr-data-table--records table:has(.fmr-admin__row-actions--deactivated) th[data-column="actions"] { width:30%; }
+  .fmr-admin .fmr-data-table--records td[data-column="actions"] { padding-inline:12px; }
 }

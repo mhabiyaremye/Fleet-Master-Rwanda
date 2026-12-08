@@ -442,14 +442,16 @@ def run():
                         actions=js("""
                           const row=document.querySelector('.fmr-data-table--records tbody tr'),group=row.querySelector('.fmr-admin__row-actions'),r=group.getBoundingClientRect(),buttons=[...group.querySelectorAll('button')],boxes=buttons.map(b=>b.getBoundingClientRect());
                           const total=boxes.reduce((sum,b)=>sum+b.width,0)+12*(boxes.length-1);
+                          const scroll=row.closest('.fmr-data-table__scroll'),outer=scroll.getBoundingClientRect();
                           return {labels:buttons.map(b=>b.textContent.trim()),rows:new Set(boxes.map(b=>Math.round(b.top))).size,height:row.getBoundingClientRect().height,
                             inline:total<=r.width+1,layout:getComputedStyle(group).display,
+                            contained:scroll.scrollWidth<=scroll.clientWidth+1&&r.right<=outer.right-10&&r.left>=outer.left+10,
                             deactivatedArrangement:boxes.length===3&&Math.abs(boxes[2].width-r.width)<=2&&boxes[2].top>=Math.max(boxes[0].bottom,boxes[1].bottom)+11&&(r.width>=252?Math.abs(boxes[0].top-boxes[1].top)<=1&&boxes[1].left-boxes[0].right>=11&&Math.abs(boxes[0].width-boxes[1].width)<=2:boxes[1].top>=boxes[0].bottom+11&&Math.abs(boxes[0].width-r.width)<=2&&Math.abs(boxes[1].width-r.width)<=2),
                             ordered:boxes.every((b,i)=>!i||(Math.abs(b.top-boxes[i-1].top)<1?b.left-boxes[i-1].right>=11:b.top-boxes[i-1].bottom>=11&&Math.abs(b.left-r.left)<=2)),
                             fits:buttons.every((b,i)=>{const q=boxes[i],l=b.querySelector('.fmr-button__label');return q.left>=r.left-1&&q.right<=r.right+1&&q.height>=44&&b.scrollWidth<=b.clientWidth+1&&l.scrollWidth<=l.clientWidth+1;})};
                         """)
                         expected={"pending":["Details","Approve","Reject","Delete"],"approved":["Details","Deactivate"],"deactivated":["Reactivate","Delete","Details"],"rejected":["Details","Delete"]}[key]
-                        assert actions["labels"]==expected and actions["fits"] and actions["ordered"],(key,w,actions)
+                        assert actions["labels"]==expected and actions["fits"] and actions["ordered"] and actions["contained"],(key,w,actions)
                         if key=="deactivated":
                             assert actions["layout"]=="grid" and actions["deactivatedArrangement"],(key,w,"Reactivate and Delete above Details",actions)
                         else:
