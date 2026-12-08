@@ -50,35 +50,32 @@
 .fmr-admin__row-identity span { font-size:.875rem; }
 .fmr-admin__stats { grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr)); }
 
-/* Dedicated account actions: size by the actual action cell, not the viewport.
-   Keep a single DOM/tab order; on a deactivated row Details and Reactivate
-   share the first line, and the destructive action occupies a separate line. */
-.fmr-admin .fmr-data-table--records td[data-column="actions"] > .fmr-data-table__field-value {
-  container:account-row-actions / inline-size;
-  min-width:0;
-}
+/* Inline account actions follow DOM order; wrap only when the cell cannot
+   fit the next button. Never stretch the last destructive action across a row. */
 .fmr-admin .fmr-admin__row-actions {
-  display:grid;
-  grid-template-columns:minmax(0,1fr);
-  align-items:stretch;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:flex-start;
   gap:12px;
   min-width:0;
 }
 .fmr-admin .fmr-admin__row-actions > .fmr-button {
-  width:100%;
-  min-width:0;
+  flex:0 0 auto;
+  width:auto;
+  min-width:min(100%,6rem);
+  max-width:100%;
   min-height:44px;
   margin:0;
   padding:8px 12px;
   white-space:normal;
 }
 .fmr-admin .fmr-admin__row-actions .fmr-button__label { overflow-wrap:anywhere; }
-@container account-row-actions (min-width:15.75rem) {
-  .fmr-admin .fmr-admin__row-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .fmr-admin .fmr-admin__row-actions > .fmr-button:last-child:nth-child(odd) { grid-column:1/-1; }
-}
-/* Reserve 18rem including the cell gutters in the desktop table. Smaller
-   registers already reflow into full-width labeled records. */
+/* Three actions fit on one line with a 24rem cell, including gutters.
+   Four actions may wrap naturally; other columns retain their minimums. */
 @container record-register (width > 60rem) {
-  .fmr-admin .fmr-data-table--records td[data-column="actions"] { min-width:18rem; }
+  .fmr-admin .fmr-data-table--records td[data-column="actions"] { min-width:24rem; }
+}
+@container record-register (max-width:30rem) {
+  .fmr-admin .fmr-data-table--records td[data-column="actions"] .fmr-admin__row-actions > .fmr-button { width:auto; }
 }

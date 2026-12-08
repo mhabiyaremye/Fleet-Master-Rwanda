@@ -441,19 +441,18 @@ def run():
                         until(lambda:js("return !!document.querySelector('.fmr-data-table--records tbody tr .fmr-admin__row-actions')"),"account register loaded")
                         actions=js("""
                           const row=document.querySelector('.fmr-data-table--records tbody tr'),group=row.querySelector('.fmr-admin__row-actions'),r=group.getBoundingClientRect(),buttons=[...group.querySelectorAll('button')],boxes=buttons.map(b=>b.getBoundingClientRect());
-                          const columns=r.width>=252?2:1;
-                          return {labels:buttons.map(b=>b.textContent.trim()),rows:new Set(boxes.map(b=>Math.round(b.top))).size,height:row.getBoundingClientRect().height,columns,
-                            grid:getComputedStyle(group).gridTemplateColumns.split(' ').length,
-                            pairGap:columns===1||boxes[1].left-boxes[0].right>=11,
-                            rowGap:boxes.every((b,i)=>i<columns||b.top-boxes[i-columns].bottom>=11),
-                            oddFull:columns===1||buttons.length%2===0||Math.abs(boxes.at(-1).width-r.width)<=2,
+                          const total=boxes.reduce((sum,b)=>sum+b.width,0)+12*(boxes.length-1);
+                          return {labels:buttons.map(b=>b.textContent.trim()),rows:new Set(boxes.map(b=>Math.round(b.top))).size,height:row.getBoundingClientRect().height,
+                            inline:total<=r.width+1,layout:getComputedStyle(group).display,
+                            ordered:boxes.every((b,i)=>!i||(Math.abs(b.top-boxes[i-1].top)<1?b.left-boxes[i-1].right>=11:b.top-boxes[i-1].bottom>=11&&Math.abs(b.left-r.left)<=2)),
                             fits:buttons.every((b,i)=>{const q=boxes[i],l=b.querySelector('.fmr-button__label');return q.left>=r.left-1&&q.right<=r.right+1&&q.height>=44&&b.scrollWidth<=b.clientWidth+1&&l.scrollWidth<=l.clientWidth+1;})};
                         """)
                         expected={"pending":["Details","Approve","Reject","Delete"],"approved":["Details","Deactivate"],"deactivated":["Details","Reactivate","Delete"],"rejected":["Details","Delete"]}[key]
-                        assert actions["labels"]==expected and actions["fits"] and actions["grid"]==actions["columns"] and actions["pairGap"] and actions["rowGap"] and actions["oddFull"],(key,w,actions)
-                        assert actions["rows"]==(len(expected)+actions["columns"]-1)//actions["columns"],(key,w,"action arrangement",actions)
+                        assert actions["labels"]==expected and actions["fits"] and actions["layout"]=="flex" and actions["ordered"],(key,w,actions)
+                        if actions["inline"]:
+                            assert actions["rows"]==1,(key,w,"unnecessary wrap",actions)
                         if w==1440:
-                            assert actions["rows"]<=2 and actions["height"]<=150,(key,w,"desktop record density",actions)
+                            assert actions["rows"]<=(1 if key!="pending" else 2) and actions["height"]<=150,(key,w,"desktop record density",actions)
                         if w in (390,1157,1280,1366,1440):
                             capture_record_preview(js,cdp,os.environ.get("FMR_DASHBOARD_SCREENSHOT_DIR"),f"register-admin-{key}-{w}",".fmr-data-table--records")
                         if w in (390,1366,1440):
