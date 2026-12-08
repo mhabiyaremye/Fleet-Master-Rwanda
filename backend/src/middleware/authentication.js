@@ -86,6 +86,7 @@ async function authenticateUser(req, res, next) {
        AND user_id = $2
        AND to_jsonb(user_sessions)->>'organization_id' IS NULL
        AND to_jsonb(user_sessions)->>'membership_id' IS NULL
+       AND COALESCE(to_jsonb(user_sessions)->>'credential_kind','legacy_jwt') = 'legacy_jwt'
        AND revoked_at IS NULL
        AND expires_at > NOW()
        AND last_activity_at > NOW() - INTERVAL '10 minutes'`,
@@ -103,9 +104,14 @@ async function authenticateUser(req, res, next) {
     await pool.query(
       `UPDATE public.user_sessions
        SET last_activity_at = NOW()
-       WHERE id = $1
+       WHERE id = $1 AND user_id = $2
+       AND COALESCE(to_jsonb(user_sessions)->>'credential_kind','legacy_jwt') = 'legacy_jwt'
+       AND to_jsonb(user_sessions)->>'organization_id' IS NULL
+       AND to_jsonb(user_sessions)->>'membership_id' IS NULL
+       AND revoked_at IS NULL AND expires_at > NOW()
+       AND last_activity_at > NOW() - INTERVAL '10 minutes'
        AND last_activity_at < NOW() - INTERVAL '1 minute'`,
-      [decoded.sid],
+      [decoded.sid, decoded.userId],
     );
 
     // Retrieve the user's current account status and role.

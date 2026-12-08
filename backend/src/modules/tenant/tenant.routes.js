@@ -26,7 +26,7 @@ router.use(async(req,res,next)=>{
   await assertTenantRuntime(pool);
   const a=req.tenantAccess,ctx=await resolveOrganizationContext(pool,a.identity,a.organizationId);
   if(!ctx)return res.status(401).json({success:false,code:"INVALID_TENANT_SESSION"});
-  await pool.query("UPDATE public.user_sessions SET last_activity_at=clock_timestamp() WHERE id=$1 AND user_id=$2 AND organization_id=$3 AND revoked_at IS NULL AND expires_at>clock_timestamp() AND last_activity_at>clock_timestamp()-interval '10 minutes' AND last_activity_at<clock_timestamp()-interval '1 minute'",[a.identity.sid,a.identity.userId,a.organizationId]);
+  await pool.query("UPDATE public.user_sessions SET last_activity_at=clock_timestamp() WHERE id=$1 AND user_id=$2 AND organization_id=$3 AND membership_id IS NOT NULL AND COALESCE(to_jsonb(user_sessions)->>'credential_kind','legacy_jwt') = 'legacy_jwt' AND revoked_at IS NULL AND expires_at>clock_timestamp() AND last_activity_at>clock_timestamp()-interval '10 minutes' AND last_activity_at<clock_timestamp()-interval '1 minute'",[a.identity.sid,a.identity.userId,a.organizationId]);
   next();
  }catch{res.status(500).json({success:false,code:"AUTHENTICATION_FAILED"});}
 });

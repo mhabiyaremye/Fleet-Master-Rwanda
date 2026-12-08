@@ -26,7 +26,7 @@ router.post("/logout",authenticateTenant,async(req,res)=>{
  try{
   await assertTenantRuntime(pool);
   const {identity,organizationId}=req.tenantAccess;
-  const r=await pool.query("UPDATE public.user_sessions SET revoked_at=clock_timestamp(),revocation_reason='user_logout' WHERE id=$1 AND user_id=$2 AND organization_id=$3 AND membership_id IS NOT NULL AND revoked_at IS NULL",[identity.sid,identity.userId,organizationId]);
+  const r=await pool.query("UPDATE public.user_sessions SET revoked_at=clock_timestamp(),revocation_reason='user_logout' WHERE id=$1 AND user_id=$2 AND organization_id=$3 AND membership_id IS NOT NULL AND COALESCE(to_jsonb(user_sessions)->>'credential_kind','legacy_jwt') = 'legacy_jwt' AND revoked_at IS NULL",[identity.sid,identity.userId,organizationId]);
   return res.status(r.rowCount===1?204:401).end();
  }catch{return res.status(500).json({success:false,code:"LOGOUT_FAILED"});}
 });

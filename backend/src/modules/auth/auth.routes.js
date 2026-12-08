@@ -58,7 +58,10 @@ router.post("/logout",
       await pool.query(
         `UPDATE public.user_sessions
          SET revoked_at = NOW(), revocation_reason = 'user_logout'
-         WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`,
+         WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
+         AND COALESCE(to_jsonb(user_sessions)->>'credential_kind','legacy_jwt') = 'legacy_jwt'
+         AND to_jsonb(user_sessions)->>'organization_id' IS NULL
+         AND to_jsonb(user_sessions)->>'membership_id' IS NULL`,
         [req.user.sid, req.user.userId],
       );
       return res.status(204).end();
