@@ -9,9 +9,9 @@ const roles = new Set(["admin","Fleet Manager","Finance Manager","Driver"]);
 // In-process provenance only: a request body, copied object or session ID
 // cannot construct a transaction grant. One grant authorizes at most one attempt.
 const transactionGrants = new WeakMap();
-function consumeOpaqueTransactionGrant(access,pool) {
+function consumeOpaqueTransactionGrant(access,pool,effect) {
   const grant=transactionGrants.get(access);
-  if(!grant || grant.pool!==pool)return false;
+  if(!grant || grant.pool!==pool || !["read","write"].includes(effect) || grant.effect!==effect)return false;
   transactionGrants.delete(access);
   return true;
 }
@@ -69,7 +69,7 @@ function createOpaqueProtectedRequest({pool,mode,expectedOrigin,csrfKey,readSess
       const access=Object.freeze({mode,identity:Object.freeze({userId:session.userId,sid:session.sid}),
         sessionVersion:session.sessionVersion,organizationId:session.organizationId,
         membershipId:session.membershipId,role:session.role});
-      transactionGrants.set(access,{pool});
+      transactionGrants.set(access,{pool,effect:unsafe?"write":"read"});
       Object.defineProperty(req,"opaqueAccess",{value:access,enumerable:false,writable:false,configurable:false});
       return next();
     };

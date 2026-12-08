@@ -53,13 +53,14 @@ async function verifyTime(client,access,touch) {
 /** Inactive, tenant-only, trusted internal database work. Never pass HTTP body
  * as access or allowedRoles. Callback must use this client, explicit tenant
  * predicates, and must not commit, switch roles, or perform external effects.
- * One preflight grant, one transaction attempt; no automatic retries.
+ * One method-bound preflight grant, one transaction attempt; no automatic retries.
+ * Effect classification is not a SQL sandbox; trusted read callbacks must not mutate business data.
  * Role-change rotation, MFA/step-up and route classification remain gates. */
-async function withOpaqueTenantTransaction(pool,access,{allowedRoles,touch}={},work) {
+async function withOpaqueTenantTransaction(pool,access,{allowedRoles,touch,effect}={},work) {
   if(process.env.TENANT_ONLY_MODE!=="true" || !validGrant(access) ||
     !Array.isArray(allowedRoles) || !allowedRoles.length || !allowedRoles.every(role=>roles.has(role)) ||
     !allowedRoles.includes(access.role) || typeof touch!=="boolean" || typeof work!=="function" ||
-    !consumeOpaqueTransactionGrant(access,pool))throw new TenantAccessDenied();
+    !consumeOpaqueTransactionGrant(access,pool,effect))throw new TenantAccessDenied();
   let client,begun=false,destroy=false,committing=false;
   try {
     client=await pool.connect();
