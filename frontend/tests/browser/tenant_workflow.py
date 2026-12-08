@@ -7,7 +7,7 @@ import shutil
 import socket
 import subprocess
 import urllib.request
-from responsive import until, assert_workspace_design, capture_record_preview
+from responsive import until, assert_workspace_design, capture_record_preview, assert_action_breakpoint
 
 def run():
     fixture=json.loads(os.environ["FMR_BROWSER_FIXTURE"])
@@ -225,6 +225,10 @@ def run():
                     wait(lambda:js("return document.querySelector('.fmr-dashboard').dataset.sidebarCollapsed==='false'"),"tenant expanded")
                 checks+=1
                 print("TENANT_RESPONSIVE_PASS",who,w,flush=True)
+            for boundary in (1157,1158):
+                viewport(boundary,800,False)
+                geometry(boundary,who+" action boundary")
+                assert_action_breakpoint(js,who,boundary)
             # Representative connected screens on a narrow phone. Navigation only.
             viewport(390,844,True)
             wait(lambda:js("return !!document.querySelector('.fmr-dashboard__menu-toggle') && !document.querySelector('.fmr-dashboard__sidebar-toggle')"),"mobile navigation settled")

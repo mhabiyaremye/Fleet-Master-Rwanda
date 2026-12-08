@@ -117,6 +117,26 @@ def assert_workspace_design(js,label,width):
 
 
 
+
+def assert_action_breakpoint(js,label,width):
+    """Verify viewport policy and actual visible action layouts at the boundary."""
+    result=js("""
+      const root=document.querySelector('.fmr-dashboard'),main=document.querySelector('#dashboard-main');
+      const compact=arguments[0]<=1157;
+      const groups=[...main.querySelectorAll('.fmr-admin__toolbar,.fmr-fleet-refresh,.fmr-admin__actions,.fmr-driver-own-actions,.fmr-finance-actions,.fmr-document-actions,.fmr-financial-actions,.fmr-message-channels,.fmr-trip-lifecycle__tabs,.fmr-vehicle-profile__actions,.fmr-vehicle-status-filters,.vehicle-status-filters,.fmr-vehicle-dialog__actions,.fmr-maintenance-table__actions,.fmr-fuel__draft')];
+      const rect=e=>e.getBoundingClientRect();
+      const visible=e=>rect(e).width>0&&rect(e).height>0&&!e.closest('dialog:not([open])');
+      const buttons=groups.flatMap(g=>[...g.children].filter(e=>e.matches('button')&&visible(e)).map(e=>[g,e]));
+      const lists=[...main.querySelectorAll('.fmr-workspace-actions li > button')].filter(visible);
+      return {policy:getComputedStyle(root).getPropertyValue('--fmr-action-reflow').trim(),
+        fits:buttons.every(([g,e])=>{const a=rect(g),b=rect(e);return b.left>=a.left-1&&b.right<=a.right+1&&b.height>=44;}),
+        flex:!compact||buttons.every(([,e])=>getComputedStyle(e).flexBasis==='208px'),
+        list:!compact||lists.every(e=>{const r=rect(e),p=rect(e.previousElementSibling);return r.top>=p.bottom-1&&r.height>=44;}),
+        count:buttons.length+lists.length};
+    """,width)
+    assert result["policy"]==("1" if width<=1157 else "0") and result["fits"] and result["flex"] and result["list"],(label,width,"action breakpoint",result)
+    print("ACTION_BREAKPOINT_PASS",label,width,result["count"],flush=True)
+
 def capture_record_preview(js,cdp,directory,name,selector):
     """Capture the complete selected synthetic record/register, not just viewport top."""
     if not directory:
@@ -607,6 +627,10 @@ def run():
                     measure(path+" / shared collapsed sidebar",w)
                     click_label(".fmr-dashboard__sidebar-toggle","Expand")
                     until(lambda:js("return document.querySelector('.fmr-dashboard').dataset.sidebarCollapsed==='false'"),"shared expanded sidebar")
+            for boundary in (1157,1158):
+                viewport(boundary,800,False)
+                measure(path+" / action boundary",boundary)
+                assert_action_breakpoint(js,path,boundary)
             js("sessionStorage.clear()")
         print("RESPONSIVE_BROWSER_CHECKS_PASSED",flush=True)
     finally:
