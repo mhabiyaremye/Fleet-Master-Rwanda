@@ -66,10 +66,18 @@ def run():
         def logout():
             click("Log out")
             field("organizationId")
+        def open_menu():
+            # HTMLElement.click() alone does not focus the invoker. Exercise
+            # keyboard activation and verify the actual focus precondition.
+            wait(lambda:js("const e=document.querySelector('.fmr-dashboard__menu-toggle');if(!e||e.disabled)return false;e.focus();return document.activeElement===e;"),"tenant menu trigger focused")
+            element=command("/element",{"using":"css selector","value":".fmr-dashboard__menu-toggle"})
+            element_id=element["element-6066-11e4-a52e-4f735466cecf"]
+            command("/element/"+element_id+"/value",{"text":"\ue007"})
+            wait(lambda:js("return !!document.querySelector('.fmr-workspace-drawer[open]')"),"tenant drawer open")
+            assert js("return document.querySelector('.fmr-workspace-drawer').contains(document.activeElement)"),"focus inside modal drawer"
         def nav(label):
             if js("return !!document.querySelector('.fmr-dashboard__menu-toggle') && !document.querySelector('.fmr-workspace-drawer[open]')"):
-                click("Menu")
-                wait(lambda:js("return !!document.querySelector('.fmr-workspace-drawer[open]')"),"tenant drawer open")
+                open_menu()
             click(label)
         login("fleet")
         nav("Add Vehicle")
@@ -196,8 +204,7 @@ def run():
                 if w in (390,844,1440):
                     capture(who+"-"+str(w)+"x"+str(h))
                 if compact:
-                    click("Menu")
-                    wait(lambda:js("return !!document.querySelector('.fmr-workspace-drawer[open]')"),"tenant drawer")
+                    open_menu()
                     assert js("""
                       const d=document.querySelector('.fmr-workspace-drawer'),r=d.getBoundingClientRect(),buttons=[...d.querySelectorAll('.fmr-dashboard__navigation button')],first=buttons[0].getBoundingClientRect();
                       return r.left>=-1&&r.right<=document.documentElement.clientWidth+1&&r.top>=-1&&r.bottom<=innerHeight+1&&d.scrollWidth<=d.clientWidth+1&&buttons.every(b=>Math.abs(b.getBoundingClientRect().left-first.left)<=2&&b.getBoundingClientRect().height>=44);
