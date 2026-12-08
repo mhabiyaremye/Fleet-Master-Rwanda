@@ -72,10 +72,14 @@ def assert_workspace_design(js,label,width):
       const root=document.querySelector('.fmr-dashboard'),main=document.querySelector('#dashboard-main');
       if(!root||!main)return null;
       const style=getComputedStyle(root),v=k=>style.getPropertyValue(k).trim();
-      const luminance=hex=>{if(!/^#[0-9a-f]{6}$/i.test(hex))throw Error('Expected opaque color token: '+hex);
+      const luminance=hex=>{
+        // CSS minification may serialize the same opaque color in shorthand.
+        if(/^#[0-9a-f]{3}$/i.test(hex))hex='#'+hex.slice(1).split('').map(c=>c+c).join('');
+        if(!/^#[0-9a-f]{6}$/i.test(hex))throw Error('Expected opaque color token: '+hex);
         const rgb=hex.slice(1).match(/../g).map(x=>parseInt(x,16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);
         return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];};
       const ratio=(a,b)=>{const x=luminance(a),y=luminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
+      if(Math.abs(ratio('#fff','#000000')-21)>1e-9||ratio('#abc','#aabbcc')!==1)throw Error('Contrast calculator self-test failed');
       const pairs=[['--fmr-color-text','--fmr-color-background'],['--fmr-color-text-muted','--fmr-color-background'],['--fmr-color-text-muted','--fmr-color-surface-soft'],['--fmr-color-heading','--fmr-color-surface'],['--fmr-color-label','--fmr-color-surface'],['--fmr-color-on-primary','--fmr-workspace-primary'],['--fmr-color-on-primary','--fmr-workspace-primary-hover'],['--fmr-color-success','--fmr-color-success-bg'],['--fmr-color-warning','--fmr-color-warning-bg'],['--fmr-color-danger','--fmr-color-danger-bg'],['--fmr-workspace-nav-text','--fmr-color-navigation'],['--fmr-color-on-primary','--fmr-workspace-nav-selected']];
       const contrast=pairs.map(([a,b])=>[a,b,ratio(v(a),v(b))]);
       const gridRules=[['.fmr-operations .fleet-status-overview',240],['.fmr-operations__action-grid',224],['.fmr-driver__tabs',192],['.fmr-vehicle-profile__tabs',192],['.fmr-driver-own-grid',240],['.fmr-finance-grid',240]];
