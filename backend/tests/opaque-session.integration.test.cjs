@@ -5,6 +5,9 @@ const { randomUUID } = require("node:crypto");
 const { Pool } = require("pg");
 const { issueOpaqueSession, readOpaqueSession, revokeOpaqueSession, isOpaqueCredentialStale } = require("../src/modules/auth/opaque-session.repository.js");
 const { digestSessionCredential, generateSessionCredential } = require("../src/modules/auth/session-credential.js");
+const { createOpaqueProtectedRequest }=require("../src/middleware/opaque-protected-request.js");
+const { withOpaqueTenantTransaction }=require("../src/middleware/opaque-tenant-transaction.js");
+const { TenantAccessDenied }=require("../src/middleware/tenant-transaction.js");
 require("../src/config/environment.js");
 
 const database = "fleet_master_assignment_test";
@@ -190,4 +193,126 @@ test("authority denial and wrong mode do not classify live credentials as stale"
     assert.equal(await read(a),null);
     assert.equal(await stale(a.credential),false);
   }finally{await owner.query("UPDATE public.organization_memberships SET status='approved' WHERE membership_id=$1",[memberA]);}
+});
+
+const origin="https://fleet.example.test", csrfKey=Buffer.alloc(32,9);
+async function grant(issued) {
+  const middleware=createOpaqueProtectedRequest({pool:runtime,mode:"tenant",expectedOrigin:origin,csrfKey})(["Fleet Manager","Driver","Finance Manager"]);
+  const headers={cookie:"__Host-fmr_session="+issued.credential,"x-fmr-session-version":issued.session.sessionVersion};
+  const req={method:"GET",secure:true,headers,rawHeaders:Object.entries(headers).flat()};
+  const res={set(){return this;},status(code){throw Error("Unexpected preflight status "+code);}};
+  let next=false;
+  await middleware(req,res,()=>{next=true;});
+  assert.equal(next,true);
+  return req.opaqueAccess;
+}
+const business=(access,work,touch=true)=>withOpaqueTenantTransaction(runtime,access,{allowedRoles:["Fleet Manager","Driver","Finance Manager"],touch},work);
+async function vehicle(org,suffix) {
+  return (await owner.query("INSERT INTO public.vehicles(plate_number,make,model,year,organization_id) VALUES ($1,'Synthetic','Test',2022,$2) RETURNING vehicle_id",["S"+tag.slice(0,8)+suffix,org])).rows[0].vehicle_id;
+}
+test("opaque business transaction uses restricted RLS role and commits only scoped writes",async()=>{
+  const a=await issue(),b=await issue(orgB);
+  const ids=[];
+  try{
+    const va=await vehicle(orgA,"A");ids.push(va);
+    const vb=await vehicle(orgB,"B");ids.push(vb);
+    const access=await grant(a);
+    const result=await business(access,async(client,context)=>{
+      assert.equal(context.organizationId,orgA);
+      assert.equal((await client.query("SELECT current_user AS name")).rows[0].name,"fleet_master_operations");
+      assert.deepEqual((await client.query("SELECT vehicle_id FROM public.vehicles WHERE vehicle_id=ANY($1::int[]) ORDER BY vehicle_id",[ids])).rows,[{vehicle_id:va}]);
+      assert.equal((await client.query("UPDATE public.vehicles SET make='Foreign denied' WHERE vehicle_id=$1",[vb])).rowCount,0);
+      assert.equal((await client.query("UPDATE public.vehicles SET make='Committed' WHERE vehicle_id=$1 AND organization_id=$2",[va,context.organizationId])).rowCount,1);
+      return "committed";
+    });
+    assert.equal(result,"committed");
+    assert.equal((await owner.query("SELECT make FROM public.vehicles WHERE vehicle_id=$1",[va])).rows[0].make,"Committed");
+    assert.equal((await owner.query("SELECT make FROM public.vehicles WHERE vehicle_id=$1",[vb])).rows[0].make,"Synthetic");
+    const other=await grant(b);
+    await business(other,async(client,ctx)=>{
+      assert.equal(ctx.organizationId,orgB);
+      assert.deepEqual((await client.query("SELECT vehicle_id FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[ids])).rows,[{vehicle_id:vb}]);
+    },false);
+    await assert.rejects(business(access,()=>{throw Error("grant reused");}),TenantAccessDenied);
+  }finally{if(ids.length)await owner.query("DELETE FROM public.vehicles WHERE vehicle_id=ANY($1::int[])",[ids]);}
+});
+test("copied, wrong-pool and legacy contexts cannot acquire opaque transaction authority",async()=>{
+  const access=await grant(await issue());
+  let called=false;
+  const work=()=>{called=true;};
+  await assert.rejects(business({...access},work),TenantAccessDenied);
+  await assert.rejects(withOpaqueTenantTransaction(owner,access,{allowedRoles:["Fleet Manager"],touch:false},work),TenantAccessDenied);
+  await assert.rejects(withOpaqueTenantTransaction(runtime,access,{allowedRoles:["Driver"],touch:false},work),TenantAccessDenied);
+  assert.equal(called,false);
+  await business(access,async()=>{},false);
+});
+test("revocation, role change and membership removal after preflight deny before business SQL",async()=>{
+  const a=await issue(),revoked=await grant(a);
+  await revokeOpaqueSession(runtime,{mode:"tenant",credential:a.credential,expectedVersion:a.session.sessionVersion});
+  let called=false;const work=()=>{called=true;};
+  await assert.rejects(business(revoked,work),TenantAccessDenied);
+  const b=await issue(),role=await grant(b);
+  await owner.query("UPDATE public.organization_memberships SET role='Finance Manager' WHERE membership_id=$1",[memberA]);
+  try{await assert.rejects(business(role,work),TenantAccessDenied);}finally{await owner.query("UPDATE public.organization_memberships SET role='Fleet Manager' WHERE membership_id=$1",[memberA]);}
+  const member=await grant(b);
+  await owner.query("UPDATE public.organization_memberships SET status='deactivated' WHERE membership_id=$1",[memberA]);
+  try{await assert.rejects(business(member,work),TenantAccessDenied);}finally{await owner.query("UPDATE public.organization_memberships SET status='approved' WHERE membership_id=$1",[memberA]);}
+  assert.equal(called,false);
+});
+test("transaction locks prevent competing revocation and membership change until completion",async()=>{
+  const a=await issue(),access=await grant(a);
+  await business(access,async()=>{
+    await assert.rejects(owner.query("SELECT id FROM public.user_sessions WHERE id=$1 FOR UPDATE NOWAIT",[a.session.sid]),e=>e.code==="55P03");
+    await assert.rejects(owner.query("SELECT membership_id FROM public.organization_memberships WHERE membership_id=$1 FOR UPDATE NOWAIT",[memberA]),e=>e.code==="55P03");
+  });
+  assert.equal(await revokeOpaqueSession(runtime,{mode:"tenant",credential:a.credential,expectedVersion:a.session.sessionVersion}),true);
+  assert.equal(await read(a),null);
+});
+test("qualifying activity commits atomically and failed business work does not extend idle lifetime",async()=>{
+  const a=await issue();
+  await owner.query("WITH t AS (SELECT statement_timestamp() AS n) UPDATE public.user_sessions SET created_at=t.n-interval '1 hour',expires_at=t.n+interval '7 hours',last_activity_at=t.n-interval '9 minutes' FROM t WHERE id=$1",[a.session.sid]);
+  const before=await read(a);
+  await business(await grant(a),async()=>{},false);
+  assert.equal((await read(a)).lastActivityAt,before.lastActivityAt);
+  const id=await vehicle(orgA,"C");
+  try{
+    await assert.rejects(business(await grant(a),async(client)=>{
+      await client.query("UPDATE public.vehicles SET make='Must roll back' WHERE vehicle_id=$1 AND organization_id=$2",[id,orgA]);
+      throw Error("private failure");
+    }),e=>e.code==="OPAQUE_TRANSACTION_FAILED"&&!e.message.includes("private"));
+    assert.equal((await owner.query("SELECT make FROM public.vehicles WHERE vehicle_id=$1",[id])).rows[0].make,"Synthetic");
+    assert.equal((await read(a)).lastActivityAt,before.lastActivityAt);
+    await business(await grant(a),async()=>{});
+    const after=await read(a);
+    assert.ok(Date.parse(after.lastActivityAt)>Date.parse(before.lastActivityAt));
+    assert.equal(after.expiresAt,before.expiresAt);
+  }finally{await owner.query("DELETE FROM public.vehicles WHERE vehicle_id=$1",[id]);}
+});
+test("expiry after preflight denies work; scope tampering rolls back writes",async()=>{
+  const a=await issue(),access=await grant(a);
+  await owner.query("WITH t AS (SELECT statement_timestamp() AS n) UPDATE public.user_sessions SET created_at=t.n-interval '1 hour',expires_at=t.n+interval '7 hours',last_activity_at=t.n-interval '11 minutes' FROM t WHERE id=$1",[a.session.sid]);
+  await assert.rejects(business(access,()=>{throw Error("Unexpected work");}),TenantAccessDenied);
+  const b=await issue(),id=await vehicle(orgA,"D");
+  try{
+    await assert.rejects(business(await grant(b),async(client)=>{
+      await client.query("UPDATE public.vehicles SET make='Must roll back' WHERE vehicle_id=$1 AND organization_id=$2",[id,orgA]);
+      await client.query("SELECT set_config('fmr.organization_id',$1,true)",[orgB]);
+    }),e=>e.code==="OPAQUE_TRANSACTION_FAILED");
+    assert.equal((await owner.query("SELECT make FROM public.vehicles WHERE vehicle_id=$1",[id])).rows[0].make,"Synthetic");
+  }finally{await owner.query("DELETE FROM public.vehicles WHERE vehicle_id=$1",[id]);}
+});
+test("absolute expiry during business work rolls back before commit",async()=>{
+  const a=await issue(),id=await vehicle(orgA,"E"),access=await grant(a);
+  try{
+    await owner.query("WITH t AS (SELECT statement_timestamp() AS n) UPDATE public.user_sessions SET expires_at=t.n+interval '5 seconds',created_at=t.n+interval '5 seconds'-interval '8 hours',last_activity_at=t.n FROM t WHERE id=$1",[a.session.sid]);
+    let entered=false;
+    await assert.rejects(business(access,async(client)=>{
+      entered=true;
+      await client.query("UPDATE public.vehicles SET make='Must roll back' WHERE vehicle_id=$1 AND organization_id=$2",[id,orgA]);
+      await client.query("SELECT pg_sleep(6)");
+    }),TenantAccessDenied);
+    assert.equal(entered,true);
+    assert.equal((await owner.query("SELECT make FROM public.vehicles WHERE vehicle_id=$1",[id])).rows[0].make,"Synthetic");
+    assert.equal(await read(a),null);
+  }finally{await owner.query("DELETE FROM public.vehicles WHERE vehicle_id=$1",[id]);}
 });

@@ -6,6 +6,15 @@ const knownRoles=new Set(["admin","Fleet Manager","Finance Manager","Driver"]);
 class TenantAccessDenied extends Error {
  constructor(){super("Organization access denied");this.name="TenantAccessDenied";this.code="TENANT_ACCESS_DENIED";}
 }
+// Shared guard for both transaction implementations; no change to legacy semantics.
+async function enterRestrictedOperationalRole(client){
+   await client.query("SET LOCAL ROLE fleet_master_operations");
+   const {rows:[role]}=await client.query("SELECT current_user AS name,rolsuper,rolbypassrls,rolcreaterole,rolcreatedb,rolcanlogin FROM pg_roles WHERE rolname=current_user");
+   if(!role||role.name!=="fleet_master_operations"||role.rolsuper||role.rolbypassrls||role.rolcreaterole||role.rolcreatedb||role.rolcanlogin)throw Error("Unsafe operational database role");
+   const {rows:[check]}=await client.query("SELECT count(*)::int AS count FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1::text[]) AND c.relrowsecurity AND NOT pg_has_role(current_user,c.relowner,'MEMBER') AND NOT pg_has_role(session_user,c.relowner,'MEMBER')",[operationalTables]);
+   if(check.count!==operationalTables.length)throw Error("Operational RLS boundary missing");
+
+}
 // Internal trusted database work only. Identity must come from verified JWT,
 // never HTTP body. The callback must use this client and explicit tenant predicates.
 // No RLS policies or tenant routes are activated by this helper.
@@ -30,13 +39,7 @@ async function withTenantTransaction(pool,{identity,organizationId,allowedRoles}
   await client.query("SELECT set_config('fmr.organization_id',$1,true),set_config('fmr.membership_id',$2,true)",[context.organizationId,context.membershipId]);
   // Tenant-only runtime must execute business SQL with a nonowner role.
   // The role name is a fixed server constant, never provided by a request.
-  if(restricted){
-   await client.query("SET LOCAL ROLE fleet_master_operations");
-   const {rows:[role]}=await client.query("SELECT current_user AS name,rolsuper,rolbypassrls,rolcreaterole,rolcreatedb,rolcanlogin FROM pg_roles WHERE rolname=current_user");
-   if(!role||role.name!=="fleet_master_operations"||role.rolsuper||role.rolbypassrls||role.rolcreaterole||role.rolcreatedb||role.rolcanlogin)throw Error("Unsafe operational database role");
-   const {rows:[check]}=await client.query("SELECT count(*)::int AS count FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1::text[]) AND c.relrowsecurity AND NOT pg_has_role(current_user,c.relowner,'MEMBER') AND NOT pg_has_role(session_user,c.relowner,'MEMBER')",[operationalTables]);
-   if(check.count!==operationalTables.length)throw Error("Operational RLS boundary missing");
-  }
+  if(restricted)await enterRestrictedOperationalRole(client);
   const result=await work(client,context);
   if(restricted)await client.query("RESET ROLE");
   // Recheck time-based/session authority before commit. Authority rows remain locked.
@@ -53,4 +56,4 @@ async function withTenantTransaction(pool,{identity,organizationId,allowedRoles}
   throw error;
  }finally{client.release(destroy);}
 }
-module.exports={withTenantTransaction,TenantAccessDenied};
+module.exports={withTenantTransaction,TenantAccessDenied,enterRestrictedOperationalRole};
