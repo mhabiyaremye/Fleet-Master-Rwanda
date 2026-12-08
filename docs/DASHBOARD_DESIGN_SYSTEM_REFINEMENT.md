@@ -5,3 +5,6 @@ Browser assertions cover shared token contrast >=4.5:1 for selected normal text 
 
 ## CI correction — 2026-12-08
 Original head ba02519a3a44e5ebcc9ba8b174fd62b070513e03: frontend #216 (48032217018) and backend #238 (48032216928) failed in the shared contrast helper because built CSS serialized a valid opaque white token as #fff. Normalize three-digit hexadecimal to equivalent six-digit hexadecimal before computing relative luminance. Add known-value checks for 21:1 black/white and 1:1 shorthand/expanded equivalence. Preserve the contrast thresholds, grid and font assertions, runtime design and all other regressions. New CI required; no deployment.
+
+## CI correction — shared typography and viewport synchronization
+Head e74a4fabd7f9ef384af13aa53eb26388178fe05f: frontend #217 failed exact cross-role typography assertion (Fleet Manager 24.8px line height versus 25.6px elsewhere); removed redundant legacy role line-height declaration. Backend #239 timed out selecting Employees immediately after resizing to mobile; navigation now waits for the actual media query layout and scopes its click to the appropriate drawer/sidebar. No relaxed assertion. CI required.

@@ -40,7 +40,7 @@
   font-family: var(--fm-font);
   font-size: var(--fmr-text-body);
   font-weight: 400;
-  line-height: 1.55;
+  /* Shared dashboard layout owns the body line height. */
   overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased;
   text-size-adjust: 100%;
