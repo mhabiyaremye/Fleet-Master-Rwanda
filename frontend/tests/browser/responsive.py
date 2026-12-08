@@ -288,15 +288,12 @@ def run():
                     cdp("Input.dispatchKeyEvent",{"type":"keyUp","key":"Escape","code":"Escape","windowsVirtualKeyCode":27})
                     until(lambda:js("return !document.querySelector('.fmr-workspace-drawer') && document.activeElement?.classList.contains('fmr-dashboard__menu-toggle')"),"drawer dismissed and focus restored")
                 for view in views:
-                    if path=="/fleet-manager" and w<1024:
+                    if w<1024:
                         click_label(".fmr-dashboard__menu-toggle","Menu")
                         until(lambda:js("return !!document.querySelector('.fmr-workspace-drawer[open]')"),"drawer opened")
                         measure(path+" / menu",w)
                     click_label(".fmr-dashboard__navigation button",view)
-                    if path=="/fleet-manager":
-                        until(lambda:js("return document.querySelector('.fmr-dashboard__breadcrumb strong')?.textContent===arguments[0] && !document.querySelector('.fmr-workspace-drawer')",view),view)
-                    else:
-                        until(lambda:js("return document.querySelector('.fmr-dashboard__navigation button[aria-current=page]')?.textContent.trim()===arguments[0]",view),view)
+                    until(lambda:js("return document.querySelector('.fmr-dashboard__breadcrumb strong')?.textContent===arguments[0] && !document.querySelector('.fmr-workspace-drawer')",view),view)
                     if view=="Trips":
                         until(lambda:js("return !!document.querySelector('.fmr-trip-workspace') && document.querySelector('#trip-driverId')?.options.length===3"),"trip planning resources")
                         assert js("return document.querySelector('#trip-vehicleId').options.length===3 && [...document.querySelectorAll('.fmr-trip-workspace button')].some(b=>b.disabled&&b.textContent.includes('Submit trip unavailable'))"),"trip planning safety"
@@ -439,6 +436,63 @@ def run():
             js("sessionStorage.clear()")
         assert all(t==typography[0] for t in typography),("inconsistent workspace typography",typography)
         assert typography[0][1:]==["15px","23.25px","20px","600"],("workspace typography scale",typography[0])
+
+        # Shared shell regression: every role across both sides of the breakpoint,
+        # phone landscape and common laptop widths. Keep earlier section tests.
+        dashboard_roles=[("admin","layout-admin","/admin",".fmr-admin__section"),
+            ("Fleet Manager","layout-fleet","/fleet-manager",".fmr-operations"),
+            ("Driver","layout-driver","/driver",".fmr-driver-own-workspace"),
+            ("Finance Manager","layout-finance","/finance-manager",".fmr-finance-workspace")]
+        for role,token,path,selector in dashboard_roles:
+            viewport(1440,900,False)
+            page("/login",".fmr-login-form")
+            js("sessionStorage.setItem('role',arguments[0]);sessionStorage.setItem('token',arguments[1]);",role,token)
+            page(path,selector)
+            until(lambda:js("return document.querySelector('.fmr-dashboard__profile-name')?.textContent.includes('Sample Employee')"),"synthetic profile ready")
+            for w,h,mobile in [(320,568,True),(390,844,True),(430,932,True),(844,390,True),(768,1024,False),(1023,768,False),(1024,768,False),(1280,800,False),(1440,900,False)]:
+                viewport(w,h,mobile)
+                compact=w<1024
+                until(lambda:js("return !!document.querySelector('.fmr-dashboard__menu-toggle')===arguments[0] && !!document.querySelector('.fmr-dashboard__sidebar-toggle')!==arguments[0]",compact),"shared navigation breakpoint")
+                js("window.scrollTo(0,0)")
+                measure(path+" / shared shell",w)
+                shell=js("""
+                  const main=document.querySelector('#dashboard-main'),header=document.querySelector('.fmr-dashboard__header');
+                  const footer=document.querySelector('footer[aria-label="Product ownership"]');
+                  const controls=[...header.querySelectorAll('button')];
+                  return {inside:[header,main,...controls].every(e=>{const r=e.getBoundingClientRect();return r.left>=-1&&r.right<=document.documentElement.clientWidth+1}),
+                    touch:controls.every(e=>e.getBoundingClientRect().height>=44),
+                    bottom:footer.getBoundingClientRect().bottom,viewport:window.innerHeight};
+                """)
+                assert shell["inside"] and shell["touch"] and shell["bottom"]>=shell["viewport"]-1,(path,w,shell)
+                directory=os.environ.get("FMR_DASHBOARD_SCREENSHOT_DIR")
+                if directory and w in (390,844,1440):
+                    target=pathlib.Path(directory)
+                    target.mkdir(parents=True,exist_ok=True)
+                    until(lambda:js("return document.fonts.status==='loaded'"),"dashboard fonts")
+                    (target / f"{path[1:]}-{w}x{h}.png").write_bytes(base64.b64decode(cdp("Page.captureScreenshot",{"format":"png"})["data"],validate=True))
+                if compact:
+                    click_label(".fmr-dashboard__menu-toggle","Menu")
+                    until(lambda:js("return !!document.querySelector('.fmr-workspace-drawer[open]')"),"shared drawer open")
+                    check=js("""
+                      const d=document.querySelector('.fmr-workspace-drawer'),r=d.getBoundingClientRect();
+                      const buttons=[...d.querySelectorAll('.fmr-dashboard__navigation button')],first=buttons[0].getBoundingClientRect();
+                      return {inside:r.left>=-1&&r.right<=document.documentElement.clientWidth+1&&r.top>=-1&&r.bottom<=innerHeight+1,
+                       oneColumn:buttons.every(b=>Math.abs(b.getBoundingClientRect().left-first.left)<=2),
+                       touch:buttons.every(b=>b.getBoundingClientRect().height>=44),horizontal:d.scrollWidth<=d.clientWidth+1};
+                    """)
+                    assert all(check.values()),(path,w,"drawer geometry",check)
+                    if directory and w==390:
+                        (target / f"{path[1:]}-menu-{w}x{h}.png").write_bytes(base64.b64decode(cdp("Page.captureScreenshot",{"format":"png"})["data"],validate=True))
+                    cdp("Input.dispatchKeyEvent",{"type":"keyDown","key":"Escape","code":"Escape","windowsVirtualKeyCode":27})
+                    cdp("Input.dispatchKeyEvent",{"type":"keyUp","key":"Escape","code":"Escape","windowsVirtualKeyCode":27})
+                    until(lambda:js("return !document.querySelector('.fmr-workspace-drawer') && document.activeElement?.classList.contains('fmr-dashboard__menu-toggle')"),"shared drawer focus restored")
+                else:
+                    click_label(".fmr-dashboard__sidebar-toggle","Collapse")
+                    until(lambda:js("return document.querySelector('.fmr-dashboard').dataset.sidebarCollapsed==='true'"),"shared collapsed sidebar")
+                    measure(path+" / shared collapsed sidebar",w)
+                    click_label(".fmr-dashboard__sidebar-toggle","Expand")
+                    until(lambda:js("return document.querySelector('.fmr-dashboard').dataset.sidebarCollapsed==='false'"),"shared expanded sidebar")
+            js("sessionStorage.clear()")
         print("RESPONSIVE_BROWSER_CHECKS_PASSED",flush=True)
     finally:
         if session:

@@ -12,7 +12,7 @@
 @media (max-width:480px) { .fmr-admin__actions > button { flex:1 1 100%; } }
 
 .fmr-admin__muted,.fmr-admin__toolbar p { color:var(--fmr-color-text-muted); }
-.fmr-admin .fmr-dashboard__main { display:flex; flex-direction:column; gap:var(--fmr-space-3); }
+/* Shared dashboard shell owns main spacing. */
 
 /* Account directory: grid based on available content width, not viewport width. */
 .fmr-admin__accounts { grid-template-columns:repeat(auto-fill,minmax(min(100%,19rem),1fr)); align-items:stretch; gap:var(--fmr-space-4); }

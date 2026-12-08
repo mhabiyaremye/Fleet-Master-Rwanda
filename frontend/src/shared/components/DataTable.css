@@ -15,3 +15,12 @@
 .fmr-data-table tbody tr:focus-within{background:var(--fmr-workspace-hover-bg)}
 .fmr-data-table td strong{font-weight:600}
 @media(forced-colors:active){.fmr-data-table,.fmr-data-table th,.fmr-data-table td{border-color:CanvasText}.fmr-data-table tbody tr:focus-within{outline:1px solid Highlight;outline-offset:-1px}}
+
+/* Keep wide native tables scrollable inside their card, never the page. */
+.fmr-data-table,.fmr-data-table__scroll { min-width:0; max-width:100%; }
+.fmr-data-table__scroll { overscroll-behavior-inline:contain; }
+.fmr-data-table__pages > span { overflow-wrap:anywhere; min-width:0; }
+@media(max-width:480px) {
+ .fmr-data-table th,.fmr-data-table td { padding:10px 12px; }
+ .fmr-data-table__pages { justify-content:flex-start; gap:8px; }
+}

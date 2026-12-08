@@ -57,6 +57,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-start;
+  gap: var(--fmr-space-2);
   min-height: var(--fmr-control-height);
   min-width: 0;
   width: 100%;
@@ -135,7 +136,7 @@
 }
 @media (forced-colors:active) { .fmr-dashboard__avatar { border:1px solid CanvasText; color:CanvasText; } }
 
-/* Expandable fleet workspace; keep administrator layout independent. */
+/* Shared expandable workspace navigation. */
 .fmr-dashboard--workspace .fmr-dashboard__breadcrumb { display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-size:.8125rem; line-height:1.4; color:var(--fmr-color-text-muted); }
 .fmr-dashboard--workspace .fmr-dashboard__breadcrumb strong { color:var(--fmr-color-heading); font-weight:650; }
 .fmr-dashboard--workspace .fmr-dashboard__navigation--grouped { display:flex; flex-direction:column; gap:18px; padding:12px; }
@@ -149,7 +150,18 @@
 .fmr-dashboard--workspace .fmr-dashboard__mobile-section { font-size:.875rem; color:var(--fmr-color-heading); font-weight:650; min-width:0; overflow-wrap:anywhere; }
 .fmr-dashboard--workspace .fmr-workspace-drawer { position:fixed; inset:0 auto 0 0; margin:0; width:min(340px,calc(100% - 24px)); height:100%; max-height:100%; max-height:100dvh; border-radius:0 var(--fmr-radius-lg) var(--fmr-radius-lg) 0; padding:16px; }
 .fmr-dashboard--workspace .fmr-workspace-drawer .fmr-dialog__body { padding-top:12px; }
-.fmr-dashboard--workspace .fmr-workspace-drawer .fmr-dashboard__navigation { border-radius:var(--fmr-radius-md); }
+.fmr-dashboard--workspace .fmr-workspace-drawer .fmr-dashboard__navigation {
+  grid-template-columns:minmax(0,1fr);
+  border-radius:var(--fmr-radius-md);
+  padding:8px;
+}
+.fmr-dashboard--workspace .fmr-workspace-drawer .fmr-dashboard__navigation--grouped { gap:12px; }
+.fmr-dashboard--workspace .fmr-workspace-drawer .fmr-dialog__header {
+  position:sticky; top:-16px; z-index:1;
+  background:var(--fmr-color-surface); padding-block:12px;
+}
+.fmr-dashboard--workspace .fmr-workspace-drawer .fmr-dialog__header h2 { flex:1 1 120px; min-width:0; }
+.fmr-dashboard--workspace .fmr-workspace-drawer .fmr-dashboard__navigation button { min-height:44px; }
 .fmr-dashboard--workspace .fmr-workspace-drawer .fmr-dashboard__navigation button { font-size:.875rem; padding:12px; }
 @media (min-width:1024px) {
   .fmr-dashboard--workspace[data-sidebar-collapsed="true"] .fmr-dashboard__layout { grid-template-columns:76px minmax(0,1fr); }
@@ -198,4 +210,36 @@
 }
 @media (forced-colors:active) {
  .fmr-dashboard .fmr-dashboard__navigation button[aria-current="page"] { color:HighlightText;background:Highlight; }
+}
+
+/* Common narrow workspace geometry. Never hide root overflow to mask a defect. */
+.fmr-dashboard__layout > *, .fmr-dashboard__main > *, .fmr-dashboard__main fieldset,
+.fmr-dashboard__main :is(.fmr-card,.fmr-field,.fmr-dialog__body) { min-width:0; max-width:100%; }
+.fmr-dashboard__main :is(input:not([type=checkbox]):not([type=radio]),select,textarea) { min-width:0; max-width:100%; }
+.fmr-dashboard__main :is(p,dd,legend,label) { overflow-wrap:anywhere; }
+.fmr-dashboard__account .fmr-logout { max-width:100%; }
+.fmr-dashboard__account .fmr-logout .fmr-alert-region { min-width:0; overflow-wrap:anywhere; }
+.fmr-dashboard__navigation button > .fmr-icon { flex:none; }
+@media (max-width:1023px) {
+  .fmr-dashboard__layout { grid-template-columns:minmax(0,1fr); align-content:start; }
+  .fmr-dashboard .fmr-dashboard__main { gap:var(--fmr-space-4); }
+}
+@media (max-width:600px) {
+  .fmr-dashboard { --fmr-page-gutter:12px; }
+  .fmr-dashboard .fmr-dashboard__header { padding-block:12px; gap:10px; }
+  .fmr-dashboard__identity { gap:10px; }
+  .fmr-dashboard__brand { width:38px; height:38px; }
+  .fmr-dashboard__account { gap:8px; padding-top:10px; }
+  .fmr-dashboard__profile { gap:8px; flex:1 1 140px; }
+  .fmr-dashboard__account .fmr-logout { flex:0 1 auto; }
+  .fmr-dashboard__main .fmr-card { padding:14px; }
+  .fmr-dashboard__main :is(.fmr-driver-form,.fmr-finance-form) fieldset {
+    margin:0; padding:12px; min-width:0; border:1px solid var(--fmr-color-border); border-radius:var(--fmr-radius-sm);
+  }
+  .fmr-dashboard__main :is(.fmr-driver-form,.fmr-finance-form) input[type=checkbox],
+  .fmr-dashboard__main :is(.fmr-driver-form,.fmr-finance-form) input[type=radio] {
+    width:18px; min-width:18px; min-height:18px; height:18px; display:inline-block;
+    vertical-align:middle; margin-inline-end:6px; padding:0;
+  }
+  .fmr-dashboard__main .fmr-button { white-space:normal; }
 }

@@ -56,6 +56,7 @@ jobs:
       - name: Check responsive layouts in real Chromium
         env:
           FMR_AUTH_SCREENSHOT_DIR: ${{ runner.temp }}/fmr-auth-screenshots
+          FMR_DASHBOARD_SCREENSHOT_DIR: ${{ runner.temp }}/fmr-dashboard-screenshots
         run: |
           set -o pipefail
           python3 tests/browser/responsive.py | tee "$RUNNER_TEMP/frontend-browser.log"
@@ -74,5 +75,22 @@ jobs:
         with:
           name: authentication-previews
           path: ${{ runner.temp }}/fmr-auth-screenshots/*.png
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Verify dashboard screenshot set
+        run: |
+          for page in admin fleet-manager driver finance-manager; do
+            for size in 390x844 844x390 1440x900; do
+              test -s "$RUNNER_TEMP/fmr-dashboard-screenshots/$page-$size.png" || exit 1
+            done
+            test -s "$RUNNER_TEMP/fmr-dashboard-screenshots/$page-menu-390x844.png" || exit 1
+          done
+
+      - name: Upload synthetic dashboard previews
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-responsive-previews
+          path: ${{ runner.temp }}/fmr-dashboard-screenshots/*.png
           if-no-files-found: error
           retention-days: 7

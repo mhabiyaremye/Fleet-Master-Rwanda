@@ -6,7 +6,7 @@ import DashboardProfile from "../components/DashboardProfile.jsx";
 import { PRODUCT_OWNERSHIP } from "../config/ownership.js";
 import "./DashboardLayout.css";
 
-// Only the expanded fleet workspace opts in; administrator navigation stays unchanged.
+// Shared compact workspace navigation for all dashboard roles.
 const compactQuery = "(max-width:1023px)";
 function subscribeCompact(callback) {
   const query = window.matchMedia(compactQuery);
