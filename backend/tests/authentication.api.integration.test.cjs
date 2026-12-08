@@ -614,6 +614,46 @@ if (process.env.RUN_AUTHENTICATION_API_INTEGRATION !== "1") {
     }
   });
 
+
+  test("JWT routes reject opaque legacy session identifiers without touching or revoking rows",async()=>{
+    const {randomUUID}=require("node:crypto");
+    const {generateSessionCredential,digestSessionCredential}=require("../src/modules/auth/session-credential.js");
+    const id=randomUUID();
+    const {rows:[before]}=await pool.query(`WITH t AS (SELECT statement_timestamp() AS n)
+      INSERT INTO public.user_sessions(id,user_id,credential_kind,token_digest,session_version,created_at,last_activity_at,expires_at)
+      SELECT $1,$2,'opaque_v1',$3,$4,n-interval '2 minutes',n-interval '2 minutes',n+interval '7 hours 58 minutes' FROM t
+      RETURNING last_activity_at,revoked_at`,[id,users.approved.id,digestSessionCredential(generateSessionCredential()),randomUUID()]);
+    const token=jwt.sign({userId:users.approved.id,sid:id},testJwtSecret,{algorithm:"HS256",expiresIn:"1 hour"});
+    const headers={Authorization:"Bearer "+token};
+    try{
+      for(const route of ["/auth/me","/vehicles"])assert.equal((await fetch(baseUrl+route,{headers})).status,401);
+      assert.equal((await logout(token)).status,401);
+      assert.deepEqual((await pool.query("SELECT last_activity_at,revoked_at FROM public.user_sessions WHERE id=$1",[id])).rows[0],before);
+    }finally{await pool.query("DELETE FROM public.user_sessions WHERE id=$1",[id]);}
+  });
+  test("tenant JWT routes reject opaque scoped sessions even with validly signed claims",async()=>{
+    const {randomUUID}=require("node:crypto");
+    const {generateSessionCredential,digestSessionCredential}=require("../src/modules/auth/session-credential.js");
+    const id=randomUUID();
+    const org=(await pool.query("INSERT INTO public.organizations(display_name,slug,status) VALUES ('Synthetic transition',$1,'active') RETURNING organization_id",[randomUUID()])).rows[0].organization_id;
+    try{
+      const member=(await pool.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,'TEST-1','Fleet Manager','approved') RETURNING membership_id",[org,users.approved.id])).rows[0].membership_id;
+      const {rows:[before]}=await pool.query(`WITH t AS (SELECT statement_timestamp() AS n)
+        INSERT INTO public.user_sessions(id,user_id,organization_id,membership_id,credential_kind,token_digest,session_version,created_at,last_activity_at,expires_at)
+        SELECT $1,$2,$3,$4,'opaque_v1',$5,$6,n-interval '2 minutes',n-interval '2 minutes',n+interval '7 hours 58 minutes' FROM t
+        RETURNING last_activity_at,revoked_at`,[id,users.approved.id,org,member,digestSessionCredential(generateSessionCredential()),randomUUID()]);
+      const token=jwt.sign({userId:users.approved.id,sid:id,organizationId:org},testJwtSecret,{algorithm:"HS256",audience:"fleet-master-tenant",issuer:"fleet-master",expiresIn:"1 hour"});
+      const headers={Authorization:"Bearer "+token};
+      for(const route of ["/api/tenant/auth/me","/api/tenant/vehicles"])assert.equal((await fetch(baseUrl+route,{headers})).status,401);
+      assert.equal((await fetch(baseUrl+"/api/tenant/auth/logout",{method:"POST",headers})).status,401);
+      assert.deepEqual((await pool.query("SELECT last_activity_at,revoked_at FROM public.user_sessions WHERE id=$1",[id])).rows[0],before);
+    }finally{
+      await pool.query("DELETE FROM public.user_sessions WHERE id=$1",[id]);
+      await pool.query("DELETE FROM public.organization_memberships WHERE organization_id=$1",[org]);
+      await pool.query("DELETE FROM public.organizations WHERE organization_id=$1",[org]);
+    }
+  });
+
   test("administrator deletion requires authorization, exact confirmation and eligible status; preserves dependencies",async()=>{
     const hash=await bcrypt.hash(fixturePassword,10);
     const admin=await createUser("delete-admin","admin","approved",hash);

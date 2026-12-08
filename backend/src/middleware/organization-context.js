@@ -19,6 +19,7 @@ async function resolveOrganizationContext(client,identity,organizationId,{lock=f
   AND m.organization_id=s.organization_id AND m.user_id=s.user_id
  JOIN public.organizations o ON o.organization_id=s.organization_id
  WHERE s.id=$1 AND s.user_id=$2 AND s.organization_id=$3
+  AND COALESCE(to_jsonb(s)->>'credential_kind','legacy_jwt') = 'legacy_jwt'
   AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()
   AND s.last_activity_at>clock_timestamp()-INTERVAL '10 minutes'
   AND u.status='approved' AND m.status='approved' AND o.status='active'
