@@ -666,6 +666,11 @@ if (process.env.RUN_AUTHENTICATION_API_INTEGRATION !== "1") {
     assert.equal((await del(null,target.employeeId,"rejected")).status,401);
     assert.equal((await del(driver,target.employeeId,"rejected")).status,403);
     assert.equal((await del(token,target.employeeId,"rejected","wrong")).status,400);
+    for(const extra of [{organizationId:"2"},{role:"admin"},{membershipId:"7"}]){
+      const invalid=await fetch(baseUrl+"/accounts",{method:"DELETE",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({employeeId:target.employeeId,confirmation:target.employeeId,expectedStatus:"rejected",...extra}),signal:AbortSignal.timeout(20000)});
+      assert.equal(invalid.status,400);assert.equal((await invalid.json()).code,"INVALID_DELETE_REQUEST");
+    }
+    assert.equal((await del(token,target.employeeId,"approved")).status,400);
     assert.equal((await del(token,admin.employeeId,"deactivated")).status,403);
     assert.equal((await del(token,users.approved.employeeId,"deactivated")).status,409);
     const listed=await fetch(baseUrl+"/get-rejected-users",{headers:{Authorization:"Bearer "+token}});
@@ -706,7 +711,7 @@ if (process.env.RUN_AUTHENTICATION_API_INTEGRATION !== "1") {
       return { status: res.status, data: await res.json(), cache: res.headers.get("cache-control") };
     };
     const state = async user => (await pool.query("SELECT status, role FROM public.users WHERE id=$1", [user.id])).rows[0];
-    for (const [route, target] of [["/approval", pending], ["/rejected", pending], ["/reactivate", inactive]]) {
+    for (const [route, target] of [["/approval", pending], ["/rejected", pending], ["/deactivated", pending], ["/reactivate", inactive]]) {
       const role = route === "/approval" ? "Driver" : undefined;
       assert.equal((await patch(route, null, target.employeeId, role)).status, 401);
       assert.equal((await patch(route, driver, target.employeeId, role)).status, 403);
@@ -748,7 +753,14 @@ if (process.env.RUN_AUTHENTICATION_API_INTEGRATION !== "1") {
     assert.deepEqual(reactivations.map(r=>r.status).sort(), [200,409]);
     assert.deepEqual(await state(inactive), { status: "approved", role: "Finance Manager" });
     const active = await expectSuccessfulLogin({...pending, role: "Driver"});
-    assert.equal((await patch("/deactivated", token, pending.employeeId)).status, 200);
+    const active2=await expectSuccessfulLogin({...pending,role:"Driver"});
+    const deactivations=await Promise.all([patch("/deactivated",token,pending.employeeId),patch("/deactivated",token2,pending.employeeId)]);
+    assert.deepEqual(deactivations.map(r=>r.status).sort(),[200,409]);
+    assert.equal(deactivations.find(r=>r.status===409).data.code,"ACCOUNT_STATUS_CHANGED");
+    assert.equal(deactivations.find(r=>r.status===200).cache,"no-store");
+    const sessions=(await pool.query("SELECT revoked_at,revocation_reason FROM public.user_sessions WHERE id=ANY($1::uuid[])",[[active.claims.sid,active2.claims.sid]])).rows;
+    assert.equal(sessions.length,2);
+    assert.ok(sessions.every(s=>s.revoked_at&&s.revocation_reason==="account_deactivated"));
     assert.deepEqual(await state(pending), { status: "deactivated", role: "Driver" });
     const session = (await pool.query("SELECT revoked_at, revocation_reason FROM public.user_sessions WHERE id=$1", [active.claims.sid])).rows[0];
     assert.ok(session.revoked_at); assert.equal(session.revocation_reason, "account_deactivated");
