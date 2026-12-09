@@ -1,0 +1,108 @@
+"use strict";
+// Test-only real pg adapter for DBT-03B1. Never imported by application routes.
+const {Pool}=require("pg");
+function deny(){throw Error("DBT fixture denied");}
+function active(signal){if(signal.aborted)deny();}
+function single(result){if(result.rowCount!==1)deny();return result.rows[0];}
+async function createFixture(config,options={}){
+ const {TenantPoolManager}=await import("../../src/config/tenant-pool-manager.mts");
+ const {TenantTransactionRunner}=await import("../../src/config/tenant-transaction-runner.mts");
+ const registry=new Map(["1","2"].map((org,i)=>[org,{organizationId:org,environment:"test",status:"ready",locatorId:"locator-"+(i?"b":"a"),endpointId:"endpoint-"+(i?"b":"a"),credentialGeneration:"1",secretReference:"fixture-"+(i?"b":"a")}]));
+ const authority=new Map(["1","2"].map((org,i)=>[org,{organizationId:org,accountStatus:"approved",sessionStatus:"active",directoryStatus:"approved",membershipId:"7",userId:3,sessionVersion:i?"22345678-1234-1234-1234-123456789abc":"12345678-1234-1234-1234-123456789abc",membershipVersion:"1",role:"admin"}]));
+ const bound=new WeakMap(),livePools=[],events=[];
+ const poolManager=new TenantPoolManager("test",{maxPools:2,maxPoolsPerTenant:1,maxTrackedTenants:2,maxLeases:2,maxLeasesPerTenant:1,connectionsPerPool:1,idleMs:1000,creationMs:2000,closeMs:2000},{
+  async resolveSecret(route,signal){
+   active(signal);const t=route.organizationId==="1"?"a":route.organizationId==="2"?"b":null;
+   if(!t||route.secretReference!=="fixture-"+t)deny();
+   const selected=options.misroute===t?(t==="a"?"b":"a"):t;
+   const connection=config(selected,selected);
+   if(options.badPassword===t)connection.password="invalid-ci-password";
+   return {...route,connection};
+  },
+  async createPool(secret,max,signal){
+   active(signal);const pool=new Pool({...secret.connection,max});
+   // Idle socket errors must not become unhandled events or leak details.
+   pool.on("error",()=>{events.push("idle-error");poolManager.stop();});
+   livePools.push(pool);return pool;
+  }
+ });
+ async function query(client,sql,args,signal){active(signal);const r=await client.query(sql,args);active(signal);return r;}
+ const adapters={
+  async readAuthority(proof,org,signal){active(signal);return proof==="proof-"+org?{...authority.get(org)}:null;},
+  async readRegistry(org,signal){active(signal);return registry.get(org);},
+  async checkout(pool,signal){
+   active(signal);const c=await pool.connect();
+   if(signal.aborted){c.release(true);deny();}
+   return c;
+  },
+  async begin(c,op,signal){
+   // Read-only authorization locking intentionally deferred to DBT-03B2.
+   if(op!=="admin-write-probe")deny();
+   await query(c,"BEGIN ISOLATION LEVEL READ COMMITTED",[],signal);
+   await query(c,"SET LOCAL search_path=pg_catalog",[],signal);
+   await query(c,"SET LOCAL lock_timeout='1000ms'",[],signal);
+   await query(c,"SET LOCAL idle_in_transaction_session_timeout='5000ms'",[],signal);
+  },
+  async observe(c,route,signal){
+   const pid=c.processID;
+   const meta=single(await query(c,`SELECT current_database() AS db, current_user AS login, session_user=current_user AS same_role,
+    current_setting('row_security')='on' AS rls, current_setting('search_path')='pg_catalog' AS safe_path,
+    current_setting('transaction_read_only')='off' AS writable,
+    NOT (r.rolsuper OR r.rolbypassrls OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolinherit) AS restricted,
+    NOT EXISTS(SELECT 1 FROM pg_roles p WHERE p.rolname<>current_user AND (pg_has_role(current_user,p.oid,'MEMBER') OR pg_has_role(current_user,p.oid,'USAGE') OR pg_has_role(current_user,p.oid,'SET'))) AS no_parent,
+    NOT has_table_privilege(current_user,'dbt_fixture.memberships','UPDATE') AND NOT has_any_column_privilege(current_user,'dbt_fixture.memberships','UPDATE')
+      AND NOT has_table_privilege(current_user,'dbt_fixture.identity_marker','UPDATE') AND NOT has_any_column_privilege(current_user,'dbt_fixture.identity_marker','UPDATE') AS immutable_authority,
+    NULLIF(current_setting('fmr.organization_id',true),'') AS org_scope,
+    NULLIF(current_setting('fmr.membership_id',true),'') AS member_scope
+    FROM pg_roles r WHERE r.rolname=current_user`,[],signal));
+   const t=route.organizationId==="1"?"a":route.organizationId==="2"?"b":null;
+   if(!t||meta.db!=="fmr_dbt_"+t+"_test"||meta.login!=="fmr_dbt_"+t||!meta.same_role||!meta.rls||!meta.safe_path||!meta.writable||!meta.restricted||!meta.no_parent||!meta.immutable_authority)deny();
+   const marker=single(await query(c,"SELECT environment,organization_id,locator_id,endpoint_id,schema_version,organization_status FROM dbt_fixture.identity_marker",[],signal));
+   if(marker.environment!==route.environment||marker.organization_id!==route.organizationId||marker.locator_id!==route.locatorId||marker.endpoint_id!==route.endpointId||marker.schema_version!==1||marker.organization_status!=="active")deny();
+   const member=single(await query(c,"SELECT * FROM dbt_fixture.lock_membership($1::bigint)",[route.membershipId],signal));
+   if(member.organization_id!==marker.organization_id)deny();
+   const lock=single(await query(c,"SELECT EXISTS(SELECT 1 FROM pg_locks WHERE pid=pg_backend_pid() AND relation='dbt_fixture.memberships'::regclass AND mode='RowShareLock' AND granted) AS held",[],signal));
+   if(!lock.held)deny();
+   bound.set(c,route.organizationId);
+   events.push("observe:"+route.organizationId+":"+pid);
+   return {environment:marker.environment,organizationId:marker.organization_id,locatorId:marker.locator_id,endpointId:marker.endpoint_id,
+    organizationStatus:marker.organization_status,membershipId:member.membership_id,userId:member.user_id,membershipVersion:member.version,
+    role:member.role,membershipStatus:member.status,runtimeRestricted:true,schemaCompatible:marker.schema_version===1,
+    scopeOrganizationId:meta.org_scope,scopeMembershipId:meta.member_scope};
+  },
+  async bindScope(c,route,signal){
+   if(bound.get(c)!==route.organizationId)deny();
+   await query(c,"SELECT set_config('fmr.organization_id',$1,true),set_config('fmr.membership_id',$2,true)",[route.organizationId,route.membershipId],signal);
+  },
+  async runProbe(c,op,signal){
+   if(op!=="admin-write-probe"||!bound.has(c))deny();
+   const org=bound.get(c);
+   const r=await query(c,"UPDATE dbt_fixture.probes SET value='dbt-03b1-committed' WHERE record_id=1 AND organization_id=$1::bigint",[org],signal);
+   if(r.rowCount!==1)deny();
+   events.push("write:"+org+":"+c.processID);
+   if(options.revokeAfterWrite===org)authority.get(org).sessionStatus="revoked";
+  },
+  async commit(c,signal){active(signal);const r=await c.query("COMMIT");return r.command;},
+  async rollback(c){return (await c.query("ROLLBACK")).command;},
+  async release(c,destroy){
+   bound.delete(c);
+   if(!destroy){
+    try{
+     const r=single(await c.query("SELECT NULLIF(current_setting('fmr.organization_id',true),'') IS NULL AND NULLIF(current_setting('fmr.membership_id',true),'') IS NULL AND current_user=session_user AS clean"));
+     if(!r.clean)deny();
+    }catch{c.release(true);throw Error("DBT cleanup denied");}
+   }
+   c.release(destroy);
+  }
+ };
+ const runner=new TenantTransactionRunner("test",poolManager,adapters,10000,8000);
+ async function execute(org,op="admin-write-probe"){return runner.execute(await runner.prepare("proof-"+org,org,op),"proof-"+org);}
+ async function close(){
+  poolManager.stop();
+  const end=Date.now()+3000;
+  while(poolManager.snapshot().pools&&Date.now()<end)await new Promise(r=>setTimeout(r,10));
+  if(poolManager.snapshot().pools)deny();
+ }
+ return {execute,close,events,poolManager,livePools};
+}
+module.exports={createFixture};
