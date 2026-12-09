@@ -22,7 +22,7 @@ async function fixture(overrides={},adapterOverrides={}){
    async readAuthority(){return {organizationId:org,accountStatus:"approved",sessionStatus:"active",directoryStatus:"approved",membershipId:"7",userId:3,sessionVersion:"12345678-1234-1234-1234-123456789abc",membershipVersion:"1",role:"Driver"};},
    async readRegistry(){return {organizationId:org,environment:env,status:"ready",locatorId:"loc-"+org,endpointId:"end-"+org,secretReference:"ref-"+org+"-"+generation,credentialGeneration:generation,...changes};}
   });
-  if(!registry.has(org))publish(issued);
+  if(env==="test"&&!registry.has(org))publish(issued);
   return issued;
  }
  const manager=new TenantPoolManager("test",{...limits,...overrides},adapters,()=>now);
@@ -263,4 +263,93 @@ test("DBT-G2-01 rejects noncanonical and out-of-range generation values before p
   const max=await f.route("1","9223372036854775807");
   assert.equal(await f.manager.withPool(max,async p=>p.generation),"9223372036854775807");
  }finally{f.manager.stop();await tick();}
+});
+
+test("DBT-G2-02 rejects stale and unavailable authoritative registry before new or reused pool admission",{timeout:5000},async()=>{
+ const f=await fixture(),old=await f.route("1","9"),fresh=await f.route("1","10"),peer=await f.route("2");
+ let ran=0;const work=async()=>{ran++;};
+ try{
+  f.publish(fresh);
+  await assert.rejects(f.manager.withPool(old,work),denied);
+  assert.equal(f.created.length,0);assert.equal(f.secrets.length,0);
+  assert.equal(f.manager.snapshot().trackedTenants,0);
+  const p=await f.manager.withPool(fresh,async pool=>pool);
+  const peerPool=await f.manager.withPool(peer,async pool=>pool);
+  for(const row of [null,{...fresh,status:"suspended"},{...fresh,status:"ready",secretReference:"wrong"},{...fresh,status:"ready",endpointId:"wrong"},{...fresh,status:"ready",locatorId:"wrong"},{...fresh,status:"ready",organizationId:"2"},{...fresh,status:"ready",environment:"staging"},{...fresh,status:"ready",credentialGeneration:10}]){
+   f.registry.set("1",row);
+   await assert.rejects(f.manager.withPool(fresh,work),denied);
+   assert.equal(await f.manager.withPool(peer,async pool=>pool),peerPool);
+   assert.equal(f.manager.snapshot().leases,0);
+  }
+  const read=f.adapters.readRegistry;
+  f.adapters.readRegistry=async(org,signal)=>{if(org==="1")throw Error("private registry error");return read(org,signal);};
+  await assert.rejects(f.manager.withPool(fresh,work),denied);
+  assert.equal(await f.manager.withPool(peer,async pool=>pool),peerPool);
+  f.adapters.readRegistry=read;f.publish(fresh);
+  assert.equal(await f.manager.withPool(fresh,async pool=>pool),p);
+  assert.equal(ran,0);assert.equal(f.created.length,2);
+  assert.equal(f.manager.snapshot().pendingRegistryReads,0);
+ }finally{f.manager.stop();await tick();}
+});
+test("DBT-G2-02 registry recheck denies changed binding during asynchronous pool creation",{timeout:5000},async()=>{
+ const entered=deferred(),hold=deferred();
+ const f=await fixture({},{
+  async createPool(s){if(s.organizationId==="1"){entered.resolve();await hold.promise;}return {org:s.organizationId,generation:s.credentialGeneration,async end(){}};}
+ });
+ const old=await f.route("1","9"),fresh=await f.route("1","10"),peer=await f.route("2");
+ let ran=false;
+ const pending=f.manager.withPool(old,async()=>{ran=true;}).then(()=>null,e=>e);
+ try{
+  await entered.promise;f.publish(fresh);
+  assert.equal(await f.manager.withPool(peer,async p=>p.org),"2");
+  hold.resolve();
+  const error=await pending;
+  if(ran||!error||!denied(error))assert.fail("DBT_REGISTRY_RECHECK_VIOLATION");
+  assert.equal(f.manager.snapshot().leases,0);
+  assert.equal(await f.manager.withPool(fresh,async p=>p.generation),"10");
+  assert.equal(await f.manager.withPool(peer,async p=>p.org),"2");
+  assert.equal(f.manager.snapshot().pendingRegistryReads,0);
+ }finally{hold.resolve();await pending;f.manager.stop();await tick();}
+});
+test("DBT-G2-02 timed out registry read retains bounded lookup capacity until settlement",{timeout:5000},async()=>{
+ const held=deferred(),entered=deferred();let signal,readCount=0;
+ const f=await fixture({registryMs:50,maxLeasesPerTenant:1});
+ const a=await f.route(),b=await f.route("2"),original=f.adapters.readRegistry;
+ f.adapters.readRegistry=async(org,s)=>{
+  if(org==="1"){readCount++;signal=s;entered.resolve();await held.promise;}
+  return original(org,s);
+ };
+ const pending=f.manager.withPool(a,async()=>assert.fail("timed out work")).then(()=>null,e=>e);
+ try{
+  await entered.promise;
+  assert.ok(denied(await pending));assert.equal(signal.aborted,true);
+  assert.equal(f.manager.snapshot().pendingRegistryReads,1);
+  await assert.rejects(f.manager.withPool(a,async()=>assert.fail("over capacity work")),denied);
+  assert.equal(readCount,1);
+  assert.equal(await f.manager.withPool(b,async p=>p.org),"2");
+  assert.equal(f.manager.snapshot().pendingRegistryReads,1);
+  assert.equal(f.manager.snapshot().leases,0);
+  f.adapters.readRegistry=original;held.resolve();await tick();
+  assert.equal(f.manager.snapshot().pendingRegistryReads,0);
+  assert.equal(await f.manager.withPool(a,async p=>p.org),"1");
+ }finally{held.resolve();await pending;f.manager.stop();await tick();}
+});
+test("DBT-G2-02 timed out final registry read releases reserved lease and never delivers late work",{timeout:5000},async()=>{
+ const entered=deferred(),held=deferred();
+ const f=await fixture({registryMs:50}),a=await f.route(),original=f.adapters.readRegistry;
+ let reads=0,ran=false;
+ f.adapters.readRegistry=async(org,s)=>{
+  if(++reads===2){entered.resolve();await held.promise;}
+  return original(org,s);
+ };
+ const pending=f.manager.withPool(a,async()=>{ran=true;}).then(()=>null,e=>e);
+ try{
+  await entered.promise;assert.equal(f.manager.snapshot().leases,1);
+  assert.ok(denied(await pending));assert.equal(f.manager.snapshot().leases,0);
+  assert.equal(f.manager.snapshot().pendingRegistryReads,1);assert.equal(ran,false);
+  held.resolve();await tick();assert.equal(f.manager.snapshot().pendingRegistryReads,0);
+  f.adapters.readRegistry=original;
+  assert.equal(await f.manager.withPool(a,async p=>p.org),"1");
+  assert.equal(ran,false);
+ }finally{held.resolve();await pending;f.manager.stop();await tick();}
 });
