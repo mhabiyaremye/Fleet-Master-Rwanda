@@ -147,7 +147,7 @@ test("DBT-02B rejects a reused pool object and bounds tracked tenant fences",asy
 test("DBT-03B2B3 drain deadline quarantines unresolved lease until confirmed late closure",{timeout:5000},async()=>{
  const entered=deferred(),hold=deferred(),closing=deferred(),closeEntered=deferred(),notice=deferred();
  let signal,alerts=0;
- const f=await fixture({drainMs:30},{
+ const f=await fixture({drainMs:100},{
   onDrainTimeout(){alerts++;notice.resolve();},
   async createPool(s){return {org:s.organizationId,generation:s.credentialGeneration,async end(){
    if(s.organizationId==="1"&&s.credentialGeneration==="1"){closeEntered.resolve();await closing.promise;}
