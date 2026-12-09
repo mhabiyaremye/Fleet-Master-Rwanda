@@ -34,3 +34,5 @@ Exact commit, synthetic tests, screenshots, reviewed logs and evidence in the PR
 
 ## Stack evolution dependency
 Owner proposed TypeScript on both ends, typed query layer, Zod, TanStack Query, optional Zustand, Leaflet, Docker, CI/CD, Sentry, structured logging and daily backups on 2026-12-09. See [STACK_EVOLUTION_ADR.md](STACK_EVOLUTION_ADR.md) for proposed choices, safety gates and sequencing. Finish ADM-01 before adding dependencies; establish TypeScript baseline and validation in narrow PRs, then use Admin directory reads (ADM-03) as first query/cache pilot. Do not displace AUTH gates, alter migrations or introduce other dashboard product features while stabilizing Admin.
+
+The expanded owner stack proposal includes React Hook Form, Tailwind/shadcn, Redis/BullMQ, Socket.IO, PostGIS/TimescaleDB, OpenAPI and Vitest/Supertest/Playwright. The stack ADR addendum defines their conditional adoption, security gates and sequencing. No dependency installation in ADM-01; preserve current tests, security requirements and dashboard order.

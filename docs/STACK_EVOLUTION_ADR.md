@@ -40,3 +40,30 @@ Frontend React/Vite/React Router, JavaScript ESM. Backend Express/Node, CommonJS
 - Sentry scrubbing: https://www.sentry.help/en/articles/13964268-what-are-sentry-s-data-scrubbing-options
 - Prisma alternative advanced PostgreSQL: https://www.prisma.io/docs/orm/contract-authoring/advanced-postgresql
 - Knex transactions: https://knexjs.org/guide/transactions
+
+## Expanded target stack — owner proposal 2026-12-09
+This addendum extends the decisions above; it does not authorize a framework rewrite, installation, provisioning, hosted changes or GPS collection. Predecessor f02b8b7 passed frontend #242 and backend #264; visual review and merge still outstanding. This documentation-only revision needs its own CI evidence.
+
+| Layer | Recommended choice and gate |
+|---|---|
+| Forms | React Hook Form + Zod resolver. Pilot an Admin form after shared validation; retain server-side validation, accessible errors, explicit destructive confirmation, single-flight submissions and uncertain-outcome reconciliation. |
+| UI | Tailwind + shadcn/ui, preferred to MUI for local component ownership and design control. Existing shared tokens and primitives are authoritative until migrated. Test CSS cascade/preflight, bundle size, focus, dialog semantics, keyboard, contrast, long labels, scrolling and all role layouts. No global reset or wholesale replacement in first PR. |
+| Backend | Keep structured Express with TypeScript: routes/controllers, validation, policy, services/use cases, transaction-bound repositories, typed errors and injected dependencies. NestJS remains a separately evaluated alternative; guards and DI do not automatically provide tenant isolation. Do not duplicate or bypass transaction/RLS boundaries. |
+| API | REST + OpenAPI generated from shared Zod contracts where practical; verify generator support, generated client and CI drift checks, versioned error and pagination contracts, document security and role policies. No public sensitive Swagger UI. tRPC not selected for external device/mobile interoperability needs. |
+| Cache and jobs | Redis + BullMQ as target when capacity/operational requirements justify provision. PostgreSQL remains authoritative for records, lifecycle transactions, audit and transactional outbox. Relay after commit; idempotent workers, bounded retry/backoff, dead-letter handling, crash-after-send reconciliation, deduplication and monitoring. Redis cache keys scope org and authority, TTLs and invalidation; separate workloads/eviction and memory budgets, TLS/auth/private access. Rate limiting atomic/shared, before expensive work, bounded and fail-safe on outage. Never rely on Redis for authorization or durable business state. |
+| Realtime | Socket.IO with Redis adapter for multi-instance live GPS, later. Authorize handshake and every subscription/action against current session and membership; server-derived rooms, revocation disconnect, cross-org negative tests, reconnect snapshot/cursor, bounded payload/rate/backpressure. Pub/sub is not durable history. Verify load-balancer affinity for HTTP long polling, or explicitly test WebSocket-only policy and reconnects. |
+| GPS storage | PostGIS for spatial queries; native PostgreSQL time partitioning/indexes baseline. Evaluate TimescaleDB only against actual extension support, RLS compatibility, partition/retention semantics, volume and query plans. No extension installed or provider compatibility assumed. Separate telemetry from transactional tables, tenant-scoped device identities, deduplicated points, bounded ingestion, retention and access policy; no unauthorized collection. |
+| Testing | Preserve existing node:test and Python Chromium checks, including real PostgreSQL integration and RLS tests. Vitest for new TS/frontend units, Supertest for targeted HTTP contracts, Playwright for cross-browser flows (Chromium/Firefox/WebKit), keyboard, long registers, scrolling and actual screenshots. Add alongside current evidence; migrate only with parity, no skipped critical tests. Real Safari device acceptance remains distinct from WebKit emulation. |
+| Ops | Docker, controlled GitHub Actions CI/CD, Pino, privacy-reviewed Sentry, recovery drills and k6 load testing as already defined. No production claim without measured SLOs, RPO/RTO and independently verified tenant isolation. |
+
+### Sequence reconciliation
+Finish overview ADM-01. TS-01 foundation, ZOD-01 shared validation and API contract pilot; ADM-02 shared shell/typography and scoped Tailwind/shadcn pilot; ADM-03 bounded read API, separate Drizzle and TanStack Query pilots; form pilot with React Hook Form. Continue ADM-04–09, authentication security gates and account history/notifications; use durable outbox before introducing BullMQ. Operational prerequisites may be done as independent work items before release. Test tools introduced incrementally without losing coverage. Only when Fleet/Trips requirements, location privacy and capacity model are approved introduce PostGIS, GPS ingestion, Leaflet, Redis adapter and realtime; evaluate TimescaleDB later. Keep the modular monolith and one dashboard at a time. No dependency versions selected until implementation compatibility review.
+
+### Additional official references
+- React Hook Form Zod: https://react-hook-form.com/integrations/zod
+- shadcn existing Vite projects: https://ui.shadcn.com/docs/installation/vite
+- Nest guards: https://docs.nestjs.com/guards
+- OpenAPI: https://spec.openapis.org/oas/
+- BullMQ idempotency: https://docs.bullmq.io/patterns/idempotent-jobs
+- Socket.IO adapter: https://socket.io/docs/v4/redis-adapter/
+- Playwright browsers: https://playwright.dev/docs/browsers
