@@ -67,3 +67,6 @@ Finish overview ADM-01. TS-01 foundation, ZOD-01 shared validation and API contr
 - BullMQ idempotency: https://docs.bullmq.io/patterns/idempotent-jobs
 - Socket.IO adapter: https://socket.io/docs/v4/redis-adapter/
 - Playwright browsers: https://playwright.dev/docs/browsers
+
+## Proposed database isolation evolution — 2026-12-09
+Owner requested a cloud database per customer organization. See [CLOUD_DATABASE_PER_TENANT_ADR.md](CLOUD_DATABASE_PER_TENANT_ADR.md) for dedicated Neon project target, control-plane separation, routing/authority gates, connection pooling and isolated proof-of-concept sequence. This is a proposed change, not an activated migration. Existing shared RLS safeguards and regression tests remain; new typed query and cache pilots depend on verified routing and authority boundaries.
