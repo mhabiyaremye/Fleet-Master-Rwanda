@@ -16,15 +16,21 @@ check() {
     node --test --test-reporter=tap --test-name-pattern="$1" tests/dbt-03a-isolation.integration.test.cjs
 }
 restore() {
-  acl postgres 'REVOKE CONNECT ON DATABASE fmr_dbt_a_test, fmr_dbt_b_test FROM PUBLIC' &&
-  acl fmr_dbt_a_test 'REVOKE CREATE ON SCHEMA public FROM PUBLIC' &&
-  acl fmr_dbt_b_test 'REVOKE CREATE ON SCHEMA public FROM PUBLIC'
+  local failed=0
+  acl postgres 'REVOKE CONNECT ON DATABASE fmr_dbt_a_test, fmr_dbt_b_test FROM PUBLIC' || failed=1
+  acl fmr_dbt_a_test 'REVOKE CREATE ON SCHEMA public FROM PUBLIC' || failed=1
+  acl fmr_dbt_b_test 'REVOKE CREATE ON SCHEMA public FROM PUBLIC' || failed=1
+  return "$failed"
 }
 assert_restored() {
+  local db failed=0 value
   for db in fmr_dbt_a_test fmr_dbt_b_test; do
-    test "$(acl postgres "SELECT NOT has_database_privilege('public','$db','CONNECT')")" = t
-    test "$(acl "$db" "SELECT NOT has_schema_privilege('public','public','CREATE')")" = t
+    value=$(acl postgres "SELECT NOT has_database_privilege('public','$db','CONNECT')") || failed=1
+    test "$value" = t || failed=1
+    value=$(acl "$db" "SELECT NOT has_schema_privilege('public','public','CREATE')") || failed=1
+    test "$value" = t || failed=1
   done
+  return "$failed"
 }
 cleanup() {
   local rc=$?
@@ -53,6 +59,7 @@ expect_failure() {
   # observed unauthorized effective CREATE; setup/timeout errors do not qualify.
   grep -Fx "  error: '$marker'" "$log" || { cat "$log"; return 1; }
   grep -Fx "  code: 'ERR_ASSERTION'" "$log"
+  grep -Fx "  operator: 'fail'" "$log"
   grep -Fx '# fail 1' "$log"
   grep -Fx '# cancelled 0' "$log"
 }
