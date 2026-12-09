@@ -51,3 +51,9 @@ test("hundred accounts render only the first fifteen rows",()=>{
 test("delete confirmation is disabled until exact employee ID is supplied",()=>{const props={confirmation:{action:"delete",user},role:"",busy:false};assert.match(renderToStaticMarkup(createElement(AccountConfirmation,props)),/type="submit"[^>]*disabled=""/);assert.doesNotMatch(renderToStaticMarkup(createElement(AccountConfirmation,{...props,deleteConfirmation:user.employee_id})),/type="submit"[^>]*disabled=""/);});
 
 test("account records preserve explicit semantic cells and visible mobile labels",()=>{const html=renderToStaticMarkup(createElement(AccountList,{status:"pending",users:[user],query:"",role:"all"}));assert.match(html,/fmr-data-table--records/);assert.match(html,/role="table"/);assert.match(html,/role="cell" data-column="id"/);assert.match(html,/class="fmr-data-table__field-label" aria-hidden="true">Employee ID/);assert.equal((html.match(/>Approve<\/span>/g)||[]).length,1);});
+
+test("deactivated accounts render Reactivate and Delete before Details in DOM order",()=>{
+  const html=renderToStaticMarkup(createElement(AccountList,{status:"deactivated",users:[{...user,status:"deactivated",role:"Finance Manager"}],query:"",role:"all"}));
+  assert.match(html,/fmr-admin__row-actions--deactivated/);
+  assert.deepEqual([...html.matchAll(/<span class="fmr-button__label">(Reactivate|Delete|Details)<\/span>/g)].map(m=>m[1]),["Reactivate","Delete","Details"]);
+});

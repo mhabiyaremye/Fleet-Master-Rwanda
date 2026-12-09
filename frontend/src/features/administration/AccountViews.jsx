@@ -37,12 +37,13 @@ export function AccountList({ status, users, query, setQuery, role, setRole, bus
     {id:"id",label:"Employee ID",render:user=>user.employee_id},
     {id:"role",label:"Role",render:user=>user.role||"Not assigned"},
     {id:"status",label:"Status",render:()=> <StatusBadge variant={tones[status]}>{status.charAt(0).toUpperCase()+status.slice(1)}</StatusBadge>},
-    {id:"actions",label:"Actions",render:user=><div className="fmr-admin__row-actions">
-      <Button variant="secondary" size="sm" onClick={()=>setDetail(user)}>Details</Button>
+    {id:"actions",label:"Actions",render:user=><div className={`fmr-admin__row-actions${status==="deactivated"?" fmr-admin__row-actions--deactivated":""}`}>
+      {status!=="deactivated"&&<Button variant="secondary" size="sm" onClick={()=>setDetail(user)}>Details</Button>}
       {status==="pending"&&<><Button variant="success" size="sm" disabled={busy} onClick={()=>onAction("approve",user)}>Approve</Button><Button variant="danger" size="sm" disabled={busy} onClick={()=>onAction("reject",user)}>Reject</Button></>}
       {status==="approved"&&<Button variant="outline" size="sm" disabled={busy||user.role==="admin"} onClick={()=>onAction("deactivate",user)}>Deactivate</Button>}
       {status==="deactivated"&&<Button variant="success" size="sm" disabled={busy} onClick={()=>onAction("reactivate",user)}>Reactivate</Button>}
       {["pending","rejected","deactivated"].includes(status)&&<Button variant="danger" size="sm" disabled={busy||user.role==="admin"} onClick={()=>onAction("delete",user)}>Delete</Button>}
+      {status==="deactivated"&&<Button variant="secondary" size="sm" onClick={()=>setDetail(user)}>Details</Button>}
     </div>},
   ];
   return <section className="fmr-admin__section">

@@ -148,8 +148,12 @@ def capture_record_preview(js,cdp,directory,name,selector):
       const el=document.querySelector(arguments[0]);
       if(!el||!document.querySelector('#dashboard-main')||document.querySelector('input[type=password]'))return null;
       el.scrollIntoView({block:'start'});
-      const r=el.getBoundingClientRect(),x=Math.floor(r.left+scrollX),y=Math.floor(r.top+scrollY);
-      return {x,y,width:Math.ceil(r.right+scrollX)-x,height:Math.ceil(r.bottom+scrollY)-y,scale:1};
+      const r=el.getBoundingClientRect();
+      // Include adjacent page background on desktop Admin captures so a
+      // cropped image cannot be mistaken for an edge-to-edge control.
+      const context=el.closest('.fmr-admin')&&innerWidth>=1157?8:0;
+      const x=Math.max(0,Math.floor(r.left+scrollX)-context),y=Math.max(0,Math.floor(r.top+scrollY)-context);
+      return {x,y,width:Math.min(document.documentElement.scrollWidth,Math.ceil(r.right+scrollX)+context)-x,height:Math.ceil(r.bottom+scrollY)+context-y,scale:1};
     """,selector)
     assert clip and clip["width"]>0 and 0<clip["height"]<=10000,(name,"invalid screenshot bounds",clip)
     target=pathlib.Path(directory)
@@ -291,12 +295,14 @@ def run():
                     until(lambda:js("return document.querySelector('input[name=password]').type==='text'"),"show password")
                     click_label(".fmr-login-options button","Hide password")
                     until(lambda:js("return document.querySelector('input[name=password]').type==='password'"),"hide password")
-        for w,h,mobile in [(320,568,True),(390,844,True),(768,1024,False),(1366,768,False),(1440,900,False)]:
+        for w,h,mobile in [(320,568,True),(390,844,True),(768,1024,False),(1157,768,False),(1280,800,False),(1366,768,False),(1440,900,False)]:
             viewport(w,h,mobile)
             for path,role,token,views in [
                 ("/admin","admin","layout-admin",["Pending users","Approved accounts","Deactivated accounts","Rejected accounts","Overview"]),
                 ("/fleet-manager","Fleet Manager","layout-fleet",["Overview","Trips","Communications","Vehicles","Drivers","Documents","Add Vehicle","Maintenance","Fuel Planning","Financial Requests"]),
             ]:
+                if path!="/admin" and w in (1157,1280):
+                    continue
                 page("/login",".fmr-login-form")
                 js("sessionStorage.setItem('role',arguments[0]);sessionStorage.setItem('token',arguments[1]);",role,token)
                 page(path,".fmr-dashboard__header")
@@ -434,29 +440,49 @@ def run():
                     measure(path+" / "+view,w)
                     if w==1366:
                         assert_action_breakpoint(js,path+" / "+view,w)
-                    if w in (390,1440) and path=="/admin" and view!="Overview":
+                    if path=="/admin" and view!="Overview":
                         key={"Pending users":"pending","Approved accounts":"approved","Deactivated accounts":"deactivated","Rejected accounts":"rejected"}[view]
                         until(lambda:js("return !!document.querySelector('.fmr-data-table--records tbody tr .fmr-admin__row-actions')"),"account register loaded")
                         actions=js("""
-                          const row=document.querySelector('.fmr-data-table--records tbody tr'),group=row.querySelector('.fmr-admin__row-actions'),r=group.getBoundingClientRect(),buttons=[...group.querySelectorAll('button')];
-                          return {labels:buttons.map(b=>b.textContent.trim()),rows:new Set(buttons.map(b=>Math.round(b.getBoundingClientRect().top))).size,height:row.getBoundingClientRect().height,
-                            fits:buttons.every(b=>{const q=b.getBoundingClientRect();return q.left>=r.left-1&&q.right<=r.right+1&&q.height>=44&&b.scrollWidth<=b.clientWidth+1;})};
+                          const row=document.querySelector('.fmr-data-table--records tbody tr'),group=row.querySelector('.fmr-admin__row-actions'),r=group.getBoundingClientRect(),buttons=[...group.querySelectorAll('button')],boxes=buttons.map(b=>b.getBoundingClientRect());
+                          const total=boxes.reduce((sum,b)=>sum+b.width,0)+12*(boxes.length-1);
+                          const scroll=row.closest('.fmr-data-table__scroll'),outer=scroll.getBoundingClientRect(),cell=group.closest('td').getBoundingClientRect(),register=row.closest('.fmr-data-table'),footer=register.querySelector('.fmr-data-table__footer'),pages=footer.querySelector('.fmr-data-table__pages').getBoundingClientRect(),desktop=getComputedStyle(row).display==='table-row';
+                          return {labels:buttons.map(b=>b.textContent.trim()),rows:new Set(boxes.map(b=>Math.round(b.top))).size,height:row.getBoundingClientRect().height,
+                            inline:total<=r.width+1,layout:getComputedStyle(group).display,
+                            contained:scroll.scrollWidth<=scroll.clientWidth+1&&r.right<=outer.right-10&&r.left>=outer.left+10,
+                            desktop, trailingInset:Math.round(cell.right-r.right), footerInset:Math.round(footer.getBoundingClientRect().right-pages.right),
+                            desktopSpacing:!desktop||(cell.right-r.right>=35&&outer.right-r.right>=35&&footer.getBoundingClientRect().right-pages.right>=27),
+                            deactivatedArrangement:boxes.length===3&&Math.abs(boxes[2].width-r.width)<=2&&boxes[2].top>=Math.max(boxes[0].bottom,boxes[1].bottom)+11&&(r.width>=252?Math.abs(boxes[0].top-boxes[1].top)<=1&&boxes[1].left-boxes[0].right>=11&&Math.abs(boxes[0].width-boxes[1].width)<=2:boxes[1].top>=boxes[0].bottom+11&&Math.abs(boxes[0].width-r.width)<=2&&Math.abs(boxes[1].width-r.width)<=2),
+                            ordered:boxes.every((b,i)=>!i||(Math.abs(b.top-boxes[i-1].top)<1?b.left-boxes[i-1].right>=11:b.top-boxes[i-1].bottom>=11&&Math.abs(b.left-r.left)<=2)),
+                            fits:buttons.every((b,i)=>{const q=boxes[i],l=b.querySelector('.fmr-button__label');return q.left>=r.left-1&&q.right<=r.right+1&&q.height>=44&&b.scrollWidth<=b.clientWidth+1&&l.scrollWidth<=l.clientWidth+1;})};
                         """)
-                        expected={"pending":["Details","Approve","Reject","Delete"],"approved":["Details","Deactivate"],"deactivated":["Details","Reactivate","Delete"],"rejected":["Details","Delete"]}[key]
-                        assert actions["labels"]==expected and actions["fits"],(key,w,actions)
+                        expected={"pending":["Details","Approve","Reject","Delete"],"approved":["Details","Deactivate"],"deactivated":["Reactivate","Delete","Details"],"rejected":["Details","Delete"]}[key]
+                        assert actions["labels"]==expected and actions["fits"] and actions["ordered"] and actions["contained"] and actions["desktopSpacing"],(key,w,actions)
+                        if key=="deactivated" and actions["desktop"]:
+                            assert actions["rows"]==2,(key,w,"desktop two-row arrangement",actions)
+                        print("ADMIN_REGISTER_GUTTERS",key,w,actions["desktop"],actions["trailingInset"],actions["footerInset"],flush=True)
+                        if key=="deactivated":
+                            assert actions["layout"]=="grid" and actions["deactivatedArrangement"],(key,w,"Reactivate and Delete above Details",actions)
+                        else:
+                            assert actions["layout"]=="flex",(key,w,actions)
+                            if actions["inline"]:
+                                assert actions["rows"]==1,(key,w,"unnecessary wrap",actions)
                         if w==1440:
-                            assert actions["rows"]<=2 and actions["height"]<=150,(key,w,"desktop record density",actions)
-                        capture_record_preview(js,cdp,os.environ.get("FMR_DASHBOARD_SCREENSHOT_DIR"),f"register-admin-{key}-{w}",".fmr-data-table--records")
-                        if key=="pending":
-                            # Open and cancel each existing destructive/approval confirmation;
-                            # never submit a write in this synthetic frontend suite.
-                            for action in ("Approve","Reject","Delete"):
+                            assert actions["rows"]<=(2 if key in ("pending","deactivated") else 1) and actions["height"]<=150,(key,w,"desktop record density",actions)
+                        if w in (390,1157,1280,1366,1440):
+                            capture_record_preview(js,cdp,os.environ.get("FMR_DASHBOARD_SCREENSHOT_DIR"),f"register-admin-{key}-{w}",".fmr-data-table--records")
+                        if w in (390,1366,1440):
+                            # Check every available action without ever submitting a mutation.
+                            for action in expected:
                                 click_label(".fmr-admin__row-actions button",action)
-                                until(lambda:js("return document.querySelector('dialog[open] h2')?.textContent===arguments[0]",action+" account"),action+" confirmation")
-                                assert js("return document.querySelector('dialog[open]').textContent.includes('TEST-pending') && document.querySelector('dialog[open] button[type=submit]')?.textContent.includes(arguments[0])",action.lower()),(action,"confirmation identity")
+                                heading="Account details" if action=="Details" else action+" account"
+                                until(lambda:js("return document.querySelector('dialog[open] h2')?.textContent===arguments[0]",heading),action+" dialog")
+                                assert js("return document.querySelector('dialog[open]').textContent.includes(arguments[0])","TEST-"+key),(action,"selected identity")
+                                if action!="Details":
+                                    assert js("return document.querySelector('dialog[open] button[type=submit]')?.textContent.includes(arguments[0])",action.lower()),(action,"confirmation action")
                                 if action in ("Approve","Delete"):
                                     assert js("return document.querySelector('dialog[open] button[type=submit]').disabled"),(action,"required confirmation")
-                                click_label("dialog[open] button","Cancel")
+                                click_label("dialog[open] button","Close" if action=="Details" else "Cancel")
                                 until(lambda:js("return !document.querySelector('dialog[open]') && document.activeElement?.textContent.trim()===arguments[0]",action),"account action focus restored")
                     if w in (390,1440) and path=="/fleet-manager" and view in ("Vehicles","Drivers"):
                         comparison=js("""
