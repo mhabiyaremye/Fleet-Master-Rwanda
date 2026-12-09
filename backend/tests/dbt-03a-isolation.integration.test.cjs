@@ -528,3 +528,71 @@ test("DBT-03B2B real B lock timeout releases lease and destroys backend while A 
   });
  }finally{await Promise.all([restoreProbe("a"),restoreProbe("b")]);}
 });
+
+test("DBT-03B2B2 explicit caller cancellation rolls back real staged write and closes backend while peer serves",{timeout:15000},async()=>{
+ const controller=new AbortController(),gate=deferredB2B();
+ let pid,observed,first=true;
+ try{
+  await withB1({afterWrite:async(org,p,signal)=>{
+   if(org==="2"&&first){first=false;pid=p;observed=signal;await gate.promise;}
+  }},async f=>{
+   const pending=outcomeB2B(f.execute("2","admin-write-probe",controller.signal));
+   try{
+    await pollB2B(()=>pid!==undefined,"B staged write not reached");
+    await use("b",async c=>{
+     const row=(await c.query("SELECT state,xact_start IS NOT NULL AS in_tx FROM pg_stat_activity WHERE pid=$1",[pid])).rows[0];
+     assert.deepEqual(row,{state:"idle in transaction",in_tx:true});
+    });
+    assert.equal(await probeValue("b"),"locator-b");
+    controller.abort();
+    assert.equal(observed.aborted,true);
+    assert.equal(f.poolManager.snapshot().leases,1);
+    assert.equal(await f.execute("1"),"committed");
+    assert.equal(f.poolManager.snapshot().leases,1);
+   }finally{gate.resolve();const result=await pending;assert.ok(routeDenied(result.error));}
+   assert.equal(f.poolManager.snapshot().leases,0);
+   assert.equal(await probeValue("b"),"locator-b");
+   await pollB2B(async()=>!(await backendExistsB2("b",pid)),"cancelled backend remained visible");
+   assert.equal(await f.execute("2"),"committed");
+   assert.notEqual(lastWritePidB2(f,"2"),pid);
+   assert.equal(f.poolManager.snapshot().leases,0);
+   assert.equal(await probeValue("a"),"dbt-03b1-committed");
+   assert.equal(await probeValue("b"),"dbt-03b1-committed");
+  });
+ }finally{await Promise.all([restoreProbe("a"),restoreProbe("b")]);}
+});
+test("DBT-03B2B2 actual PostgreSQL statement timeout rolls back staged write and closes backend",{timeout:15000},async()=>{
+ let pid;
+ try{
+  await withB1({statementWait:"2",afterWrite:async(org,p)=>{if(org==="2")pid=p;}},async f=>{
+   await use("b",async witness=>{
+    await witness.query("SELECT pg_advisory_lock(83033)");
+    const pending=outcomeB2B(f.execute("2"));
+    const waiting=async()=>pid!==undefined&&(await witness.query(
+     "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=$1 AND state='active' AND wait_event_type='Lock' AND wait_event='advisory') AS waiting",[pid]
+    )).rows[0].waiting;
+    try{
+     await pollB2B(waiting,"B never reached statement lock wait",1000);
+     assert.equal(await probeValue("b"),"locator-b");
+     assert.equal(await f.execute("1"),"committed");
+     assert.equal(await waiting(),true);
+     const failed=await pending;
+     assert.ok(routeDenied(failed.error));
+     assert.ok(f.events.includes("probe-statement-error:57014"),"expected server statement cancellation SQLSTATE");
+     assert.equal(f.poolManager.snapshot().leases,0);
+     assert.equal(await probeValue("b"),"locator-b");
+     await pollB2B(async()=>!(await backendExistsB2("b",pid)),"timed-out backend remained visible");
+    }finally{
+     await witness.query("SELECT pg_advisory_unlock(83033)");
+     await pending;
+    }
+   });
+   const previous=pid;
+   assert.equal(await f.execute("2"),"committed");
+   assert.notEqual(lastWritePidB2(f,"2"),previous);
+   assert.equal(f.poolManager.snapshot().leases,0);
+   assert.equal(await probeValue("a"),"dbt-03b1-committed");
+   assert.equal(await probeValue("b"),"dbt-03b1-committed");
+  });
+ }finally{await Promise.all([restoreProbe("a"),restoreProbe("b")]);}
+});
