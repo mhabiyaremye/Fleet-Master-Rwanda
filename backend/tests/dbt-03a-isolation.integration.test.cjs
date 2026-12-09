@@ -718,3 +718,58 @@ test("DBT-03B2B4 logical rotation overlaps real backends, denies stale work, rol
   });
  }finally{await Promise.all([restoreProbe("a"),restoreProbe("b")]);}
 });
+
+test("DBT-03B2B5 disposable role quota denial preserves peer runner and recovers after slot release",{timeout:15000},async()=>{
+ const opened=[];
+ try{
+  await withB1({observeCheckoutError:true,clock:()=>0},async f=>{
+   assert.equal(await f.execute("1"),"committed");
+   const a=lastWritePidB2(f,"1"),peerPool=f.livePools[0];
+   try{
+    // Use only the fixed, existing CI fixture quota; never change it.
+    for(let i=0;i<3;i++){
+     const c=new Client(config("b","b"));opened.push(c);await c.connect();
+    }
+    const witness=opened[0];
+    const roleCount=async()=>(await witness.query(
+     "SELECT count(*)::int AS n FROM pg_stat_activity WHERE usename=current_user AND datname=current_database() AND backend_type='client backend'"
+    )).rows[0].n;
+    assert.equal((await witness.query("SELECT rolconnlimit FROM pg_roles WHERE rolname=current_user")).rows[0].rolconnlimit,3);
+    assert.equal(await roleCount(),3);
+    const visibleB=()=>transaction(witness,async()=>{await scope(witness,"b");return (await read(witness)).rows[0].value;});
+    assert.equal(await visibleB(),"locator-b");
+    const before=f.events.length;
+    await assert.rejects(f.execute("2"),routeDenied);
+    assert.deepEqual(f.events.slice(before),["checkout-capacity-denied"]);
+    assert.equal(f.poolManager.snapshot().leases,0);
+    assert.equal(f.livePools.length,2);
+    const recoveringPool=f.livePools[1];
+    assert.equal(recoveringPool.totalCount,0);
+    assert.equal(recoveringPool.waitingCount,0);
+    assert.equal(await roleCount(),3);
+    assert.equal(await visibleB(),"locator-b");
+    assert.equal(await f.execute("1"),"committed");
+    assert.equal(lastWritePidB2(f,"1"),a);
+    assert.equal(peerPool.totalCount,1);
+    assert.equal(await roleCount(),3);
+    assert.equal(await probeValue("a"),"dbt-03b1-committed");
+    const released=opened.at(-1);
+    await released.end();opened.pop();
+    await pollB2B(async()=>await roleCount()===2,"released fixture connection remained visible");
+    assert.equal(await f.execute("2"),"committed");
+    assert.equal(recoveringPool.totalCount,1);
+    assert.equal(f.livePools.length,2);
+    assert.equal(await roleCount(),3);
+    assert.equal(await visibleB(),"dbt-03b1-committed");
+    assert.equal(await f.execute("1"),"committed");
+    assert.equal(lastWritePidB2(f,"1"),a);
+    assert.equal(f.poolManager.snapshot().ready,2);
+    assert.equal(f.poolManager.snapshot().leases,0);
+    assert.equal(f.events.filter(e=>e==="checkout-capacity-denied").length,1);
+   }finally{await Promise.all(opened.splice(0).map(c=>c.end()));}
+  });
+ }finally{
+  await Promise.all(opened.splice(0).map(c=>c.end()));
+  await Promise.all([restoreProbe("a"),restoreProbe("b")]);
+ }
+});

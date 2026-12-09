@@ -32,7 +32,12 @@ async function createFixture(config,options={}){
   async readAuthority(proof,org,signal){active(signal);return proof==="proof-"+org?{...authority.get(org)}:null;},
   async readRegistry(org,signal){active(signal);return registry.get(org);},
   async checkout(pool,signal){
-   active(signal);const c=await pool.connect();
+   active(signal);let c;
+   try{c=await pool.connect();}
+   catch(error){
+    if(options.observeCheckoutError)events.push(error?.code==="53300"?"checkout-capacity-denied":"checkout-other-error");
+    throw error;
+   }
    if(signal.aborted){c.release(true);deny();}
    return c;
   },
