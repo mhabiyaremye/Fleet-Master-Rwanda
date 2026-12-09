@@ -1,12 +1,14 @@
 "use strict";
 
 const path = require("node:path");
+const { existsSync } = require("node:fs");
 const { loadEnvFile } = require("node:process");
 const { spawnSync } = require("node:child_process");
 
 const backendDirectory = path.resolve(__dirname, "..");
 
 const integrationSuites = {
+  "dbt-03a": { file: "tests/dbt-03a-isolation.integration.test.cjs", environment: { RUN_DBT_03A_INTEGRATION: "1" } },
   "opaque-sessions": { file: "tests/opaque-session.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_OPAQUE_SESSION_INTEGRATION: "1" } },
   "tenant-browser": { file: "tests/tenant-browser.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_TENANT_BROWSER_INTEGRATION: "1" } },
   "operational-rls": { file: "tests/operational-rls.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_OPERATIONAL_RLS_INTEGRATION: "1" } },
@@ -83,7 +85,13 @@ function createIntegrationPlan(suiteName, environment) {
   validateDatabaseConfiguration(environment);
 
   const suite = integrationSuites[suiteName];
-  const testEnvironment = { ...environment, ...suite.environment };
+  // DBT fixture credentials are fixed in its test file. Do not forward
+  // application secrets, bootstrap passwords, PG* or Node startup overrides.
+  const testEnvironment = suiteName === "dbt-03a"
+    ? { PATH: environment.PATH, CI: environment.CI, db_host: environment.db_host,
+        db_port: environment.db_port, FMR_DBT_POSTGRES_PORT: environment.FMR_DBT_POSTGRES_PORT,
+        ...suite.environment }
+    : { ...environment, ...suite.environment };
 
   if (suite.database) {
     testEnvironment.DB_NAME = suite.database;
@@ -126,7 +134,14 @@ function runIntegrationSuite(suiteName, environment, launchProcess = spawnSync) 
 
 if (require.main === module) {
   try {
-    loadEnvFile(path.resolve(backendDirectory, "../.env"));
+    if (process.argv[2] === "dbt-03a") {
+      if (existsSync(path.resolve(backendDirectory, "../.env")) ||
+          existsSync(path.resolve(backendDirectory, ".env"))) {
+        throw new Error("DBT runtime must run before owner environment file exists.");
+      }
+    } else {
+      loadEnvFile(path.resolve(backendDirectory, "../.env"));
+    }
     process.exitCode = runIntegrationSuite(process.argv[2], process.env);
   } catch (error) {
     console.error(error.message);

@@ -1,0 +1,249 @@
+"use strict";
+const {test}=require("node:test");
+const assert=require("node:assert/strict");
+const {Client,Pool}=require("pg");
+const {existsSync}=require("node:fs");
+const {resolve}=require("node:path");
+const {randomUUID}=require("node:crypto");
+const {setTimeout:delay}=require("node:timers/promises");
+
+function config(tenant,database){
+ // Never load a URL, host, password or database name from application config.
+ assert.equal(process.env.CI,"true","CI-only disposable service");
+ assert.equal(existsSync(resolve(__dirname,"../../.env")),false,"owner environment file must not exist");
+ assert.equal(existsSync(resolve(__dirname,"../.env")),false,"backend environment file must not exist");
+ for(const key of Object.keys(process.env))assert.ok(["PATH","CI","db_host","db_port","FMR_DBT_POSTGRES_PORT","RUN_DBT_03A_INTEGRATION","NODE_TEST_CONTEXT","NODE_TEST_WORKER_ID"].includes(key),"unexpected runtime environment variable: "+key);
+ assert.equal(process.env.RUN_DBT_03A_INTEGRATION,"1");
+ assert.ok(!process.env.DATABASE_URL);
+ assert.equal(process.env.db_host,"127.0.0.1");
+ assert.equal(process.env.DB_HOST??process.env.db_host,"127.0.0.1");
+ const port=Number(process.env.FMR_DBT_POSTGRES_PORT);
+ assert.ok(Number.isInteger(port)&&port>1024&&port<=65535);
+ assert.notEqual(port,Number(process.env.db_port||5432));
+ assert.ok(["a","b"].includes(tenant));
+ assert.ok(["a","b"].includes(database));
+ return {host:"127.0.0.1",port,user:"fmr_dbt_"+tenant,password:"ci_only_dbt_"+tenant+"_password",
+  database:"fmr_dbt_"+database+"_test",ssl:false,connectionTimeoutMillis:3000,
+  statement_timeout:3000,query_timeout:5000,application_name:"fmr-dbt-03a-ci"};
+}
+async function use(tenant,work){
+ const c=new Client(config(tenant,tenant));
+ try{
+  await c.connect();
+  const identity=(await c.query("SELECT current_database() AS db,current_user AS role")).rows[0];
+  assert.deepEqual(identity,{db:"fmr_dbt_"+tenant+"_test",role:"fmr_dbt_"+tenant});
+  return await work(c);
+ }finally{await c.end();}
+}
+const org=t=>t==="a"?"1":"2";
+const other=t=>t==="a"?"b":"a";
+async function scope(c,t){await c.query("SELECT set_config('fmr.organization_id',$1,true)",[org(t)]);}
+const sqlstate=code=>e=>e.code===code;
+const read=c=>c.query("SELECT record_id,organization_id,value FROM dbt_fixture.probes ORDER BY record_id");
+async function transaction(c,work){
+ await c.query("BEGIN");
+ try{return await work(c);}finally{await c.query("ROLLBACK");}
+}
+test("DBT-03A separate database markers and duplicate membership IDs",async()=>{
+ for(const t of ["a","b"])await use(t,async c=>{
+  assert.deepEqual((await c.query("SELECT environment,organization_id,locator_id,endpoint_id FROM dbt_fixture.identity_marker")).rows,
+   [{environment:"test",organization_id:org(t),locator_id:"locator-"+t,endpoint_id:"endpoint-"+t}]);
+  assert.deepEqual((await c.query("SELECT membership_id,organization_id,user_id,role,status,version FROM dbt_fixture.memberships")).rows,
+   [{membership_id:"7",organization_id:org(t),user_id:3,role:"admin",status:"approved",version:"1"}]);
+ });
+});
+test("DBT-03A each authenticated credential is denied CONNECT to the other database",async()=>{
+ for(const t of ["a","b"]){
+  await use(t,async own=>assert.equal((await own.query("SELECT 1 AS ok")).rows[0].ok,1));
+  const c=new Client(config(t,other(t)));
+  try{
+   let failure;
+   try{await c.connect();}catch(error){failure=error;}
+   if(!failure)assert.fail("DBT_CONNECT_DENIAL_VIOLATION "+t+"->"+other(t));
+   assert.equal(failure.code,"42501","expected PostgreSQL CONNECT permission denial");
+   assert.match(failure.message,/permission denied for database/);
+  }finally{await c.end();}
+ }
+});
+test("DBT-03A restricted login is not owner, superuser, bypass role or member of peer role",async()=>{
+ for(const t of ["a","b"])await use(t,async c=>{
+  const r=(await c.query("SELECT rolsuper,rolbypassrls,rolcreaterole,rolcreatedb,rolreplication,rolinherit,rolcanlogin FROM pg_roles WHERE rolname=current_user")).rows[0];
+  assert.deepEqual(r,{rolsuper:false,rolbypassrls:false,rolcreaterole:false,rolcreatedb:false,rolreplication:false,rolinherit:false,rolcanlogin:true});
+  const p=(await c.query("SELECT pg_has_role(current_user,$1,'MEMBER') AS peer, pg_has_role(current_user,'postgres','MEMBER') AS bootstrap, pg_get_userbyid(datdba)=current_user AS owner FROM pg_database WHERE datname=current_database()",["fmr_dbt_"+other(t)])).rows[0];
+  assert.deepEqual(p,{peer:false,bootstrap:false,owner:false});
+  await assert.rejects(c.query("SET ROLE postgres"),sqlstate("42501"));
+  await assert.rejects(c.query("SET ROLE fmr_dbt_"+other(t)),sqlstate("42501"));
+ });
+});
+test("DBT-03A runtime cannot alter marker, local membership, schema or bypass RLS",async()=>{
+ for(const t of ["a","b"])await use(t,async c=>{
+  for(const sql of ["UPDATE dbt_fixture.identity_marker SET locator_id='forged'","DELETE FROM dbt_fixture.identity_marker",
+   "UPDATE dbt_fixture.memberships SET role='Driver'","ALTER TABLE dbt_fixture.probes DISABLE ROW LEVEL SECURITY",
+   "CREATE TABLE dbt_fixture.bad(id int)","CREATE TABLE public.bad(id int)","TRUNCATE dbt_fixture.probes"])
+   await assert.rejects(c.query(sql),sqlstate("42501"));
+  const r=(await c.query("SELECT relrowsecurity,relforcerowsecurity,pg_get_userbyid(relowner)=current_user AS owner FROM pg_class WHERE oid='dbt_fixture.probes'::regclass")).rows[0];
+  assert.deepEqual(r,{relrowsecurity:true,relforcerowsecurity:true,owner:false});
+ });
+});
+test("DBT-03A no scope or foreign scope reads nothing; own scope sees only local duplicate ID",async()=>{
+ for(const t of ["a","b"])await use(t,async c=>{
+  assert.equal((await read(c)).rowCount,0);
+  await transaction(c,async()=>{
+   await scope(c,other(t));assert.equal((await read(c)).rowCount,0);
+   assert.equal((await c.query("UPDATE dbt_fixture.probes SET value='foreign' WHERE record_id=1")).rowCount,0);
+   await scope(c,t);
+   assert.deepEqual((await read(c)).rows,[{record_id:"1",organization_id:org(t),value:"locator-"+t}]);
+  });
+ });
+});
+test("DBT-03A foreign organization writes denied even with forged scope",async()=>{
+ for(const t of ["a","b"])await use(t,async c=>{
+  await transaction(c,async()=>{
+   await scope(c,t);
+   await assert.rejects(c.query("INSERT INTO dbt_fixture.probes VALUES (2,$1,'bad')",[org(other(t))]),e=>["42501","23514"].includes(e.code));
+  });
+  await transaction(c,async()=>{
+   await scope(c,other(t));
+   await assert.rejects(c.query("INSERT INTO dbt_fixture.probes VALUES (2,$1,'bad')",[org(other(t))]),sqlstate("23514"));
+  });
+ });
+});
+test("DBT-03A parallel writes with duplicate record IDs commit independently and restore fixture",async()=>{
+ async function change(t,value){
+  await use(t,async c=>{await c.query("BEGIN");await scope(c,t);
+   assert.equal((await c.query("UPDATE dbt_fixture.probes SET value=$1 WHERE record_id=1",[value])).rowCount,1);
+   assert.equal((await c.query("COMMIT")).command,"COMMIT");});
+ }
+ try{
+  await Promise.all([change("a","changed-a"),change("b","changed-b")]);
+  await Promise.all(["a","b"].map(t=>use(t,c=>transaction(c,async()=>{
+   await scope(c,t);assert.equal((await read(c)).rows[0].value,"changed-"+t);
+  }))));
+ }finally{await Promise.all([change("a","locator-a"),change("b","locator-b")]);}
+});
+test("DBT-03A rollback and read-only enforcement preserve data",async()=>{
+ for(const t of ["a","b"])await use(t,async c=>{
+  await transaction(c,async()=>{await scope(c,t);await c.query("UPDATE dbt_fixture.probes SET value='rolled-back' WHERE record_id=1");});
+  await c.query("BEGIN READ ONLY");
+  try{await scope(c,t);assert.equal((await read(c)).rows[0].value,"locator-"+t);
+   await assert.rejects(c.query("UPDATE dbt_fixture.probes SET value='bad'"),sqlstate("25006"));
+  }finally{await c.query("ROLLBACK");}
+  await transaction(c,async()=>{await scope(c,t);assert.equal((await read(c)).rows[0].value,"locator-"+t);});
+ });
+});
+test("DBT-03A same pooled connection resets transaction-local scope after commit and rollback",async()=>{
+ const pool=new Pool({...config("a","a"),max:1});
+ try{
+  let pid;
+  for(const end of ["COMMIT","ROLLBACK"]){
+   const c=await pool.connect();
+   try{
+    const before=(await c.query("SELECT pg_backend_pid() AS pid,NULLIF(current_setting('fmr.organization_id',true),'') AS scope")).rows[0];
+    if(pid!==undefined)assert.equal(before.pid,pid);pid=before.pid;assert.equal(before.scope,null);
+    await c.query("BEGIN");await scope(c,"a");assert.equal((await read(c)).rowCount,1);await c.query(end);
+   }finally{c.release();}
+  }
+  const after=(await pool.query("SELECT pg_backend_pid() AS pid,NULLIF(current_setting('fmr.organization_id',true),'') AS scope")).rows[0];
+  assert.deepEqual(after,{pid,scope:null});assert.equal((await pool.query("SELECT * FROM dbt_fixture.probes")).rowCount,0);
+ }finally{await pool.end();}
+});
+test("DBT-03A PostgreSQL statement deadline cancels work and rollback restores usable client",async()=>{
+ await use("a",async c=>{
+  await transaction(c,async()=>{
+   await c.query("SET LOCAL statement_timeout='50ms'");
+   await assert.rejects(c.query("SELECT pg_sleep(1)"),sqlstate("57014"));
+  });
+  assert.equal((await c.query("SELECT 1 AS ok")).rows[0].ok,1);
+ });
+});
+
+test("DBT-03A PUBLIC database ACL denies CONNECT and TEMP, only own login can connect",async()=>{
+ for(const t of ["a","b"])await use(t,async c=>{
+  const rows=(await c.query("SELECT datname,has_database_privilege(current_user,oid,'CONNECT') AS connect,has_database_privilege(current_user,oid,'TEMP') AS temp,has_database_privilege(current_user,oid,'CREATE') AS create_priv,(has_database_privilege('public',oid,'CONNECT') OR has_database_privilege('public',oid,'TEMP') OR has_database_privilege('public',oid,'CREATE')) AS public_access FROM pg_database WHERE datname IN ('postgres','template1','fmr_dbt_a_test','fmr_dbt_b_test') ORDER BY datname")).rows;
+  assert.equal(rows.length,4);
+  for(const r of rows)assert.deepEqual(r,{datname:r.datname,connect:r.datname==="fmr_dbt_"+t+"_test",temp:false,create_priv:false,public_access:false});
+  await assert.rejects(c.query("CREATE TEMP TABLE dbt_bad(id int)"),sqlstate("42501"));
+ });
+});
+test("DBT-03A public schema denies both usage and creation and protects sentinel reads",async()=>{
+ for(const t of ["a","b"])await use(t,async c=>{
+  const row=(await c.query("SELECT has_schema_privilege(current_user,oid,'USAGE') AS usage,has_schema_privilege(current_user,oid,'CREATE') AS create_priv,(has_schema_privilege('public',oid,'USAGE') OR has_schema_privilege('public',oid,'CREATE')) AS public_access FROM pg_namespace WHERE nspname='public'")).rows[0];
+  if(row.create_priv)assert.fail("DBT_SCHEMA_CREATE_VIOLATION "+t);
+  assert.deepEqual(row,{usage:false,create_priv:false,public_access:false});
+  await assert.rejects(c.query("SELECT * FROM public.dbt_public_sentinel"),sqlstate("42501"));
+  await assert.rejects(c.query("CREATE TABLE public.dbt_bad(id int)"),sqlstate("42501"));
+ });
+});
+test("DBT-03A runtime has no direct or transitive parent role membership",async()=>{
+ for(const t of ["a","b"])await use(t,async c=>{
+  const parents=(await c.query("SELECT rolname,pg_has_role(current_user,oid,'MEMBER') AS member,pg_has_role(current_user,oid,'USAGE') AS inherit_path,pg_has_role(current_user,oid,'SET') AS set_path FROM pg_roles WHERE rolname<>current_user AND (pg_has_role(current_user,oid,'MEMBER') OR pg_has_role(current_user,oid,'USAGE') OR pg_has_role(current_user,oid,'SET')) ORDER BY rolname")).rows;
+  assert.deepEqual(parents,[]);
+  assert.equal((await c.query("SELECT session_user=current_user AS same_role")).rows[0].same_role,true);
+ });
+});
+test("DBT-03A catalog visibility deliberately exposes only synthetic names and masked credentials",async()=>{
+ for(const t of ["a","b"])await use(t,async c=>{
+  assert.deepEqual((await c.query("SELECT datname FROM pg_database ORDER BY datname")).rows.map(r=>r.datname),["fmr_dbt_a_test","fmr_dbt_b_test","postgres","template0","template1"]);
+  const roles=(await c.query("SELECT rolname,rolpassword FROM pg_roles ORDER BY rolname")).rows;
+  const allowed=["fmr_dbt_a","fmr_dbt_b","postgres","pg_checkpoint","pg_create_subscription","pg_database_owner","pg_execute_server_program","pg_monitor","pg_read_all_data","pg_read_all_settings","pg_read_all_stats","pg_read_server_files","pg_signal_backend","pg_stat_scan_tables","pg_use_reserved_connections","pg_write_all_data","pg_write_server_files"].sort();
+  assert.deepEqual(roles.map(r=>r.rolname).sort(),allowed);
+  assert.ok(roles.every(r=>r.rolpassword==="********"||r.rolpassword===null));
+  await assert.rejects(c.query("SELECT rolpassword FROM pg_authid"),sqlstate("42501"));
+  const descriptions=(await c.query("SELECT objoid,description FROM pg_shdescription WHERE (classoid='pg_database'::regclass AND objoid IN (SELECT oid FROM pg_database WHERE datname IN ('fmr_dbt_a_test','fmr_dbt_b_test'))) OR (classoid='pg_authid'::regclass AND objoid IN (SELECT oid FROM pg_roles WHERE rolname IN ('fmr_dbt_a','fmr_dbt_b')))")).rows;
+  assert.deepEqual(descriptions,[]);
+ });
+});
+test("DBT-03A active peer query text hidden in pg_stat_activity and pg_stat_get_activity",async()=>{
+ for(const t of ["a","b"])await use(t,async viewer=>use(other(t),async peer=>use(other(t),async witness=>{
+  const sentinel="dbt-peer-"+randomUUID(),pid=(await peer.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+  // Witness holds a database-local advisory lock; peer stays active until released.
+  await witness.query("SELECT pg_advisory_lock(83003)");
+  const pending=peer.query("SELECT pg_advisory_lock(83003) /* "+sentinel+" */");
+  // Attach rejection handler immediately; never leave a detached query.
+  const settled=pending.then(()=>({ok:true}),error=>({ok:false,error}));
+  async function active(){
+   const row=(await witness.query("SELECT state,query,wait_event_type FROM pg_stat_activity WHERE pid=$1",[pid])).rows[0];
+   return row?.state==="active"&&row.query?.includes(sentinel)&&row.wait_event_type==="Lock";
+  }
+  try{
+   const deadline=Date.now()+1800;
+   while(!(await active())){assert.ok(Date.now()<deadline,"peer query never became active");await delay(20);}
+   for(const sql of ["SELECT query FROM pg_stat_activity WHERE pid=$1","SELECT query FROM pg_stat_get_activity($1::integer)"]){
+    const rows=(await viewer.query(sql,[pid])).rows;
+    assert.equal(rows.length,1);
+    assert.ok(rows[0].query===null||rows[0].query==="<insufficient privilege>","active peer query text must be redacted");
+   }
+   assert.equal(await active(),true,"peer query must remain active during inspection");
+   assert.equal((await viewer.query("SELECT count(*)::int AS n FROM pg_extension WHERE extname='pg_stat_statements'")).rows[0].n,0);
+  }finally{
+   await witness.query("SELECT pg_advisory_unlock(83003)");
+   const result=await settled;
+   if(!result.ok)throw result.error;
+   await peer.query("SELECT pg_advisory_unlock(83003)");
+  }
+ })));
+});
+test("DBT-03A owner default privileges cannot grant future fixture objects to PUBLIC or runtime",async()=>{
+ for(const t of ["a","b"])await use(t,async c=>{
+  const rows=(await c.query("SELECT pg_get_userbyid(d.defaclrole) AS owner,d.defaclnamespace::int AS namespace,d.defaclobjtype AS kind,x.grantee=d.defaclrole AS owner_only FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) x ORDER BY kind")).rows;
+  assert.ok(rows.length>0);
+  assert.ok(rows.every(r=>r.owner==="postgres"&&r.namespace===0&&["f","T"].includes(r.kind)&&r.owner_only));
+  assert.deepEqual([...new Set(rows.map(r=>r.kind))].sort(),["T","f"]);
+  assert.equal((await c.query("SELECT count(*)::int AS n FROM pg_default_acl WHERE defaclrole<>(SELECT oid FROM pg_roles WHERE rolname='postgres') OR defaclnamespace<>0 OR defaclobjtype NOT IN ('f','T')")).rows[0].n,0);
+ });
+});
+test("DBT-03A no inherited role/database defaults or contaminated fresh tenant context",async()=>{
+ for(const t of ["a","b"])await use(t,async c=>{
+  const settings=(await c.query("SELECT setconfig FROM pg_db_role_setting WHERE (setdatabase=0 OR setdatabase=(SELECT oid FROM pg_database WHERE datname=current_database())) AND (setrole=0 OR setrole=(SELECT oid FROM pg_roles WHERE rolname=current_user))")).rows;
+  assert.deepEqual(settings,[]);
+  const state=(await c.query("SELECT current_user=session_user AS same_role,current_setting('row_security') AS rls,current_setting('search_path') AS path,NULLIF(current_setting('fmr.organization_id',true),'') AS org,NULLIF(current_setting('fmr.membership_id',true),'') AS membership")).rows[0];
+  assert.deepEqual(state,{same_role:true,rls:"on",path:'"$user", public',org:null,membership:null});
+  // Marker remains provisioner-owned and independent of session GUCs.
+  await transaction(c,async()=>{
+   await scope(c,other(t));
+   await c.query("SELECT set_config('fmr.membership_id','99',true)");
+   assert.equal((await c.query("SELECT organization_id FROM dbt_fixture.identity_marker")).rows[0].organization_id,org(t));
+   assert.equal((await read(c)).rowCount,0);
+  });
+ });
+});
