@@ -6,7 +6,7 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};}
 const denied=e=>e.code==="TENANT_ROUTE_DENIED" && e.message==="Tenant routing unavailable or unauthorized" && e.cause===undefined;
-const limits={maxPools:3,maxPoolsPerTenant:2,maxTrackedTenants:8,maxLeases:4,maxLeasesPerTenant:2,connectionsPerPool:2,idleMs:100,creationMs:1000,closeMs:1000};
+const limits={maxPools:3,maxPoolsPerTenant:2,maxTrackedTenants:8,maxLeases:4,maxLeasesPerTenant:2,connectionsPerPool:2,idleMs:100,creationMs:1000,closeMs:1000,drainMs:1000};
 async function fixture(overrides={},adapterOverrides={}){
  const {resolveTenantRoute,TenantPoolManager}=await load();
  const created=[],secrets=[];let now=0;
@@ -142,4 +142,58 @@ test("DBT-02B rejects a reused pool object and bounds tracked tenant fences",asy
  await assert.rejects(f.manager.withPool(await f.route("3"),async()=>0),denied);
  assert.equal(f.manager.snapshot().trackedTenants,2);
  f.manager.stop();await tick();assert.equal(shared.closed,1);
+});
+
+test("DBT-03B2B3 drain deadline quarantines unresolved lease until confirmed late closure",{timeout:5000},async()=>{
+ const entered=deferred(),hold=deferred(),closing=deferred(),closeEntered=deferred(),notice=deferred();
+ let signal,alerts=0;
+ const f=await fixture({drainMs:30},{
+  onDrainTimeout(){alerts++;notice.resolve();},
+  async createPool(s){return {org:s.organizationId,generation:s.credentialGeneration,async end(){
+   if(s.organizationId==="1"&&s.credentialGeneration==="1"){closeEntered.resolve();await closing.promise;}
+  }};}
+ });
+ const old=await f.route(),fresh=await f.route("1","2"),peer=await f.route("2");
+ const pending=f.manager.withPool(old,async(p,s)=>{signal=s;entered.resolve();await hold.promise;return p.generation;});
+ try{
+  await entered.promise;
+  assert.equal(await f.manager.withPool(fresh,async p=>p.generation),"2");
+  assert.equal(f.manager.snapshot().draining,1);
+  assert.equal(signal.aborted,false);
+  const watchdog=setTimeout(()=>notice.resolve(),1000);
+  try{await notice.promise;}finally{clearTimeout(watchdog);}
+  if(f.manager.snapshot().quarantined!==1||!signal.aborted||alerts!==1)
+   assert.fail("DBT_DRAIN_DEADLINE_VIOLATION");
+  assert.equal(f.manager.snapshot().drainTimeouts,1);
+  assert.equal(f.manager.snapshot().leases,1);
+  assert.equal(f.manager.snapshot().pools,2);
+  await assert.rejects(f.manager.withPool(old,async()=>0),denied);
+  assert.equal(await f.manager.withPool(peer,async p=>p.org),"2");
+  await assert.rejects(f.manager.withPool(await f.route("3"),async()=>0),denied);
+  hold.resolve();
+  assert.equal(await pending,"1");
+  await closeEntered.promise;
+  assert.equal(f.manager.snapshot().leases,0);
+  assert.equal(f.manager.snapshot().pools,3);
+  assert.equal(f.manager.snapshot().closing,1);
+  closing.resolve();await tick();
+  assert.equal(f.manager.snapshot().pools,2);
+  assert.equal(f.manager.snapshot().quarantined,0);
+ }finally{hold.resolve();closing.resolve();await pending;f.manager.stop();await tick();}
+});
+test("DBT-03B2B3 graceful completion before drain deadline does not cancel or alert",{timeout:3000},async()=>{
+ const entered=deferred(),hold=deferred();let signal,alerts=0;
+ const f=await fixture({drainMs:1000},{onDrainTimeout(){alerts++;}});
+ const a=await f.route();
+ const pending=f.manager.withPool(a,async(p,s)=>{signal=s;entered.resolve();await hold.promise;return p.org;});
+ try{
+  await entered.promise;f.manager.stop();
+  assert.equal(f.manager.snapshot().draining,1);
+  assert.equal(signal.aborted,false);
+  await assert.rejects(f.manager.withPool(a,async()=>0),denied);
+  hold.resolve();assert.equal(await pending,"1");await tick();
+  assert.equal(f.manager.snapshot().pools,0);
+  assert.equal(signal.aborted,false);assert.equal(alerts,0);
+  assert.equal(f.manager.snapshot().drainTimeouts,0);
+ }finally{hold.resolve();await pending;f.manager.stop();}
 });
