@@ -397,9 +397,6 @@
   .fmr-dashboard .fmr-dashboard__main .fmr-maintenance-table__actions {
     min-width:0;
   }
-  .fmr-dashboard .fmr-dashboard__main .fmr-admin__row-actions {
-    grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr));
-  }
   .fmr-dashboard .fmr-dashboard__main :is(.fmr-vehicle-registration__form,.fmr-maintenance__form,.fmr-fuel__form) > .fmr-button {
     justify-self:stretch; max-width:100%; min-height:44px; white-space:normal;
   }
@@ -422,9 +419,6 @@
   }
   .fmr-dashboard .fmr-dashboard__main .fmr-maintenance-table__actions {
     min-width:0;
-  }
-  .fmr-dashboard .fmr-dashboard__main .fmr-admin__row-actions {
-    grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr));
   }
   .fmr-dashboard .fmr-dashboard__main :is(.fmr-vehicle-registration__form,.fmr-maintenance__form,.fmr-fuel__form) > .fmr-button {
     justify-self:stretch; max-width:100%; min-height:44px; white-space:normal;
