@@ -185,7 +185,7 @@ test("DBT-03A catalog visibility deliberately exposes only synthetic names and m
  for(const t of ["a","b"])await use(t,async c=>{
   assert.deepEqual((await c.query("SELECT datname FROM pg_database ORDER BY datname")).rows.map(r=>r.datname),["fmr_dbt_a_test","fmr_dbt_b_test","postgres","template0","template1"]);
   const roles=(await c.query("SELECT rolname,rolpassword FROM pg_roles ORDER BY rolname")).rows;
-  const allowed=["fmr_dbt_a","fmr_dbt_b","postgres","pg_checkpoint","pg_create_subscription","pg_database_owner","pg_execute_server_program","pg_monitor","pg_read_all_data","pg_read_all_settings","pg_read_all_stats","pg_read_server_files","pg_signal_backend","pg_stat_scan_tables","pg_use_reserved_connections","pg_write_all_data","pg_write_server_files"].sort();
+  const allowed=["fmr_dbt_a","fmr_dbt_b","fmr_dbt_lock_a","fmr_dbt_lock_b","postgres","pg_checkpoint","pg_create_subscription","pg_database_owner","pg_execute_server_program","pg_monitor","pg_read_all_data","pg_read_all_settings","pg_read_all_stats","pg_read_server_files","pg_signal_backend","pg_stat_scan_tables","pg_use_reserved_connections","pg_write_all_data","pg_write_server_files"].sort();
   assert.deepEqual(roles.map(r=>r.rolname).sort(),allowed);
   assert.ok(roles.every(r=>r.rolpassword==="********"||r.rolpassword===null));
   await assert.rejects(c.query("SELECT rolpassword FROM pg_authid"),sqlstate("42501"));
@@ -246,4 +246,99 @@ test("DBT-03A no inherited role/database defaults or contaminated fresh tenant c
    assert.equal((await read(c)).rowCount,0);
   });
  });
+});
+
+const {createFixture:fixtureB1}=require("./support/dbt-03b1-pg-adapter.cjs");
+const routeDenied=e=>e.code==="TENANT_ROUTE_DENIED"&&e.message==="Tenant routing unavailable or unauthorized"&&!e.cause;
+async function withB1(options,work){
+ const f=await fixtureB1(config,options);
+ try{return await work(f);}finally{await f.close();}
+}
+async function probeValue(t){
+ return use(t,c=>transaction(c,async()=>{await scope(c,t);return (await read(c)).rows[0].value;}));
+}
+async function restoreProbe(t){
+ await use(t,async c=>{
+  await c.query("BEGIN");await scope(c,t);
+  assert.equal((await c.query("UPDATE dbt_fixture.probes SET value=$1 WHERE record_id=1",["locator-"+t])).rowCount,1);
+  await c.query("COMMIT");
+ });
+}
+test("DBT-03B1 real transaction runner commits in both tenant databases with same-client identity and locks",async()=>{
+ try{
+  await withB1({},async f=>{
+   assert.deepEqual(await Promise.all([f.execute("1"),f.execute("2")]),["committed","committed"]);
+   for(const org of ["1","2"]){
+    const observations=f.events.filter(e=>e.startsWith("observe:"+org+":"));
+    assert.equal(observations.length,3);
+    assert.equal(new Set(observations).size,1);
+    assert.ok(f.events.includes(observations[0].replace("observe:","write:")));
+   }
+   assert.equal(f.poolManager.snapshot().leases,0);
+   assert.deepEqual(await Promise.all([probeValue("a"),probeValue("b")]),["dbt-03b1-committed","dbt-03b1-committed"]);
+  });
+ }finally{await Promise.all([restoreProbe("a"),restoreProbe("b")]);}
+});
+test("DBT-03B1 real write rolls back on final synthetic control revocation",async()=>{
+ await withB1({revokeAfterWrite:"1"},async f=>{
+  await assert.rejects(f.execute("1"),routeDenied);
+  assert.ok(f.events.some(e=>e.startsWith("write:1:")));
+  assert.equal(await probeValue("a"),"locator-a");
+  assert.equal(await probeValue("b"),"locator-b");
+  assert.equal(f.poolManager.snapshot().leases,0);
+ });
+});
+test("DBT-03B1 mismatched actual database credentials deny before business write",async()=>{
+ await withB1({misroute:"a"},async f=>{
+  await assert.rejects(f.execute("1"),routeDenied);
+  assert.equal(f.events.length,0);
+  assert.deepEqual(await Promise.all([probeValue("a"),probeValue("b")]),["locator-a","locator-b"]);
+ });
+});
+test("DBT-03B1 real authentication failure for tenant B cannot fall back to A",async()=>{
+ try{
+  await withB1({badPassword:"b"},async f=>{
+   await assert.rejects(f.execute("2"),routeDenied);
+   assert.equal(f.events.length,0);
+   assert.equal(await f.execute("1"),"committed");
+   assert.equal(await probeValue("a"),"dbt-03b1-committed");
+   assert.equal(await probeValue("b"),"locator-b");
+  });
+ }finally{await restoreProbe("a");}
+});
+test("DBT-03B1 unsupported read probe fails closed rather than weakening authority locking",async()=>{
+ await withB1({},async f=>{
+  await assert.rejects(f.execute("1","admin-read-probe"),routeDenied);
+  assert.deepEqual(f.events,[]);
+  assert.equal(await probeValue("a"),"locator-a");
+ });
+});
+test("DBT-03B1 lock function uses separate nonlogin non-superuser owner without runtime membership",async()=>{
+ for(const t of ["a","b"])await use(t,async c=>{
+  const r=(await c.query("SELECT p.prosecdef, p.proconfig, owner.rolname, owner.rolcanlogin, owner.rolsuper, owner.rolbypassrls, owner.rolcreaterole, owner.rolcreatedb, has_function_privilege('public',p.oid,'EXECUTE') AS public_execute, has_function_privilege(current_user,p.oid,'EXECUTE') AS runtime_execute, pg_has_role(current_user,owner.oid,'MEMBER') AS member, pg_has_role(current_user,owner.oid,'SET') AS set_path FROM pg_proc p JOIN pg_roles owner ON owner.oid=p.proowner WHERE p.oid='dbt_fixture.lock_membership(bigint)'::regprocedure")).rows[0];
+  assert.deepEqual(r,{prosecdef:true,proconfig:["search_path=pg_catalog"],rolname:"fmr_dbt_lock_"+t,rolcanlogin:false,rolsuper:false,rolbypassrls:false,rolcreaterole:false,rolcreatedb:false,public_execute:false,runtime_execute:true,member:false,set_path:false});
+  await assert.rejects(c.query("UPDATE dbt_fixture.memberships SET membership_id=8"),sqlstate("42501"));
+  await transaction(c,async()=>{
+   const result=await c.query("SELECT * FROM dbt_fixture.lock_membership(7)");
+   assert.equal(result.rows[0].organization_id,org(t));
+   assert.equal((await c.query("SELECT count(*)::int AS n FROM pg_locks WHERE pid=pg_backend_pid() AND relation='dbt_fixture.memberships'::regclass AND mode='RowShareLock' AND granted")).rows[0].n,1);
+  });
+ });
+});
+test("DBT-03B1 per-role connection cap denies fourth login, peer remains available and released slot recovers",async()=>{
+ for(const t of ["a","b"]){
+  const opened=[];
+  try{
+   for(let i=0;i<3;i++){
+    const c=new Client(config(t,t));opened.push(c);await c.connect();
+   }
+   const limit=(await opened[0].query("SELECT rolconnlimit FROM pg_roles WHERE rolname=current_user")).rows[0].rolconnlimit;
+   assert.equal(limit,3);
+   const deniedClient=new Client(config(t,t));
+   try{await assert.rejects(deniedClient.connect(),e=>e.code==="53300"&&/too many connections for role/.test(e.message));}finally{await deniedClient.end();}
+   await use(other(t),async c=>assert.equal((await c.query("SELECT 1 AS ok")).rows[0].ok,1));
+   await opened.pop().end();
+   await use(t,async c=>assert.equal((await c.query("SELECT 1 AS ok")).rows[0].ok,1));
+  }finally{await Promise.all(opened.map(c=>c.end()));}
+ }
 });
