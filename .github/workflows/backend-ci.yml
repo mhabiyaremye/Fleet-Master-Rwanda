@@ -123,6 +123,40 @@ jobs:
           docker cp database/test-fixtures "$DBT_CONTAINER_ID:/tmp/fmr-dbt-fixtures"
           docker exec "$DBT_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f /tmp/fmr-dbt-fixtures/dbt-03a-provision.sql
 
+      - name: Verify PUBLIC CONNECT regression detects missing revoke (negative controls)
+        env:
+          DBT_CONTAINER_ID: ${{ job.services.dbt-postgres.id }}
+          DBT_PORT: ${{ job.services.dbt-postgres.ports[5432] }}
+          LEGACY_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: |
+          set -euo pipefail
+          acl() {
+            docker exec "$DBT_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "$1"
+          }
+          check_connect() {
+            env -i PATH="$PATH" CI=true RUN_DBT_03A_INTEGRATION=1 db_host=127.0.0.1 \
+              db_port="$LEGACY_PORT" FMR_DBT_POSTGRES_PORT="$DBT_PORT" \
+              node --test --test-name-pattern='^DBT-03A each authenticated credential' tests/dbt-03a-isolation.integration.test.cjs
+          }
+          restore_acl() {
+            acl 'REVOKE CONNECT ON DATABASE fmr_dbt_a_test, fmr_dbt_b_test FROM PUBLIC'
+          }
+          trap restore_acl EXIT
+          check_connect > "$RUNNER_TEMP/dbt-connect-baseline.tap" 2>&1 || { cat "$RUNNER_TEMP/dbt-connect-baseline.tap"; exit 1; }
+          for database in fmr_dbt_a_test fmr_dbt_b_test; do
+            acl "GRANT CONNECT ON DATABASE $database TO PUBLIC"
+            if check_connect > "$RUNNER_TEMP/dbt-connect-mutation.tap" 2>&1; then
+              echo "ERROR: CONNECT regression passed despite PUBLIC access to $database"
+              exit 1
+            fi
+            grep -F 'DBT-03A each authenticated credential is denied CONNECT to the other database' "$RUNNER_TEMP/dbt-connect-mutation.tap"
+            grep -F 'Missing expected rejection' "$RUNNER_TEMP/dbt-connect-mutation.tap"
+            restore_acl
+            check_connect > "$RUNNER_TEMP/dbt-connect-restored.tap" 2>&1 || { cat "$RUNNER_TEMP/dbt-connect-restored.tap"; exit 1; }
+            echo "DBT_PUBLIC_CONNECT_NEGATIVE_CONTROL_VERIFIED $database"
+          done
+          trap - EXIT
+
       - name: Generate temporary test environment
         env:
           POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
