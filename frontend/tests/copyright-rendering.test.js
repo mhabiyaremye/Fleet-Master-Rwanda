@@ -90,7 +90,9 @@ for (const [path, role, heading] of [
         assert.ok(html.includes('data-icon="user"'));
         assert.ok(html.includes("Loading profile…"));
         assert.ok(html.includes('href="#dashboard-main"'));
-        assert.equal((html.match(/<main\b/g) || []).length, 1);
+        const mainTags = html.match(/<main(?:\s[^>]*|)>/g) || [];
+        assert.equal(mainTags.length, 1, "Main landmark tags: " + JSON.stringify(mainTags));
+        assert.match(mainTags[0], /id="dashboard-main"/);
         assert.equal((html.match(/aria-current="page"/g) || []).length, 1);
       }
       else {

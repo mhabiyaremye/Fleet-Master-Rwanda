@@ -443,6 +443,7 @@ def run():
                     if path=="/admin" and view=="Overview":
                         until(lambda:js("return document.querySelector('[data-overview-total]')?.textContent==='4'"),"overview counts")
                         assert js("return [...document.querySelectorAll('.fmr-admin__overview .fmr-stat-card__value')].map(e=>e.textContent.trim()).join(',')==='1,1,1,1,1,0,0'"),"admin overview fixture metrics"
+                        assert js("return document.querySelectorAll('main').length===1 && document.querySelector('main').id==='dashboard-main'"),"single resolved main landmark"
                         assert js("return [...document.querySelectorAll('.fmr-admin__metric-detail button')].length===7&&[...document.querySelectorAll('.fmr-admin__metric-detail button')].every(b=>!b.disabled&&b.getBoundingClientRect().height>=44&&b.scrollWidth<=b.clientWidth+1)"),"overview shortcut fit"
                         if w in (390,1157,1280,1366,1440):
                             capture_record_preview(js,cdp,os.environ.get("FMR_DASHBOARD_SCREENSHOT_DIR"),f"admin-overview-{w}",".fmr-admin__overview")
