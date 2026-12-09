@@ -29,7 +29,7 @@ test("operations require correct status and a non-administrator role for approva
   assert.equal(accountOperation("deactivate", { ...pending, status: "approved", role: "admin" }), null);
   assert.deepEqual(accountOperation("approve", pending, "Fleet Manager").body, { employeeId: "EMP-001", role: "Fleet Manager" });
   assert.equal(accountOperation("reject", pending).endpoint, "/rejected");
-  assert.equal(accountOperation("reactivate", { ...pending, status: "deactivated" }).endpoint, "/reactivate");
+  assert.equal(accountOperation("reactivate", { ...pending, status: "deactivated", role: "Driver" }).endpoint, "/reactivate");
 });
 test("account mutation requires explicit success", async () => {
   await readAccountMutation(response({ success: true }));
@@ -38,3 +38,15 @@ test("account mutation requires explicit success", async () => {
 });
 
 test("permanent deletion requires eligible status and exact employee confirmation",()=>{assert.equal(accountOperation("delete",pending,"","wrong"),null);assert.equal(accountOperation("delete",{...pending,status:"approved"},"",pending.employee_id),null);assert.equal(accountOperation("delete",{...pending,role:"admin"},"",pending.employee_id),null);for(const status of ["pending","rejected","deactivated"]){const operation=accountOperation("delete",{...pending,status},"",pending.employee_id);assert.equal(operation.method,"DELETE");assert.equal(operation.body.expectedStatus,status);}});
+
+test("ACC-01 account action builder rejects malformed identifiers, unknown actions and invalid reactivation roles",()=>{
+  for(const employee_id of [""," ","\0","x".repeat(129),123]){
+    const user={...pending,employee_id};
+    assert.equal(accountOperation("approve",user,"Driver"),null);
+    assert.equal(accountOperation("delete",user,"",employee_id),null);
+    assert.equal(accountOperation("deactivate",{...user,status:"approved",role:"Driver"}),null);
+  }
+  for(const role of [undefined,null,"admin","invalid"])assert.equal(accountOperation("reactivate",{...pending,status:"deactivated",role}),null);
+  assert.equal(accountOperation("suspend",pending),null);
+  assert.deepEqual(accountOperation("deactivate",{...pending,status:"approved",role:"Driver"}).body,{employeeId:pending.employee_id});
+});

@@ -1,6 +1,6 @@
 const express = require("express");
 const { registerAccount } = require("./registration.service.js");
-const { parseAccountTransition, operationalRoleSchema } = require("./account-contracts.cjs");
+const { parseAccountTransition, parseAccountAction, deletableAccountStatusSchema, operationalRoleSchema } = require("./account-contracts.cjs");
 
 const pool = require("../../config/database.js");
 
@@ -56,11 +56,12 @@ router.get(
       });
   },
 );
-// Legacy administrator lifecycle transitions. Lock the same user row used
-// by deactivation and deletion, validate the current state, and commit once.
+// Legacy global administrator lifecycle only, never tenant membership authority.
+// All status transitions and deletion lock the same target user row.
 const accountTransitions = Object.freeze({
   approve: { from: "pending", to: "approved", message: "User approved" },
   reject: { from: "pending", to: "rejected", message: "User rejected" },
+  deactivate: { from: "approved", to: "deactivated", message: "User deactivated and active sessions revoked" },
   reactivate: { from: "deactivated", to: "approved", message: "User reactivated" },
 });
 
@@ -102,7 +103,15 @@ function transitionAccount(action) {
         [transition.to, action === "approve" ? role : target.role, target.id, transition.from]
       );
       if (updated.rowCount !== 1) throw new Error("Unexpected account transition result");
-      await client.query("COMMIT");
+      if (action === "deactivate") {
+        // Global deactivation revokes every session in the same transaction.
+        await client.query(
+          "UPDATE public.user_sessions SET revoked_at = NOW(), revocation_reason = $1 WHERE user_id = $2 AND revoked_at IS NULL",
+          ["account_deactivated", target.id]
+        );
+      }
+      const committed = await client.query("COMMIT");
+      if (committed.command !== "COMMIT") throw new Error("Account transition commit not confirmed");
       return res.status(200).json({ success: true, message: transition.message });
     } catch (error) {
       if (client) {
@@ -119,123 +128,7 @@ function transitionAccount(action) {
 router.patch("/approval", authenticateUser, authorizeAdmin, transitionAccount("approve"));
 router.patch("/rejected", authenticateUser, authorizeAdmin, transitionAccount("reject"));
 
-router.patch(
-  "/deactivated",
-  authenticateUser,
-  authorizeAdmin,
-  async function (req, res) {
-    const employeeId = req.body.employeeId;
-
-    if (!employeeId) {
-      return res.status(400).json({
-        success: false,
-        message: "Provide Employee Id",
-      });
-    }
-
-    let client;
-
-    try {
-      client = await pool.connect();
-
-      await client.query("BEGIN");
-
-      // Lock the target user while checking and updating their account.
-      const userResult = await client.query(
-        `SELECT id, status, role
-         FROM users
-         WHERE employee_id = $1
-         FOR UPDATE`,
-        [employeeId],
-      );
-
-      if (userResult.rows.length === 0) {
-        await client.query("ROLLBACK");
-
-        return res.status(404).json({
-          success: false,
-          message: "User not found",
-        });
-      }
-
-      const targetUser = userResult.rows[0];
-
-      // Prevent an administrator from deactivating their own account.
-      if (Number(targetUser.id) === Number(req.user.userId)) {
-        await client.query("ROLLBACK");
-
-        return res.status(403).json({
-          success: false,
-          message: "You cannot deactivate your own account",
-        });
-      }
-
-      // Protect administrator accounts from this operation.
-      if (targetUser.role === "admin") {
-        await client.query("ROLLBACK");
-
-        return res.status(403).json({
-          success: false,
-          message: "Administrator accounts cannot be deactivated here",
-        });
-      }
-
-      if (targetUser.status !== "approved") {
-        await client.query("ROLLBACK");
-
-        return res.status(409).json({
-          success: false,
-          message: "User is not approved",
-        });
-      }
-
-      // Deactivate the account.
-      await client.query(
-        `UPDATE users
-         SET status = $1
-         WHERE id = $2`,
-        ["deactivated", targetUser.id],
-      );
-
-      // Revoke every session that has not already been revoked.
-      await client.query(
-        `UPDATE public.user_sessions
-         SET revoked_at = NOW(),
-             revocation_reason = $1
-         WHERE user_id = $2
-         AND revoked_at IS NULL`,
-        ["account_deactivated", targetUser.id],
-      );
-
-      await client.query("COMMIT");
-
-      return res.status(200).json({
-        success: true,
-        message: "User deactivated and active sessions revoked",
-      });
-    } catch (error) {
-      if (client) {
-        try {
-          await client.query("ROLLBACK");
-        } catch (rollbackError) {
-          console.error("Deactivation rollback failed:", rollbackError);
-        }
-      }
-
-      console.error("Account deactivation failed:", error.message);
-
-      return res.status(500).json({
-        success: false,
-        message: "Unable to deactivate user",
-      });
-    } finally {
-      if (client) {
-        client.release();
-      }
-    }
-  },
-);
-
+router.patch("/deactivated", authenticateUser, authorizeAdmin, transitionAccount("deactivate"));
 router.patch("/reactivate", authenticateUser, authorizeAdmin, transitionAccount("reactivate"));
 router.get(
   "/get-all-users",
@@ -328,19 +221,23 @@ router.get("/get-rejected-users", authenticateUser, authorizeAdmin, async (req,r
 
 router.delete("/accounts", authenticateUser, authorizeAdmin, async (req,res)=>{
   res.set("Cache-Control","no-store");
-  const {employeeId,confirmation,expectedStatus}=req.body||{};
-  if(typeof employeeId!=="string"||!employeeId.trim()||employeeId.length>128||confirmation!==employeeId||!["pending","rejected","deactivated"].includes(expectedStatus)){
+  const parsed=parseAccountAction("delete",req.body);
+  if(!parsed.success){
     return res.status(400).json({success:false,code:"INVALID_DELETE_REQUEST",message:"Confirm employee ID and eligible account status"});
   }
+  const {employeeId,expectedStatus}=parsed.data;
   let client;
+  let discard=false;
   try{
     client=await pool.connect();
     await client.query("BEGIN");
+    await client.query("SET LOCAL lock_timeout = '5s'");
+    await client.query("SET LOCAL statement_timeout = '15s'");
     const target=(await client.query("SELECT id,role,status FROM public.users WHERE employee_id=$1 FOR UPDATE",[employeeId])).rows[0];
     let result;
     if(!target)result=[404,"ACCOUNT_NOT_FOUND","Account not found"];
     else if(Number(target.id)===Number(req.user.userId)||target.role==="admin")result=[403,"PROTECTED_ACCOUNT","Administrator accounts cannot be deleted here"];
-    else if(target.status!==expectedStatus||!["pending","rejected","deactivated"].includes(target.status))result=[409,"ACCOUNT_STATUS_CHANGED","Account status changed or is not eligible for deletion"];
+    else if(target.status!==expectedStatus||!deletableAccountStatusSchema.safeParse(target.status).success)result=[409,"ACCOUNT_STATUS_CHANGED","Account status changed or is not eligible for deletion"];
     if(result){
       await client.query("ROLLBACK");
       return res.status(result[0]).json({success:false,code:result[1],message:result[2]});
@@ -349,14 +246,15 @@ router.delete("/accounts", authenticateUser, authorizeAdmin, async (req,res)=>{
     // Session records are removed by the existing ON DELETE CASCADE; no business rows are cascaded.
     const deleted=await client.query("DELETE FROM public.users WHERE id=$1 AND status=$2 RETURNING id",[target.id,expectedStatus]);
     if(deleted.rowCount!==1)throw Error("Unexpected deletion result");
-    await client.query("COMMIT");
+    const committed=await client.query("COMMIT");
+    if(committed.command!=="COMMIT")throw Error("Account deletion commit not confirmed");
     return res.json({success:true,message:"Account permanently deleted"});
   }catch(error){
-    if(client)await client.query("ROLLBACK").catch(()=>{});
+    if(client){try{await client.query("ROLLBACK");}catch{discard=true;}}
     if(error.code==="23503")return res.status(409).json({success:false,code:"ACCOUNT_HAS_DEPENDENCIES",message:"Account has protected records. Retain the account instead of deleting it."});
     console.error("Account deletion failed");
     return res.status(500).json({success:false,message:"Unable to delete account"});
-  }finally{client?.release();}
+  }finally{client?.release(discard);}
 });
 
 module.exports = router;

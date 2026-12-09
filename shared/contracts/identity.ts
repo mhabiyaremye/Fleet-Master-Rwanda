@@ -7,7 +7,11 @@ export type OperationalRole = "Driver" | "Fleet Manager" | "Finance Manager";
 export type UserRole = OperationalRole | "admin";
 export type AccountStatus = "pending" | "approved" | "rejected" | "deactivated";
 export type OrganizationStatus = "pending" | "active" | "suspended" | "closed";
-export type AccountTransition = "approve" | "reject" | "reactivate";
+// Legacy global-account actions; never treat these as tenant membership authority.
+export type AccountTransition = "approve" | "reject" | "deactivate" | "reactivate";
+export type AccountAction = AccountTransition | "delete";
+export type DeletableAccountStatus = Exclude<AccountStatus, "approved">;
+export type DeleteAccountInput = Readonly<{ employeeId: string; confirmation: string; expectedStatus: DeletableAccountStatus }>;
 export type ApproveAccountInput = Readonly<{ employeeId: string; role: OperationalRole }>;
 export type AccountReferenceInput = Readonly<{ employeeId: string }>;
 export type MembershipReference = Readonly<{
