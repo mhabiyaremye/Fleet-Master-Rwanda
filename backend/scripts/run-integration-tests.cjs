@@ -84,7 +84,13 @@ function createIntegrationPlan(suiteName, environment) {
   validateDatabaseConfiguration(environment);
 
   const suite = integrationSuites[suiteName];
-  const testEnvironment = { ...environment, ...suite.environment };
+  // DBT fixture credentials are fixed in its test file. Do not forward
+  // application secrets, bootstrap passwords, PG* or Node startup overrides.
+  const testEnvironment = suiteName === "dbt-03a"
+    ? { CI: environment.CI, db_host: environment.db_host,
+        db_port: environment.db_port, FMR_DBT_POSTGRES_PORT: environment.FMR_DBT_POSTGRES_PORT,
+        ...suite.environment }
+    : { ...environment, ...suite.environment };
 
   if (suite.database) {
     testEnvironment.DB_NAME = suite.database;
