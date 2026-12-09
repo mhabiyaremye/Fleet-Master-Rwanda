@@ -353,3 +353,81 @@ test("DBT-G2-02 timed out final registry read releases reserved lease and never 
   assert.equal(ran,false);
  }finally{held.resolve();await pending;f.manager.stop();await tick();}
 });
+
+test("DBT-G2-03AB independent managers and simulated restart reject stale generation against shared current registry",{timeout:5000},async()=>{
+ const shared=new Map(),reads=[];
+ const replica=async name=>fixture({},{
+  async readRegistry(org,signal){assert.ok(!signal.aborted);reads.push([name,org]);return shared.get(org);}
+ });
+ const a=await replica("a"),b=await replica("b"),restarted=await replica("restart");
+ const old=await a.route("1","9"),fresh=await a.route("1","10"),peer=await a.route("2","1");
+ const publish=r=>shared.set(r.organizationId,Object.freeze({...r,status:"ready"}));
+ publish(old);publish(peer);
+ let staleRuns=0;const staleWork=async()=>{staleRuns++;};
+ try{
+  const oldA=await a.manager.withPool(old,async p=>p);
+  const peerA=await a.manager.withPool(peer,async p=>p);
+  const peerB=await b.manager.withPool(peer,async p=>p);
+  assert.notEqual(peerA,peerB);
+  publish(fresh);
+  // Replica B has never observed generation 9 or 10 for organization 1.
+  const before=b.secrets.length;
+  await assert.rejects(b.manager.withPool(old,staleWork),denied);
+  assert.equal(b.secrets.length,before);
+  await assert.rejects(a.manager.withPool(old,staleWork),denied);
+  const [currentA,currentB]=await Promise.all([a,b].map(f=>f.manager.withPool(fresh,async p=>p)));
+  assert.equal(currentA.generation,"10");assert.equal(currentB.generation,"10");
+  assert.notEqual(currentA,currentB);await tick();assert.equal(oldA.closed,1);
+  assert.equal(await a.manager.withPool(peer,async p=>p),peerA);
+  assert.equal(await b.manager.withPool(peer,async p=>p),peerB);
+  a.manager.stop();await tick();assert.equal(a.manager.snapshot().pools,0);
+  assert.equal(restarted.manager.snapshot().trackedTenants,0);
+  await assert.rejects(restarted.manager.withPool(old,staleWork),denied);
+  assert.equal(restarted.created.length,0);assert.equal(restarted.secrets.length,0);
+  assert.equal(restarted.manager.snapshot().trackedTenants,0);
+  assert.equal(await restarted.manager.withPool(fresh,async p=>p.generation),"10");
+  assert.equal(await b.manager.withPool(fresh,async p=>p),currentB);
+  assert.equal(staleRuns,0);
+  for(const f of [a,b,restarted]){
+   assert.equal(f.manager.snapshot().leases,0);
+   assert.equal(f.manager.snapshot().pendingRegistryReads,0);
+  }
+  assert.ok(reads.some(([name,org])=>name==="restart"&&org==="1"));
+ }finally{for(const f of [a,b,restarted])f.manager.stop();await tick();}
+ for(const f of [a,b,restarted])assert.equal(f.manager.snapshot().pools,0);
+});
+test("DBT-G2-03AB cold manager denies unavailable registry and recovers without cached fallback",{timeout:5000},async()=>{
+ const shared=new Map();let available=false;
+ const a=await fixture({},{
+  async readRegistry(org,signal){assert.ok(!signal.aborted);if(!available)throw Error("synthetic authority unavailable");return shared.get(org);}
+ });
+ const old=await a.route("1","9"),fresh=await a.route("1","10"),peer=await a.route("2","1");
+ shared.set("1",{...fresh,status:"ready"});shared.set("2",{...peer,status:"ready"});
+ let ran=0;const work=async()=>{ran++;};
+ try{
+  await assert.rejects(a.manager.withPool(old,work),denied);
+  await assert.rejects(a.manager.withPool(fresh,work),denied);
+  assert.equal(a.created.length,0);assert.equal(a.secrets.length,0);
+  assert.equal(a.manager.snapshot().trackedTenants,0);
+  available=true;
+  await assert.rejects(a.manager.withPool(old,work),denied);
+  const current=await a.manager.withPool(fresh,async p=>p);
+  const other=await a.manager.withPool(peer,async p=>p);
+  available=false;
+  await assert.rejects(a.manager.withPool(fresh,work),denied);
+  await assert.rejects(a.manager.withPool(peer,work),denied);
+  assert.equal(a.manager.snapshot().leases,0);
+  available=true;
+  assert.equal(await a.manager.withPool(fresh,async p=>p),current);
+  assert.equal(await a.manager.withPool(peer,async p=>p),other);
+  // Matching but regressed authority must still fail at a manager with a higher local floor.
+  shared.set("1",{...old,status:"ready"});
+  await assert.rejects(a.manager.withPool(old,work),denied);
+  assert.equal(await a.manager.withPool(peer,async p=>p),other);
+  shared.set("1",{...fresh,status:"ready"});
+  assert.equal(await a.manager.withPool(fresh,async p=>p),current);
+  assert.equal(ran,0);assert.equal(a.created.length,2);
+  assert.equal(a.manager.snapshot().pendingRegistryReads,0);
+ }finally{a.manager.stop();await tick();}
+ assert.equal(a.manager.snapshot().pools,0);
+});
