@@ -10,7 +10,8 @@ async function createFixture(config,options={}){
  const registry=new Map(["1","2"].map((org,i)=>[org,{organizationId:org,environment:"test",status:"ready",locatorId:"locator-"+(i?"b":"a"),endpointId:"endpoint-"+(i?"b":"a"),credentialGeneration:"1",secretReference:"fixture-"+(i?"b":"a")}]));
  const authority=new Map(["1","2"].map((org,i)=>[org,{organizationId:org,accountStatus:"approved",sessionStatus:"active",directoryStatus:"approved",membershipId:"7",userId:3,sessionVersion:i?"22345678-1234-1234-1234-123456789abc":"12345678-1234-1234-1234-123456789abc",membershipVersion:"1",role:"admin"}]));
  const bound=new WeakMap(),livePools=[],events=[];
- const poolManager=new TenantPoolManager("test",{maxPools:options.rotationOverlap?3:2,maxPoolsPerTenant:options.rotationOverlap?2:1,maxTrackedTenants:2,maxLeases:options.rotationOverlap?3:2,maxLeasesPerTenant:options.rotationOverlap?2:1,connectionsPerPool:1,idleMs:1000,creationMs:2000,closeMs:2000,drainMs:options.drainMs??2000},{
+ const poolManager=new TenantPoolManager("test",{maxPools:options.rotationOverlap?3:2,maxPoolsPerTenant:options.rotationOverlap?2:1,maxTrackedTenants:2,maxLeases:options.rotationOverlap?3:2,maxLeasesPerTenant:options.rotationOverlap?2:1,connectionsPerPool:1,idleMs:1000,creationMs:2000,registryMs:1000,closeMs:2000,drainMs:options.drainMs??2000},{
+  async readRegistry(org,signal){active(signal);return registry.get(org);},
   onDrainTimeout(){events.push("drain-timeout");},
   async resolveSecret(route,signal){
    active(signal);const t=route.organizationId==="1"?"a":route.organizationId==="2"?"b":null;

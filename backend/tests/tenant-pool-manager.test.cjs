@@ -6,23 +6,27 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};}
 const denied=e=>e.code==="TENANT_ROUTE_DENIED" && e.message==="Tenant routing unavailable or unauthorized" && e.cause===undefined;
-const limits={maxPools:3,maxPoolsPerTenant:2,maxTrackedTenants:8,maxLeases:4,maxLeasesPerTenant:2,connectionsPerPool:2,idleMs:100,creationMs:1000,closeMs:1000,drainMs:1000};
+const limits={maxPools:3,maxPoolsPerTenant:2,maxTrackedTenants:8,maxLeases:4,maxLeasesPerTenant:2,connectionsPerPool:2,idleMs:100,creationMs:1000,registryMs:1000,closeMs:1000,drainMs:1000};
 async function fixture(overrides={},adapterOverrides={}){
  const {resolveTenantRoute,TenantPoolManager}=await load();
- const created=[],secrets=[];let now=0;
+ const created=[],secrets=[],registry=new Map();let now=0;
+ function publish(r){registry.set(r.organizationId,{...r,status:"ready"});}
  const adapters={
+  async readRegistry(org,signal){assert.ok(!signal.aborted);return registry.get(org);},
   async resolveSecret(r,signal){secrets.push(r.organizationId);assert.equal(signal.aborted,false);return {...r,credential:"synthetic-only"};},
   async createPool(s,max,signal){assert.equal(max,2);assert.equal(signal.aborted,false);const pool={org:s.organizationId,generation:s.credentialGeneration,closed:0,async end(){this.closed++;}};created.push(pool);return pool;},
   ...adapterOverrides
  };
  async function route(org="1",generation="1",changes={},env="test"){
-  return resolveTenantRoute(env,"proof",org,{
+  const issued=await resolveTenantRoute(env,"proof",org,{
    async readAuthority(){return {organizationId:org,accountStatus:"approved",sessionStatus:"active",directoryStatus:"approved",membershipId:"7",userId:3,sessionVersion:"12345678-1234-1234-1234-123456789abc",membershipVersion:"1",role:"Driver"};},
    async readRegistry(){return {organizationId:org,environment:env,status:"ready",locatorId:"loc-"+org,endpointId:"end-"+org,secretReference:"ref-"+org+"-"+generation,credentialGeneration:generation,...changes};}
   });
+  if(env==="test"&&!registry.has(org))publish(issued);
+  return issued;
  }
  const manager=new TenantPoolManager("test",{...limits,...overrides},adapters,()=>now);
- return {manager,route,created,secrets,adapters,advance(ms){now+=ms;}};
+ return {manager,route,publish,registry,created,secrets,adapters,advance(ms){now+=ms;}};
 }
 test("DBT-02B single-flight creation and isolated tenant reuse",async()=>{
  const f=await fixture(),a=await f.route(),b=await f.route("2");
@@ -65,12 +69,14 @@ test("DBT-02B rotation drains active old generation, rejects rollback and same-g
  const f=await fixture(),old=await f.route(),fresh=await f.route("1","2");
  const hold=deferred(),entered=deferred();
  const active=f.manager.withPool(old,async p=>{entered.resolve();await hold.promise;return p.generation;});
- await entered.promise;
+ await entered.promise;f.publish(fresh);
  assert.equal(await f.manager.withPool(fresh,async p=>p.generation),"2");
  assert.equal(f.created[0].closed,0);
- await assert.rejects(f.manager.withPool(old,async()=>0),denied);
- await assert.rejects(f.manager.withPool(await f.route("1","2",{endpointId:"different"}),async()=>0),denied);
- await assert.rejects(f.manager.withPool(await f.route("1","3",{locatorId:"different"}),async()=>0),denied);
+ f.publish(old);await assert.rejects(f.manager.withPool(old,async()=>0),denied);
+ const conflict=await f.route("1","2",{endpointId:"different"});f.publish(conflict);
+ await assert.rejects(f.manager.withPool(conflict,async()=>0),denied);
+ const relocated=await f.route("1","3",{locatorId:"different"});f.publish(relocated);
+ await assert.rejects(f.manager.withPool(relocated,async()=>0),denied);f.publish(fresh);
  hold.resolve();assert.equal(await active,"1");await tick();assert.equal(f.created[0].closed,1);
  f.manager.stop();await tick();assert.equal(f.manager.snapshot().pools,0);
 });
@@ -81,7 +87,8 @@ test("DBT-02B idle sweep closes only idle pools and retains generation fence",as
  const active=f.manager.withPool(b,async()=>{entered.resolve();await hold.promise;});
  await entered.promise;f.advance(101);f.manager.sweepIdle();await tick();
  assert.equal(f.created[0].closed,1);assert.equal(f.created[1].closed,0);
- await assert.rejects(f.manager.withPool(await f.route("1","1"),async()=>0),denied);
+ const lower=await f.route("1","1");f.publish(lower);
+ await assert.rejects(f.manager.withPool(lower,async()=>0),denied);f.publish(a);
  await f.manager.withPool(a,async()=>0);assert.equal(f.created.length,3);
  hold.resolve();await active;f.manager.stop();await tick();
 });
@@ -103,7 +110,7 @@ test("DBT-02B rotation cancels pending creation and never delivers late pool",as
  const f=await fixture({}, {async createPool(s){if(s.credentialGeneration==="1"){entered.resolve();return late.promise;}return {async end(){}};}});
  const old=await f.route(),fresh=await f.route("1","2");
  const deniedOld=assert.rejects(f.manager.withPool(old,async()=>assert.fail("old work")),denied);
- await entered.promise;
+ await entered.promise;f.publish(fresh);
  await f.manager.withPool(fresh,async()=>0);await deniedOld;
  late.resolve({async end(){closed++;}});await tick();assert.equal(closed,1);
  f.manager.stop();await tick();
@@ -156,7 +163,7 @@ test("DBT-03B2B3 drain deadline quarantines unresolved lease until confirmed lat
  const old=await f.route(),fresh=await f.route("1","2"),peer=await f.route("2");
  const pending=f.manager.withPool(old,async(p,s)=>{signal=s;entered.resolve();await hold.promise;return p.generation;});
  try{
-  await entered.promise;
+  await entered.promise;f.publish(fresh);
   assert.equal(await f.manager.withPool(fresh,async p=>p.generation),"2");
   assert.equal(f.manager.snapshot().draining,1);
   assert.equal(signal.aborted,false);
@@ -208,7 +215,7 @@ test("DBT-G2-01 exact generation boundaries preserve numerical ordering and reta
    // Test-only fake pool identity; no real database handles escape.
    let prior;
    for(const generation of sequence){
-    const current=await f.route("1",generation);
+    const current=await f.route("1",generation);f.publish(current);
     let identity;
     try{identity=await f.manager.withPool(current,async p=>p);}
     catch{assert.fail("DBT_GENERATION_ORDER_VIOLATION");}
@@ -217,12 +224,15 @@ test("DBT-G2-01 exact generation boundaries preserve numerical ordering and reta
      assert.notEqual(identity,prior.identity);
      await tick();
      assert.equal(prior.identity.closed,1);
+     f.publish(prior.route); // independently exercise retained local floor against a matching synthetic row
      await assert.rejects(f.manager.withPool(prior.route,async()=>assert.fail("stale work admitted")),denied);
+     f.publish(current);
     }
     assert.equal(await f.manager.withPool(current,async p=>p),identity);
     for(const changes of [{secretReference:"other-reference"},{endpointId:"other-endpoint"},{locatorId:"other-locator"}]){
-     const conflict=await f.route("1",generation,changes);
+     const conflict=await f.route("1",generation,changes);f.publish(conflict);
      await assert.rejects(f.manager.withPool(conflict,async()=>assert.fail("conflicting binding admitted")),denied);
+     f.publish(current);
     }
     assert.equal(await f.manager.withPool(peer,async p=>p),peerIdentity);
     assert.equal(f.manager.snapshot().leases,0);
@@ -232,7 +242,9 @@ test("DBT-G2-01 exact generation boundaries preserve numerical ordering and reta
    f.advance(101);f.manager.sweepIdle();await tick();
    assert.equal(f.manager.snapshot().pools,0);
    const resolved=f.secrets.length;
+   f.publish(low);
    await assert.rejects(f.manager.withPool(low,async()=>assert.fail("evicted floor lost")),denied);
+   f.publish(prior.route);
    assert.equal(f.secrets.length,resolved);
    assert.equal(await f.manager.withPool(prior.route,async p=>p.generation),sequence.at(-1));
    assert.equal(f.manager.snapshot().trackedTenants,2);
@@ -251,4 +263,93 @@ test("DBT-G2-01 rejects noncanonical and out-of-range generation values before p
   const max=await f.route("1","9223372036854775807");
   assert.equal(await f.manager.withPool(max,async p=>p.generation),"9223372036854775807");
  }finally{f.manager.stop();await tick();}
+});
+
+test("DBT-G2-02 rejects stale and unavailable authoritative registry before new or reused pool admission",{timeout:5000},async()=>{
+ const f=await fixture(),old=await f.route("1","9"),fresh=await f.route("1","10"),peer=await f.route("2");
+ let ran=0;const work=async()=>{ran++;};
+ try{
+  f.publish(fresh);
+  await assert.rejects(f.manager.withPool(old,work),denied);
+  assert.equal(f.created.length,0);assert.equal(f.secrets.length,0);
+  assert.equal(f.manager.snapshot().trackedTenants,0);
+  const p=await f.manager.withPool(fresh,async pool=>pool);
+  const peerPool=await f.manager.withPool(peer,async pool=>pool);
+  for(const row of [null,{...fresh,status:"suspended"},{...fresh,status:"ready",secretReference:"wrong"},{...fresh,status:"ready",endpointId:"wrong"},{...fresh,status:"ready",locatorId:"wrong"},{...fresh,status:"ready",organizationId:"2"},{...fresh,status:"ready",environment:"staging"},{...fresh,status:"ready",credentialGeneration:10}]){
+   f.registry.set("1",row);
+   await assert.rejects(f.manager.withPool(fresh,work),denied);
+   assert.equal(await f.manager.withPool(peer,async pool=>pool),peerPool);
+   assert.equal(f.manager.snapshot().leases,0);
+  }
+  const read=f.adapters.readRegistry;
+  f.adapters.readRegistry=async(org,signal)=>{if(org==="1")throw Error("private registry error");return read(org,signal);};
+  await assert.rejects(f.manager.withPool(fresh,work),denied);
+  assert.equal(await f.manager.withPool(peer,async pool=>pool),peerPool);
+  f.adapters.readRegistry=read;f.publish(fresh);
+  assert.equal(await f.manager.withPool(fresh,async pool=>pool),p);
+  assert.equal(ran,0);assert.equal(f.created.length,2);
+  assert.equal(f.manager.snapshot().pendingRegistryReads,0);
+ }finally{f.manager.stop();await tick();}
+});
+test("DBT-G2-02 registry recheck denies changed binding during asynchronous pool creation",{timeout:5000},async()=>{
+ const entered=deferred(),hold=deferred();
+ const f=await fixture({},{
+  async createPool(s){if(s.organizationId==="1"){entered.resolve();await hold.promise;}return {org:s.organizationId,generation:s.credentialGeneration,async end(){}};}
+ });
+ const old=await f.route("1","9"),fresh=await f.route("1","10"),peer=await f.route("2");
+ let ran=false;
+ const pending=f.manager.withPool(old,async()=>{ran=true;}).then(()=>null,e=>e);
+ try{
+  await entered.promise;f.publish(fresh);
+  assert.equal(await f.manager.withPool(peer,async p=>p.org),"2");
+  hold.resolve();
+  const error=await pending;
+  if(ran||!error||!denied(error))assert.fail("DBT_REGISTRY_RECHECK_VIOLATION");
+  assert.equal(f.manager.snapshot().leases,0);
+  assert.equal(await f.manager.withPool(fresh,async p=>p.generation),"10");
+  assert.equal(await f.manager.withPool(peer,async p=>p.org),"2");
+  assert.equal(f.manager.snapshot().pendingRegistryReads,0);
+ }finally{hold.resolve();await pending;f.manager.stop();await tick();}
+});
+test("DBT-G2-02 timed out registry read retains bounded lookup capacity until settlement",{timeout:5000},async()=>{
+ const held=deferred(),entered=deferred();let signal,readCount=0;
+ const f=await fixture({registryMs:50,maxLeasesPerTenant:1});
+ const a=await f.route(),b=await f.route("2"),original=f.adapters.readRegistry;
+ f.adapters.readRegistry=async(org,s)=>{
+  if(org==="1"){readCount++;signal=s;entered.resolve();await held.promise;}
+  return original(org,s);
+ };
+ const pending=f.manager.withPool(a,async()=>assert.fail("timed out work")).then(()=>null,e=>e);
+ try{
+  await entered.promise;
+  assert.ok(denied(await pending));assert.equal(signal.aborted,true);
+  assert.equal(f.manager.snapshot().pendingRegistryReads,1);
+  await assert.rejects(f.manager.withPool(a,async()=>assert.fail("over capacity work")),denied);
+  assert.equal(readCount,1);
+  assert.equal(await f.manager.withPool(b,async p=>p.org),"2");
+  assert.equal(f.manager.snapshot().pendingRegistryReads,1);
+  assert.equal(f.manager.snapshot().leases,0);
+  f.adapters.readRegistry=original;held.resolve();await tick();
+  assert.equal(f.manager.snapshot().pendingRegistryReads,0);
+  assert.equal(await f.manager.withPool(a,async p=>p.org),"1");
+ }finally{held.resolve();await pending;f.manager.stop();await tick();}
+});
+test("DBT-G2-02 timed out final registry read releases reserved lease and never delivers late work",{timeout:5000},async()=>{
+ const entered=deferred(),held=deferred();
+ const f=await fixture({registryMs:50}),a=await f.route(),original=f.adapters.readRegistry;
+ let reads=0,ran=false;
+ f.adapters.readRegistry=async(org,s)=>{
+  if(++reads===2){entered.resolve();await held.promise;}
+  return original(org,s);
+ };
+ const pending=f.manager.withPool(a,async()=>{ran=true;}).then(()=>null,e=>e);
+ try{
+  await entered.promise;assert.equal(f.manager.snapshot().leases,1);
+  assert.ok(denied(await pending));assert.equal(f.manager.snapshot().leases,0);
+  assert.equal(f.manager.snapshot().pendingRegistryReads,1);assert.equal(ran,false);
+  held.resolve();await tick();assert.equal(f.manager.snapshot().pendingRegistryReads,0);
+  f.adapters.readRegistry=original;
+  assert.equal(await f.manager.withPool(a,async p=>p.org),"1");
+  assert.equal(ran,false);
+ }finally{held.resolve();await pending;f.manager.stop();await tick();}
 });
