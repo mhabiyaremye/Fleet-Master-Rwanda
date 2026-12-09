@@ -130,6 +130,13 @@ export function assertSecretBinding(route: TenantRoute, observed: unknown): void
     }
   } catch { deny(); }
 }
+/** Fresh authoritative registry row must be ready and exactly match the issued binding. */
+export function assertRegistryBinding(route: TenantRoute, observed: unknown): void {
+  try {
+    assertSecretBinding(route, observed);
+    requireEqual(field(record(observed), "status"), "ready");
+  } catch { deny(); }
+}
 /**
  * Pure comparison of a future same-client, transaction-local observation.
  * The adapter must actually read the immutable marker and lock local authority;
