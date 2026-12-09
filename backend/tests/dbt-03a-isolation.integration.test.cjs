@@ -773,3 +773,88 @@ test("DBT-03B2B5 disposable role quota denial preserves peer runner and recovers
   await Promise.all([restoreProbe("a"),restoreProbe("b")]);
  }
 });
+
+function registryConfig(kind){
+ assert.ok(["reader","writer"].includes(kind));
+ return {...config("a","a"),user:"fmr_dbt_registry_"+kind,password:"ci_only_registry_"+kind+"_password",database:"fmr_dbt_registry_test"};
+}
+async function withRegistry(kind,work){
+ const c=new Client(registryConfig(kind));
+ try{
+  await c.connect();
+  assert.deepEqual((await c.query("SELECT current_database() AS db,current_user AS role")).rows[0],
+   {db:"fmr_dbt_registry_test",role:"fmr_dbt_registry_"+kind});
+  return await work(c);
+ }finally{await c.end();}
+}
+async function registryRow(c,id){
+ return (await c.query("SELECT organization_id,environment,locator_id,endpoint_id,credential_generation,secret_reference,status FROM dbt_registry.tenant_registry WHERE organization_id=$1::bigint",[id])).rows[0];
+}
+async function advanceRegistry(c,org,locator,expected,next,endpoint,reference){
+ return (await c.query("SELECT dbt_registry.advance_generation($1::bigint,$2,$3::bigint,$4::bigint,$5,$6) AS advanced",[org,locator,expected,next,endpoint,reference])).rows[0].advanced;
+}
+test("DBT-G2-03C registry roles are isolated and direct modification is denied",async()=>{
+ await withRegistry("reader",async c=>{
+  assert.equal((await registryRow(c,"1")).credential_generation,"9");
+  await assert.rejects(c.query("UPDATE dbt_registry.tenant_registry SET credential_generation=10"),sqlstate("42501"));
+  await assert.rejects(advanceRegistry(c,"1","locator-a","9","10","endpoint-a","fixture-a-10"),sqlstate("42501"));
+ });
+ await withRegistry("writer",async c=>{
+  for(const sql of ["SELECT * FROM dbt_registry.tenant_registry","UPDATE dbt_registry.tenant_registry SET credential_generation=10","DELETE FROM dbt_registry.tenant_registry","TRUNCATE dbt_registry.tenant_registry","CREATE TABLE dbt_registry.bad(id int)","SET ROLE fmr_dbt_registry_owner"])
+   await assert.rejects(c.query(sql),sqlstate("42501"));
+ });
+ for(const kind of ["reader","writer"]){
+  for(const t of ["a","b"]){
+   const c=new Client({...registryConfig(kind),database:"fmr_dbt_"+t+"_test"});
+   try{await assert.rejects(c.connect(),sqlstate("42501"));}finally{await c.end();}
+  }
+ }
+ for(const t of ["a","b"]){
+  const c=new Client({...config(t,t),database:"fmr_dbt_registry_test"});
+  try{await assert.rejects(c.connect(),sqlstate("42501"));}finally{await c.end();}
+ }
+});
+test("DBT-G2-03C atomic successor rejects invalid transitions and conflicting binding",async()=>{
+ await withRegistry("writer",async c=>{
+  await c.query("BEGIN");
+  try{
+   const invalid=await advanceRegistry(c,"1","locator-a","9","9","endpoint-a","conflict");
+   if(invalid!==false)assert.fail("DBT_REGISTRY_MONOTONIC_VIOLATION");
+   for(const args of [
+    ["1","locator-a","9","8","endpoint-a","fixture-a-8"],
+    ["1","locator-a","9","11","endpoint-a","fixture-a-11"],
+    ["1","wrong-locator","9","10","endpoint-a","fixture-a-10"],
+    ["1","locator-a","8","9","endpoint-a","fixture-a-9"],
+    ["1","locator-a","9","10","invalid endpoint","fixture-a-10"],
+    ["1","locator-a","9","10","endpoint-a",null],
+    ["3","locator-c","9223372036854775807","9223372036854775807","endpoint-c","fixture-c-max"]
+   ])assert.equal(await advanceRegistry(c,...args),false);
+  }finally{await c.query("ROLLBACK");}
+ });
+ await withRegistry("reader",async c=>assert.equal((await registryRow(c,"1")).secret_reference,"fixture-a-9"));
+});
+test("DBT-G2-03C serialized compare-and-set persists exactly one competing successor", {timeout:15000},async()=>{
+ await withRegistry("writer",async first=>withRegistry("writer",async second=>{
+  let pending;let began=false;
+  try{
+   await first.query("BEGIN");began=true;
+   assert.equal(await advanceRegistry(first,"2","locator-b","99","100","endpoint-b","fixture-b-100"),true);
+   pending=outcomeB2B(advanceRegistry(second,"2","locator-b","99","100","endpoint-b","fixture-b-conflict"));
+   await pollB2B(async()=>{
+    await first.query("SELECT pg_stat_clear_snapshot()");
+    const r=await first.query("SELECT wait_event_type FROM pg_stat_activity WHERE pid=$1 AND usename=current_user",[second.processID]);
+    return r.rows[0]?.wait_event_type==="Lock";
+   },"expected competing registry update to wait on row lock");
+   await first.query("COMMIT");began=false;
+   assert.deepEqual(await pending,{value:false});
+  }finally{
+   if(began)await first.query("ROLLBACK");
+   if(pending)await pending;
+  }
+ }));
+ // Fresh independent connection, not an in-memory registry or cached result.
+ await withRegistry("reader",async c=>{
+  assert.deepEqual(await registryRow(c,"2"),{organization_id:"2",environment:"test",locator_id:"locator-b",endpoint_id:"endpoint-b",credential_generation:"100",secret_reference:"fixture-b-100",status:"ready"});
+  assert.equal((await registryRow(c,"1")).credential_generation,"9");
+ });
+});
