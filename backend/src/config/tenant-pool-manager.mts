@@ -1,4 +1,4 @@
-import { assertSecretBinding, TenantRouteDenied } from "./tenant-routing.mts";
+import { assertRegistryBinding, assertSecretBinding, TenantRouteDenied } from "./tenant-routing.mts";
 import type { Environment, TenantRoute } from "./tenant-routing.mts";
 import { performance } from "node:perf_hooks";
 
@@ -10,6 +10,8 @@ import { performance } from "node:perf_hooks";
  */
 export interface ManagedPool { end(): Promise<void>; }
 export interface PoolAdapters<P extends ManagedPool> {
+  // Authoritative, current registry only; no cache fallback. Cooperate with cancellation.
+  readRegistry(organizationId: string, signal: AbortSignal): Promise<unknown>;
   resolveSecret(route: TenantRoute, signal: AbortSignal): Promise<unknown>;
   createPool(secret: unknown, maxConnections: number, signal: AbortSignal): Promise<P>;
   // Optional synchronous, sanitized operational notification; never receives a pool or route.
@@ -24,6 +26,7 @@ export interface PoolLimits {
   connectionsPerPool: number;
   idleMs: number;
   creationMs: number;
+  registryMs: number;
   closeMs: number;
   drainMs: number;
 }
@@ -54,6 +57,8 @@ export class TenantPoolManager<P extends ManagedPool> {
   private readonly entries = new Set<Entry<P>>();
   private readonly fences = new Map<string,Fence>();
   private readonly seenPools = new WeakSet<object>();
+  private readonly registryReads = new Map<string,number>();
+  private pendingRegistryReads = 0;
   private stopped = false;
   private drainTimeouts = 0;
 
@@ -64,6 +69,7 @@ export class TenantPoolManager<P extends ManagedPool> {
     for (const n of [l.maxPools,l.maxPoolsPerTenant,l.maxTrackedTenants,l.maxLeases,
       l.maxLeasesPerTenant,l.connectionsPerPool]) if (!validLimit(n,100000)) deny();
     for (const n of [l.idleMs,l.creationMs,l.closeMs,l.drainMs]) if (!validLimit(n,2147483647)) deny();
+    if (!validLimit(l.registryMs,60000) || typeof adapters.readRegistry!=="function") deny();
     if (l.maxPoolsPerTenant > l.maxPools || l.maxLeasesPerTenant > l.maxLeases ||
         l.maxLeases > l.maxPools*l.connectionsPerPool ||
         l.maxLeasesPerTenant > l.maxPoolsPerTenant*l.connectionsPerPool) deny();
@@ -76,7 +82,8 @@ export class TenantPoolManager<P extends ManagedPool> {
     let leases=0;
     for(const e of this.entries){states[e.state]++;leases+=e.leases;}
     return Object.freeze({...states,pools:this.entries.size,leases,
-      trackedTenants:this.fences.size,stopped:this.stopped,drainTimeouts:this.drainTimeouts});
+      trackedTenants:this.fences.size,stopped:this.stopped,drainTimeouts:this.drainTimeouts,
+      pendingRegistryReads:this.pendingRegistryReads});
   }
 
   /** Explicit maintenance tick; schedule externally only after integration. */
@@ -100,6 +107,8 @@ export class TenantPoolManager<P extends ManagedPool> {
       // Also establishes provenance (WeakSet of genuinely issued descriptors).
       assertSecretBinding(route,route);
       if(route.environment!==this.env) deny();
+      await this.validateRegistry(route);
+      if(this.stopped) deny();
       const org=route.organizationId,key=routeKey(route),generation=BigInt(route.credentialGeneration);
       const fence=this.fences.get(org);
       if(fence) {
@@ -129,6 +138,8 @@ export class TenantPoolManager<P extends ManagedPool> {
       if(entry.leases>=this.limits.connectionsPerPool) deny();
       entry.leases++; reserved=true;
       await entry.ready;
+      if(this.stopped || entry.state!=="ready" || !entry.pool || this.fences.get(org)?.key!==key) deny();
+      await this.validateRegistry(route);
       if(this.stopped || entry.state!=="ready" || !entry.pool ||
         this.fences.get(org)?.key!==key) deny();
       return await work(entry.pool,entry.leaseController.signal);
@@ -140,6 +151,31 @@ export class TenantPoolManager<P extends ManagedPool> {
         this.maybeClose(entry);
       }
     }
+  }
+
+  private async validateRegistry(route: TenantRoute): Promise<void> {
+    if(this.stopped) deny();
+    const org=route.organizationId;
+    const count=this.registryReads.get(org)??0;
+    if(this.pendingRegistryReads>=this.limits.maxLeases || count>=this.limits.maxLeasesPerTenant) deny();
+    this.registryReads.set(org,count+1);
+    this.pendingRegistryReads++;
+    const controller=new AbortController();
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const deadline=new Promise<never>((_,reject)=>{
+      timer=setTimeout(()=>{controller.abort();reject(new TenantRouteDenied());},this.limits.registryMs);
+    });
+    // Keep read capacity charged until the actual adapter settles, even after timeout.
+    const lookup=Promise.resolve().then(()=>this.adapters.readRegistry(org,controller.signal)).finally(()=>{
+      this.pendingRegistryReads--;
+      const remaining=(this.registryReads.get(org)??1)-1;
+      if(remaining===0)this.registryReads.delete(org);else this.registryReads.set(org,remaining);
+    });
+    try{
+      const observed=await Promise.race([lookup,deadline]);
+      if(controller.signal.aborted || this.stopped) deny();
+      assertRegistryBinding(route,observed);
+    }finally{clearTimeout(timer);}
   }
 
   private start(route: TenantRoute,key: string): Entry<P> {
