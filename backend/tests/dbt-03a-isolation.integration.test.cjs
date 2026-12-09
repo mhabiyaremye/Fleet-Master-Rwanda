@@ -342,3 +342,106 @@ test("DBT-03B1 per-role connection cap denies fourth login, peer remains availab
   }finally{await Promise.all(opened.map(c=>c.end()));}
  }
 });
+
+async function untilB2(predicate,message){
+ const end=Date.now()+2500;
+ while(!(await predicate())){
+  assert.ok(Date.now()<end,message);
+  await delay(15);
+ }
+}
+function lastWritePidB2(f,organization){
+ const write=f.events.filter(e=>e.startsWith("write:"+organization+":")).at(-1);
+ assert.ok(write,"expected real probe write");
+ return Number(write.split(":").at(-1));
+}
+async function backendExistsB2(t,pid){
+ return use(t,async c=>(await c.query(
+  "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=$1 AND datname=current_database() AND usename=current_user) AS present",[pid]
+ )).rows[0].present);
+}
+test("DBT-03B2A real runner reuses only its own clean pooled backend across sequential transactions",async()=>{
+ let now=0;
+ try{
+  await withB1({clock:()=>now},async f=>{
+   assert.equal(await f.execute("1"),"committed");
+   const a=lastWritePidB2(f,"1");
+   assert.equal(await f.execute("2"),"committed");
+   const b=lastWritePidB2(f,"2");
+   assert.notEqual(a,b);
+   assert.equal(f.livePools.length,2);
+   for(let i=0;i<2;i++){
+    now+=100;
+    assert.equal(await f.execute("1"),"committed");
+    assert.equal(lastWritePidB2(f,"1"),a);
+    assert.equal(await f.execute("2"),"committed");
+    assert.equal(lastWritePidB2(f,"2"),b);
+   }
+   assert.equal(f.livePools.length,2);
+   assert.equal(f.poolManager.snapshot().ready,2);
+   assert.equal(f.poolManager.snapshot().leases,0);
+   for(const [t,pid] of [["a",a],["b",b]]){
+    assert.equal(await backendExistsB2(t,pid),true);
+    await use(t,async c=>{
+     const row=(await c.query("SELECT state,xact_start FROM pg_stat_activity WHERE pid=$1",[pid])).rows[0];
+     assert.deepEqual(row,{state:"idle",xact_start:null});
+    });
+   }
+  });
+ }finally{await Promise.all([restoreProbe("a"),restoreProbe("b")]);}
+});
+test("DBT-03B2A idle sweep closes actual A backend while active-age B is preserved and A reconnects",async()=>{
+ let now=0;
+ try{
+  await withB1({clock:()=>now},async f=>{
+   assert.equal(await f.execute("1"),"committed");
+   const a=lastWritePidB2(f,"1"),oldPool=f.livePools[0];
+   now=600;
+   assert.equal(await f.execute("2"),"committed");
+   const b=lastWritePidB2(f,"2"),peerPool=f.livePools[1];
+   now=999;
+   f.poolManager.sweepIdle();
+   assert.equal(f.poolManager.snapshot().ready,2);
+   assert.equal(await backendExistsB2("a",a),true);
+   now=1000;
+   f.poolManager.sweepIdle();
+   await untilB2(()=>f.poolManager.snapshot().pools===1,"idle pool did not close");
+   assert.equal(oldPool.totalCount,0);
+   await untilB2(async()=>!(await backendExistsB2("a",a)),"old A backend remained visible");
+   assert.equal(await backendExistsB2("b",b),true);
+   assert.equal(peerPool.totalCount,1);
+   assert.equal(await f.execute("1"),"committed");
+   assert.notEqual(lastWritePidB2(f,"1"),a);
+   assert.notEqual(f.livePools[2],oldPool);
+   assert.equal(await f.execute("2"),"committed");
+   assert.equal(lastWritePidB2(f,"2"),b);
+   assert.equal(f.livePools.length,3);
+   assert.equal(f.poolManager.snapshot().ready,2);
+   assert.equal(f.poolManager.snapshot().leases,0);
+   assert.equal(f.poolManager.snapshot().trackedTenants,2);
+  });
+ }finally{await Promise.all([restoreProbe("a"),restoreProbe("b")]);}
+});
+test("DBT-03B2A stopping manager closes both real backends and denies subsequent transaction admission",async()=>{
+ try{
+  await withB1({},async f=>{
+   assert.equal(await f.execute("1"),"committed");
+   const a=lastWritePidB2(f,"1");
+   assert.equal(await f.execute("2"),"committed");
+   const b=lastWritePidB2(f,"2");
+   const count=f.events.length;
+   await f.close();
+   assert.equal(f.poolManager.snapshot().stopped,true);
+   assert.equal(f.poolManager.snapshot().pools,0);
+   assert.equal(f.poolManager.snapshot().leases,0);
+   for(const p of f.livePools)assert.equal(p.totalCount,0);
+   for(const [t,pid] of [["a",a],["b",b]]){
+    await untilB2(async()=>!(await backendExistsB2(t,pid)),"stopped backend remained visible");
+   }
+   await assert.rejects(f.execute("1"),routeDenied);
+   await assert.rejects(f.execute("2"),routeDenied);
+   assert.equal(f.events.length,count);
+   assert.equal(f.livePools.length,2);
+  });
+ }finally{await Promise.all([restoreProbe("a"),restoreProbe("b")]);}
+});
