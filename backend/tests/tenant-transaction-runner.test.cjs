@@ -10,7 +10,8 @@ async function fixture(options={}){
  const calls=[],clients=[],pools=[];let now=0;
  const authority={accountStatus:"approved",sessionStatus:"active",directoryStatus:"approved",membershipId:"7",userId:3,sessionVersion:"12345678-1234-1234-1234-123456789abc",membershipVersion:"1",role:"admin"};
  const registry={environment:"test",status:"ready",credentialGeneration:"1"};
- const poolManager=new TenantPoolManager("test",{maxPools:2,maxPoolsPerTenant:1,maxTrackedTenants:8,maxLeases:4,maxLeasesPerTenant:2,connectionsPerPool:2,idleMs:1000,creationMs:1000,closeMs:1000,drainMs:1000},{
+ const poolManager=new TenantPoolManager("test",{maxPools:2,maxPoolsPerTenant:1,maxTrackedTenants:8,maxLeases:4,maxLeasesPerTenant:2,connectionsPerPool:2,idleMs:1000,creationMs:1000,registryMs:1000,closeMs:1000,drainMs:1000},{
+  async readRegistry(o,s){calls.push("lease-registry:"+o);assert.ok(!s.aborted);return {...registry,organizationId:o,locatorId:"loc-"+o,endpointId:"ep-"+o,secretReference:"ref-"+o+"-"+registry.credentialGeneration};},
   async resolveSecret(r){calls.push("secret:"+r.organizationId);return {...r};},
   async createPool(r){const p={org:r.organizationId,async end(){calls.push("end:"+this.org);}};pools.push(p);return p;}
  });
@@ -33,7 +34,7 @@ test("DBT-02C same-client scope and authorization precede work and final recheck
  const f=await fixture(),g=await f.prepare();
  assert.ok(Object.isFrozen(g));assert.equal(JSON.stringify(g),"{}");
  assert.equal(await f.runner.execute(g,"proof"),"committed");
- assert.deepEqual(f.calls,["authority:1","registry:1","authority:1","registry:1","secret:1","checkout:1","begin:admin-write-probe","observe:1:false","scope:1","observe:1:true","authority:1","registry:1","work:1","observe:1:true","authority:1","registry:1","commit:1","release:1:false"]);
+ assert.deepEqual(f.calls,["authority:1","registry:1","authority:1","registry:1","lease-registry:1","secret:1","lease-registry:1","checkout:1","begin:admin-write-probe","observe:1:false","scope:1","observe:1:true","authority:1","registry:1","work:1","observe:1:true","authority:1","registry:1","commit:1","release:1:false"]);
  assert.equal(f.clients.length,1);assert.equal(f.clients[0].committed,true);
  assert.equal(f.poolManager.snapshot().leases,0);await f.stop();
 });
