@@ -55,197 +55,69 @@ router.get(
       });
   },
 );
-/* app.patch("/update-user",function(req,res){
-    let employeeId = req.body.employeeId;
-    let role = req.body.role;
-    let status = req.body.status;
-    if(!employeeId){
-        res.json({
-            success:false,
-            message:"Provide employee_id"
-        })
-        return;
-    }
-    if(!role){
-        res.json({
-            success:false,
-            message:"Select role"
-        })
-        return;
-    }
-    if(!status){
-        res.json({
-            success:false,
-            message:"Status is null"
-        })
-        return;
-    }
-
-
-    pool.query("select *from users where employee_id= $1",
-    [employeeId]
-)
-.then(function(result){
-    if(result.rows.length === 0){
-       res.json({
-        success:false,
-        message:"Employee Id not found"
-       })
-       return;
-    }
-    pool.query(`update users set role = $1,status = $2 where employee_id = $3`,
-        [role,status,employeeId]
-    )
-    .then(function(result){
-        res.json({
-            success:true,
-            message:"User priviledges updated"
-    })
-
-    })
-    .catch(function(error){
-        console.log("database error",error);
-        res.json({
-            success:false,
-            message:"Database error"
-        })
-    })
-
-}).catch(function(error){
-    console.log("database error",error)
-    res.json({
-        success:false,
-        message:"database-error"
-    })
-})
-}) */
-
-//the following middleware is for admin's authorization
-
-router.patch("/approval", authenticateUser, authorizeAdmin, function (req, res) {
-  let employeeId = req.body.employeeId;
-  let role = req.body.role;
-  let allowedRoles = ["Driver", "Fleet Manager", "Finance Manager"];
-
-  if (!employeeId) {
-    res.json({
-      success: false,
-      message: "Employee id not found",
-    });
-    return;
-  }
-  if (!role) {
-    res.json({
-      success: false,
-      message: "Select a role ",
-    });
-    return;
-  }
-  if (!allowedRoles.includes(role)) {
-    res.json({
-      success: false,
-      message: "Select a valid role ",
-    });
-    return;
-  }
-  pool
-    .query("select *from users where employee_id = $1", [employeeId])
-    .then(function (result) {
-      if (result.rows.length === 0) {
-        res.json({
-          success: false,
-          message: "User not found",
-        });
-        return;
-      }
-      if (result.rows[0].status !== "pending") {
-        res.json({
-          success: false,
-          message: "Status is not pending",
-        });
-        return;
-      }
-      pool
-        .query(
-          `update users set status = $1 ,role = $2 where employee_id = $3`,
-          ["approved", role, employeeId],
-        )
-        .then(function (result) {
-          res.json({
-            success: true,
-            message: "User approved",
-          });
-        })
-        .catch(function (error) {
-          console.log("database error", error);
-          res.json({
-            success: false,
-            message: "Database error",
-          });
-        });
-    })
-    .catch(function (error) {
-      console.log("Database error", error);
-      res.json({
-        success: false,
-        message: "Database error",
-      });
-    });
+// Legacy administrator lifecycle transitions. Lock the same user row used
+// by deactivation and deletion, validate the current state, and commit once.
+const operationalRoles = new Set(["Driver", "Fleet Manager", "Finance Manager"]);
+const accountTransitions = Object.freeze({
+  approve: { from: "pending", to: "approved", message: "User approved" },
+  reject: { from: "pending", to: "rejected", message: "User rejected" },
+  reactivate: { from: "deactivated", to: "approved", message: "User reactivated" },
 });
-router.patch("/rejected", authenticateUser, authorizeAdmin, function (req, res) {
-  let employeeId = req.body.employeeId;
-  if (!employeeId) {
-    res.json({
-      success: false,
-      message: "Provide employeeId",
-    });
-    return;
-  }
 
-  pool
-    .query("select *from users where employee_id = $1", [employeeId])
-    .then(function (result) {
-      if (result.rows.length === 0) {
-        res.json({
-          success: false,
-          message: "User not found ",
-        });
-        return;
+function transitionAccount(action) {
+  const transition = accountTransitions[action];
+  return async function (req, res) {
+    res.set("Cache-Control", "no-store");
+    const { employeeId, role } = req.body || {};
+    const fail = (status, code, message) => res.status(status).json({ success: false, code, message });
+    if (typeof employeeId !== "string" || !employeeId.trim() || employeeId.length > 128 ||
+        (action === "approve" && !operationalRoles.has(role))) {
+      return fail(400, "INVALID_ACCOUNT_TRANSITION", "Provide an employee ID and valid role for approval");
+    }
+    let client;
+    let discard = false;
+    try {
+      client = await pool.connect();
+      await client.query("BEGIN");
+      await client.query("SET LOCAL lock_timeout = '5s'");
+      await client.query("SET LOCAL statement_timeout = '15s'");
+      const target = (await client.query(
+        "SELECT id, status, role FROM public.users WHERE employee_id = $1 FOR UPDATE",
+        [employeeId]
+      )).rows[0];
+      let failure;
+      if (!target) failure = [404, "ACCOUNT_NOT_FOUND", "Account not found"];
+      else if (String(target.id) === String(req.user.userId) || target.role === "admin")
+        failure = [403, "PROTECTED_ACCOUNT", "Administrator accounts cannot be changed here"];
+      else if (target.status !== transition.from)
+        failure = [409, "ACCOUNT_STATUS_CHANGED", "Account status changed or is not eligible for this action"];
+      else if (action === "reactivate" && !operationalRoles.has(target.role))
+        failure = [409, "INVALID_ACCOUNT_ROLE", "Account does not have a valid operational role"];
+      if (failure) {
+        await client.query("ROLLBACK");
+        return fail(...failure);
       }
-      if (result.rows[0].status !== "pending") {
-        res.json({
-          success: false,
-          message: "User is not pending ",
-        });
-        return;
+      const updated = await client.query(
+        "UPDATE public.users SET status = $1, role = $2 WHERE id = $3 AND status = $4 RETURNING id",
+        [transition.to, action === "approve" ? role : target.role, target.id, transition.from]
+      );
+      if (updated.rowCount !== 1) throw new Error("Unexpected account transition result");
+      await client.query("COMMIT");
+      return res.status(200).json({ success: true, message: transition.message });
+    } catch (error) {
+      if (client) {
+        try { await client.query("ROLLBACK"); }
+        catch { discard = true; }
       }
-      pool
-        .query(`update users set status =$1 where employee_id =$2`, [
-          "rejected",
-          employeeId,
-        ])
-        .then(function () {
-          res.json({
-            success: true,
-            message: "User rejected",
-          });
-        })
-        .catch(function (error) {
-          console.log("Database error", error);
-          res.json({
-            success: false,
-            message: "Database.error",
-          });
-        });
-    })
-    .catch(function (error) {
-      console.log("Database error", error);
-      res.json({
-        success: false,
-        message: "Database error",
-      });
-    });
-});
+      console.error("Account transition failed", action, error.code || "UNKNOWN");
+      return fail(500, "ACCOUNT_TRANSITION_FAILED", "Unable to confirm account operation");
+    } finally {
+      client?.release(discard);
+    }
+  };
+}
+router.patch("/approval", authenticateUser, authorizeAdmin, transitionAccount("approve"));
+router.patch("/rejected", authenticateUser, authorizeAdmin, transitionAccount("reject"));
 
 router.patch(
   "/deactivated",
@@ -364,55 +236,7 @@ router.patch(
   },
 );
 
-router.patch("/reactivate", authenticateUser, authorizeAdmin, function (req, res) {
-  let employeeId = req.body.employeeId;
-  if (!employeeId) {
-    res.json({
-      success: false,
-      message: "Provide employeeId",
-    });
-    return;
-  }
-  pool
-    .query("select *from users where employee_id = $1 and status = $2", [
-      employeeId,
-      "deactivated",
-    ])
-    .then(function (result) {
-      if (result.rows.length === 0) {
-        res.json({
-          success: false,
-          message: "User not found",
-        });
-        return;
-      }
-      pool
-        .query(`update users set status = $1 where employee_id =$2`, [
-          "approved",
-          employeeId,
-        ])
-        .then(function () {
-          res.json({
-            success: true,
-            message: "User reactivated",
-          });
-        })
-        .catch(function (error) {
-          console.log("Database error", error);
-          res.json({
-            success: false,
-            message: "Database error",
-          });
-        });
-    })
-    .catch(function (error) {
-      console.log("Database error", error);
-      res.json({
-        success: false,
-        message: "Database error",
-      });
-    });
-});
+router.patch("/reactivate", authenticateUser, authorizeAdmin, transitionAccount("reactivate"));
 router.get(
   "/get-all-users",
   authenticateUser,
