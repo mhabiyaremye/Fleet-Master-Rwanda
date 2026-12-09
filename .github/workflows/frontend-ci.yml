@@ -41,6 +41,9 @@ jobs:
       - name: Audit runtime dependencies separately
         run: npm audit --omit=dev --audit-level=moderate
 
+      - name: Type-check strict TypeScript sources
+        run: npm run typecheck
+
       - name: Run ESLint
         run: npm run lint
 

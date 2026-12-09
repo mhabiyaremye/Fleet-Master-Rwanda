@@ -72,6 +72,9 @@ jobs:
       - name: Audit locked backend dependencies
         run: npm audit --audit-level=moderate
 
+      - name: Type-check strict TypeScript sources
+        run: npm run typecheck
+
       - name: Verify regression suite registration
         run: node scripts/check-test-registration.cjs
 
