@@ -80,7 +80,12 @@ for (const [path, role, heading] of [
     try {
       const element = createElement(MemoryRouter, { initialEntries: [path] }, createElement(App));
       // Public routes are eager: deterministic static markup avoids streaming chunk ordering.
-      const html = role ? await renderResolved(element) : renderToStaticMarkup(element);
+      // A streamed Suspense response may contain both fallback and resolved markup.
+      // Resolve real lazy modules first, then inspect the complete static tree.
+      // The browser suite independently checks one actual resolved main landmark.
+      if (role) await renderResolved(element);
+      const html = renderToStaticMarkup(element);
+      if (role) assert.doesNotMatch(html, /aria-label="Loading workspace"/);
       assert.ok(html.includes(heading));
       if (role) {
         assert.match(html, />Log out<\/span>/);
