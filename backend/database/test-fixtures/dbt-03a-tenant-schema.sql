@@ -1,5 +1,9 @@
 -- Included only by the disposable DBT-03A provisioner.
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
+-- Synthetic sentinel: test actual read denial, not only CREATE denial.
+CREATE TABLE public.dbt_public_sentinel (value text NOT NULL);
+INSERT INTO public.dbt_public_sentinel VALUES ('synthetic-public-schema-sentinel');
+REVOKE ALL ON public.dbt_public_sentinel FROM PUBLIC;
 CREATE SCHEMA dbt_fixture;
 REVOKE ALL ON SCHEMA dbt_fixture FROM PUBLIC;
 GRANT USAGE ON SCHEMA dbt_fixture TO :"runtime";
