@@ -197,3 +197,58 @@ test("DBT-03B2B3 graceful completion before drain deadline does not cancel or al
   assert.equal(f.manager.snapshot().drainTimeouts,0);
  }finally{hold.resolve();await pending;f.manager.stop();}
 });
+
+test("DBT-G2-01 exact generation boundaries preserve numerical ordering and retained local fence",{timeout:5000},async()=>{
+ const sequences=[["9","10"],["99","100"],["9007199254740991","9007199254740992","9007199254740993"],["9223372036854775806","9223372036854775807"]];
+ for(const sequence of sequences){
+  const f=await fixture();
+  try{
+   const peer=await f.route("2","1");
+   const peerIdentity=await f.manager.withPool(peer,async p=>p);
+   // Test-only fake pool identity; no real database handles escape.
+   let prior;
+   for(const generation of sequence){
+    const current=await f.route("1",generation);
+    let identity;
+    try{identity=await f.manager.withPool(current,async p=>p);}
+    catch{assert.fail("DBT_GENERATION_ORDER_VIOLATION");}
+    assert.equal(identity.generation,generation);
+    if(prior){
+     assert.notEqual(identity,prior.identity);
+     await tick();
+     assert.equal(prior.identity.closed,1);
+     await assert.rejects(f.manager.withPool(prior.route,async()=>assert.fail("stale work admitted")),denied);
+    }
+    assert.equal(await f.manager.withPool(current,async p=>p),identity);
+    for(const changes of [{secretReference:"other-reference"},{endpointId:"other-endpoint"},{locatorId:"other-locator"}]){
+     const conflict=await f.route("1",generation,changes);
+     await assert.rejects(f.manager.withPool(conflict,async()=>assert.fail("conflicting binding admitted")),denied);
+    }
+    assert.equal(await f.manager.withPool(peer,async p=>p),peerIdentity);
+    assert.equal(f.manager.snapshot().leases,0);
+    prior={route:current,identity};
+   }
+   const low=await f.route("1",sequence[0]);
+   f.advance(101);f.manager.sweepIdle();await tick();
+   assert.equal(f.manager.snapshot().pools,0);
+   const resolved=f.secrets.length;
+   await assert.rejects(f.manager.withPool(low,async()=>assert.fail("evicted floor lost")),denied);
+   assert.equal(f.secrets.length,resolved);
+   assert.equal(await f.manager.withPool(prior.route,async p=>p.generation),sequence.at(-1));
+   assert.equal(f.manager.snapshot().trackedTenants,2);
+  }finally{f.manager.stop();await tick();}
+  assert.equal(f.manager.snapshot().pools,0);
+ }
+});
+test("DBT-G2-01 rejects noncanonical and out-of-range generation values before pool admission",async()=>{
+ const f=await fixture();
+ try{
+  for(const generation of ["0","01","-1","+1","1.0","1e2"," 1","1 ","9223372036854775808","18446744073709551615",9007199254740992,1,1n,null,undefined]){
+   await assert.rejects(f.route("1","1",{credentialGeneration:generation}),denied);
+  }
+  assert.equal(f.secrets.length,0);
+  assert.equal(f.manager.snapshot().trackedTenants,0);
+  const max=await f.route("1","9223372036854775807");
+  assert.equal(await f.manager.withPool(max,async p=>p.generation),"9223372036854775807");
+ }finally{f.manager.stop();await tick();}
+});
