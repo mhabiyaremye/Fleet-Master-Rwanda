@@ -29,7 +29,8 @@
   },
   "include": [
     "src/**/*",
-    "type-tests/**/*"
+    "type-tests/**/*",
+    "../shared/contracts/**/*.ts"
   ],
   "exclude": [
     "node_modules",

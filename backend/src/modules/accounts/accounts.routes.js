@@ -1,5 +1,6 @@
 const express = require("express");
 const { registerAccount } = require("./registration.service.js");
+const { parseAccountTransition, operationalRoleSchema } = require("./account-contracts.cjs");
 
 const pool = require("../../config/database.js");
 
@@ -57,7 +58,6 @@ router.get(
 );
 // Legacy administrator lifecycle transitions. Lock the same user row used
 // by deactivation and deletion, validate the current state, and commit once.
-const operationalRoles = new Set(["Driver", "Fleet Manager", "Finance Manager"]);
 const accountTransitions = Object.freeze({
   approve: { from: "pending", to: "approved", message: "User approved" },
   reject: { from: "pending", to: "rejected", message: "User rejected" },
@@ -68,12 +68,12 @@ function transitionAccount(action) {
   const transition = accountTransitions[action];
   return async function (req, res) {
     res.set("Cache-Control", "no-store");
-    const { employeeId, role } = req.body || {};
     const fail = (status, code, message) => res.status(status).json({ success: false, code, message });
-    if (typeof employeeId !== "string" || !employeeId.trim() || employeeId.length > 128 ||
-        (action === "approve" && !operationalRoles.has(role))) {
-      return fail(400, "INVALID_ACCOUNT_TRANSITION", "Provide an employee ID and valid role for approval");
+    const parsed = parseAccountTransition(action, req.body);
+    if (!parsed.success) {
+      return fail(400, "INVALID_ACCOUNT_TRANSITION", "Provide a valid account transition request");
     }
+    const { employeeId, role } = parsed.data;
     let client;
     let discard = false;
     try {
@@ -91,7 +91,7 @@ function transitionAccount(action) {
         failure = [403, "PROTECTED_ACCOUNT", "Administrator accounts cannot be changed here"];
       else if (target.status !== transition.from)
         failure = [409, "ACCOUNT_STATUS_CHANGED", "Account status changed or is not eligible for this action"];
-      else if (action === "reactivate" && !operationalRoles.has(target.role))
+      else if (action === "reactivate" && !operationalRoleSchema.safeParse(target.role).success)
         failure = [409, "INVALID_ACCOUNT_ROLE", "Account does not have a valid operational role"];
       if (failure) {
         await client.query("ROLLBACK");

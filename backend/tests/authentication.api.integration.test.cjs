@@ -707,11 +707,20 @@ if (process.env.RUN_AUTHENTICATION_API_INTEGRATION !== "1") {
     };
     const state = async user => (await pool.query("SELECT status, role FROM public.users WHERE id=$1", [user.id])).rows[0];
     for (const [route, target] of [["/approval", pending], ["/rejected", pending], ["/reactivate", inactive]]) {
-      assert.equal((await patch(route, null, target.employeeId, "Driver")).status, 401);
-      assert.equal((await patch(route, driver, target.employeeId, "Driver")).status, 403);
-      assert.equal((await patch(route, token, 123, "Driver")).status, 400);
-      assert.equal((await patch(route, token, admin.employeeId, "Driver")).status, 403);
-      assert.equal((await patch(route, token, fixturePrefix + "-missing", "Driver")).status, 404);
+      const role = route === "/approval" ? "Driver" : undefined;
+      assert.equal((await patch(route, null, target.employeeId, role)).status, 401);
+      assert.equal((await patch(route, driver, target.employeeId, role)).status, 403);
+      assert.equal((await patch(route, token, 123, role)).status, 400);
+      assert.equal((await patch(route, token, admin.employeeId, role)).status, 403);
+      assert.equal((await patch(route, token, fixturePrefix + "-missing", role)).status, 404);
+      const extra = await fetch(baseUrl + route, {
+        method: "PATCH", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ employeeId: target.employeeId, ...(role === undefined ? {} : { role }), organizationId: "2" }),
+        signal: AbortSignal.timeout(20000),
+      });
+      assert.equal(extra.status, 400);
+      assert.equal((await extra.json()).code, "INVALID_ACCOUNT_TRANSITION");
+      if (route !== "/approval") assert.equal((await patch(route, token, target.employeeId, "Driver")).status, 400);
     }
     assert.equal((await patch("/approval", token, pending.employeeId, "admin")).status, 400);
     assert.deepEqual(await state(pending), { status: "pending", role: null });
