@@ -21,7 +21,8 @@
     "test:api:authentication": "node scripts/run-integration-tests.cjs authentication-api",
     "test:api:tenant": "node scripts/run-integration-tests.cjs tenant-api",
     "test:integration:rls": "node scripts/run-integration-tests.cjs operational-rls",
-    "test:browser:tenant": "node scripts/run-integration-tests.cjs tenant-browser"
+    "test:browser:tenant": "node scripts/run-integration-tests.cjs tenant-browser",
+    "typecheck": "tsc --noEmit --project tsconfig.json"
   },
   "keywords": [],
   "author": "Habiyaremye Mustakim",
@@ -33,5 +34,9 @@
     "express": "^5.2.1",
     "jsonwebtoken": "^9.0.3",
     "pg": "^8.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
   }
 }
