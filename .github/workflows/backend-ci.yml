@@ -154,6 +154,13 @@ jobs:
           LEGACY_PORT: ${{ job.services.postgres.ports[5432] }}
         run: bash scripts/dbt-g2-02-registry-negative.sh
 
+      - name: Verify persistent registry monotonic mutation control
+        env:
+          DBT_CONTAINER_ID: ${{ job.services.dbt-postgres.id }}
+          DBT_PORT: ${{ job.services.dbt-postgres.ports[5432] }}
+          LEGACY_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: bash scripts/dbt-g2-03c-registry-negative.sh
+
       - name: Run DBT regression before owner environment exists
         env:
           db_host: 127.0.0.1
