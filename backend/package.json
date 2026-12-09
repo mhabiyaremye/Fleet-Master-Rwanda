@@ -13,7 +13,7 @@
     "test:integration:assignment": "node scripts/run-integration-tests.cjs assignment",
     "test:integration:maintenance": "node scripts/run-integration-tests.cjs maintenance",
     "test:api": "node scripts/run-integration-tests.cjs maintenance-api",
-    "test:all": "npm run test:unit && npm run test:integration && npm run test:api && npm run test:api:authentication && npm run test:api:tenant && npm run test:integration:rls && npm run test:browser:tenant && npm run test:integration:dbt-03a",
+    "test:all": "npm run test:integration:dbt-03a && npm run test:legacy",
     "admin:bootstrap": "node bootstrap.js",
     "test:integration:administration": "node scripts/run-integration-tests.cjs administration",
     "test:integration:email-identity": "node scripts/run-integration-tests.cjs email-identity",
@@ -23,7 +23,8 @@
     "test:integration:rls": "node scripts/run-integration-tests.cjs operational-rls",
     "test:browser:tenant": "node scripts/run-integration-tests.cjs tenant-browser",
     "typecheck": "tsc --noEmit --project tsconfig.json",
-    "test:integration:dbt-03a": "node scripts/run-integration-tests.cjs dbt-03a"
+    "test:integration:dbt-03a": "node scripts/run-integration-tests.cjs dbt-03a",
+    "test:legacy": "npm run test:unit && npm run test:integration && npm run test:api && npm run test:api:authentication && npm run test:api:tenant && npm run test:integration:rls && npm run test:browser:tenant"
   },
   "keywords": [],
   "author": "Habiyaremye Mustakim",
