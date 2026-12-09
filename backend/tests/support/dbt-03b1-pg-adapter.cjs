@@ -10,7 +10,8 @@ async function createFixture(config,options={}){
  const registry=new Map(["1","2"].map((org,i)=>[org,{organizationId:org,environment:"test",status:"ready",locatorId:"locator-"+(i?"b":"a"),endpointId:"endpoint-"+(i?"b":"a"),credentialGeneration:"1",secretReference:"fixture-"+(i?"b":"a")}]));
  const authority=new Map(["1","2"].map((org,i)=>[org,{organizationId:org,accountStatus:"approved",sessionStatus:"active",directoryStatus:"approved",membershipId:"7",userId:3,sessionVersion:i?"22345678-1234-1234-1234-123456789abc":"12345678-1234-1234-1234-123456789abc",membershipVersion:"1",role:"admin"}]));
  const bound=new WeakMap(),livePools=[],events=[];
- const poolManager=new TenantPoolManager("test",{maxPools:2,maxPoolsPerTenant:1,maxTrackedTenants:2,maxLeases:2,maxLeasesPerTenant:1,connectionsPerPool:1,idleMs:1000,creationMs:2000,closeMs:2000},{
+ const poolManager=new TenantPoolManager("test",{maxPools:2,maxPoolsPerTenant:1,maxTrackedTenants:2,maxLeases:2,maxLeasesPerTenant:1,connectionsPerPool:1,idleMs:1000,creationMs:2000,closeMs:2000,drainMs:options.drainMs??2000},{
+  onDrainTimeout(){events.push("drain-timeout");},
   async resolveSecret(route,signal){
    active(signal);const t=route.organizationId==="1"?"a":route.organizationId==="2"?"b":null;
    if(!t||route.secretReference!=="fixture-"+t)deny();
