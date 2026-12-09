@@ -33,15 +33,18 @@ const operations = Object.freeze({
   deactivate: { status: "approved", endpoint: "/deactivated", label: "Deactivate account", success: "Account deactivated and active sessions revoked." },
   reactivate: { status: "deactivated", endpoint: "/reactivate", label: "Reactivate account", success: "Account reactivated." },
 });
+const validEmployeeId = value => typeof value === "string" && value.length <= 128 && value.trim().length > 0 && !value.includes("\0");
+/** @param {import("../../../../shared/contracts/identity.js").AccountAction} action */
 export function accountOperation(action, user, role = "", confirmation = "") {
   if(action==="delete"){
-    if(!user||user.role==="admin"||!["pending","rejected","deactivated"].includes(user.status)||typeof user.employee_id!=="string"||!user.employee_id.trim()||confirmation!==user.employee_id)return null;
+    if(!user||user.role==="admin"||!["pending","rejected","deactivated"].includes(user.status)||!validEmployeeId(user.employee_id)||confirmation!==user.employee_id)return null;
     return {endpoint:"/accounts",method:"DELETE",success:"Account permanently deleted.",body:{employeeId:user.employee_id,confirmation,expectedStatus:user.status}};
   }
   if (!Object.hasOwn(operations, action)) return null;
   const operation = operations[action];
   if (!user || user.status !== operation.status || user.role === "admin" ||
-      typeof user.employee_id !== "string" || !user.employee_id.trim() ||
+      !validEmployeeId(user.employee_id) ||
+      (action === "reactivate" && !accountRoles.includes(user.role)) ||
       (action === "approve" && !accountRoles.includes(role))) return null;
   return { ...operation, body: { employeeId: user.employee_id, ...(action === "approve" ? { role } : {}) } };
 }
