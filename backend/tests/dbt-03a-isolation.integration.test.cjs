@@ -143,3 +143,71 @@ test("DBT-03A PostgreSQL statement deadline cancels work and rollback restores u
   assert.equal((await c.query("SELECT 1 AS ok")).rows[0].ok,1);
  });
 });
+
+test("DBT-03A PUBLIC database ACL denies CONNECT and TEMP, only own login can connect",async()=>{
+ for(const t of ["a","b"])await use(t,async c=>{
+  const rows=(await c.query("SELECT datname,has_database_privilege(current_user,oid,'CONNECT') AS connect,has_database_privilege(current_user,oid,'TEMP') AS temp,has_database_privilege(current_user,oid,'CREATE') AS create_priv,EXISTS(SELECT 1 FROM aclexplode(COALESCE(datacl,acldefault('d',datdba))) x WHERE x.grantee=0 AND x.privilege_type IN ('CONNECT','TEMPORARY','CREATE')) AS public_access FROM pg_database WHERE datname IN ('postgres','template1','fmr_dbt_a_test','fmr_dbt_b_test') ORDER BY datname")).rows;
+  assert.equal(rows.length,4);
+  for(const r of rows)assert.deepEqual(r,{datname:r.datname,connect:r.datname==="fmr_dbt_"+t+"_test",temp:false,create_priv:false,public_access:false});
+  await assert.rejects(c.query("CREATE TEMP TABLE dbt_bad(id int)"),sqlstate("42501"));
+ });
+});
+test("DBT-03A public schema denies both usage and creation and protects sentinel reads",async()=>{
+ for(const t of ["a","b"])await use(t,async c=>{
+  const row=(await c.query("SELECT has_schema_privilege(current_user,oid,'USAGE') AS usage,has_schema_privilege(current_user,oid,'CREATE') AS create_priv,EXISTS(SELECT 1 FROM aclexplode(COALESCE(nspacl,acldefault('n',nspowner))) x WHERE x.grantee=0) AS public_access FROM pg_namespace WHERE nspname='public'")).rows[0];
+  assert.deepEqual(row,{usage:false,create_priv:false,public_access:false});
+  await assert.rejects(c.query("SELECT * FROM public.dbt_public_sentinel"),sqlstate("42501"));
+  await assert.rejects(c.query("CREATE TABLE public.dbt_bad(id int)"),sqlstate("42501"));
+ });
+});
+test("DBT-03A runtime has no direct or transitive parent role membership",async()=>{
+ for(const t of ["a","b"])await use(t,async c=>{
+  // MEMBER detects transitive membership regardless of INHERIT flag.
+  const parents=(await c.query("SELECT rolname FROM pg_roles WHERE rolname<>current_user AND pg_has_role(current_user,oid,'MEMBER') ORDER BY rolname")).rows;
+  assert.deepEqual(parents,[]);
+  assert.equal((await c.query("SELECT session_user=current_user AS same_role")).rows[0].same_role,true);
+ });
+});
+test("DBT-03A catalog visibility deliberately exposes only synthetic names and masked credentials",async()=>{
+ for(const t of ["a","b"])await use(t,async c=>{
+  assert.deepEqual((await c.query("SELECT datname FROM pg_database ORDER BY datname")).rows.map(r=>r.datname),["fmr_dbt_a_test","fmr_dbt_b_test","postgres","template0","template1"]);
+  const roles=(await c.query("SELECT rolname,rolpassword FROM pg_roles WHERE rolname NOT LIKE 'pg\\_%' ESCAPE '\\' ORDER BY rolname")).rows;
+  assert.deepEqual(roles.map(r=>r.rolname),["fmr_dbt_a","fmr_dbt_b","postgres"]);
+  assert.ok(roles.every(r=>r.rolpassword==="********"||r.rolpassword===null));
+  await assert.rejects(c.query("SELECT rolpassword FROM pg_authid"),sqlstate("42501"));
+  const descriptions=(await c.query("SELECT objoid,description FROM pg_shdescription WHERE (classoid='pg_database'::regclass AND objoid IN (SELECT oid FROM pg_database WHERE datname IN ('fmr_dbt_a_test','fmr_dbt_b_test'))) OR (classoid='pg_authid'::regclass AND objoid IN (SELECT oid FROM pg_roles WHERE rolname IN ('fmr_dbt_a','fmr_dbt_b')))")).rows;
+  assert.deepEqual(descriptions,[]);
+ });
+});
+test("DBT-03A peer query text hidden in pg_stat_activity and pg_stat_get_activity",async()=>{
+ for(const t of ["a","b"])await use(t,async viewer=>use(other(t),async peer=>{
+  // Leave peer idle after a known query; no sleeps or timing race.
+  const sentinel="synthetic-peer-query-"+other(t);
+  const result=await peer.query("SELECT pg_backend_pid() AS pid, '"+sentinel+"' AS sentinel");
+  const pid=result.rows[0].pid;
+  const own=(await peer.query("SELECT query FROM pg_stat_activity WHERE pid=pg_backend_pid()")).rows[0];
+  assert.match(own.query,/SELECT query FROM pg_stat_activity/);
+  await peer.query("SELECT '"+sentinel+"'");
+  for(const sql of ["SELECT query FROM pg_stat_activity WHERE pid=$1","SELECT query FROM pg_stat_get_activity($1::integer)"]){
+   const rows=(await viewer.query(sql,[pid])).rows;
+   assert.equal(rows.length,1);
+   assert.ok(rows[0].query===null||rows[0].query==="<insufficient privilege>","peer query text must be redacted");
+  }
+  assert.equal((await viewer.query("SELECT count(*)::int AS n FROM pg_extension WHERE extname='pg_stat_statements'")).rows[0].n,0);
+ }));
+});
+test("DBT-03A no inherited role/database defaults or contaminated fresh tenant context",async()=>{
+ for(const t of ["a","b"])await use(t,async c=>{
+  const settings=(await c.query("SELECT setconfig FROM pg_db_role_setting WHERE (setdatabase=0 OR setdatabase=(SELECT oid FROM pg_database WHERE datname=current_database())) AND (setrole=0 OR setrole=(SELECT oid FROM pg_roles WHERE rolname=current_user))")).rows;
+  assert.deepEqual(settings,[]);
+  const state=(await c.query("SELECT current_user=session_user AS same_role,current_setting('row_security') AS rls,current_setting('search_path') AS path,NULLIF(current_setting('fmr.organization_id',true),'') AS org,NULLIF(current_setting('fmr.membership_id',true),'') AS membership")).rows[0];
+  assert.deepEqual(state,{same_role:true,rls:"on",path:'"$user", public',org:null,membership:null});
+  // Marker remains provisioner-owned and independent of session GUCs.
+  await transaction(c,async()=>{
+   await scope(c,other(t));
+   await c.query("SELECT set_config('fmr.membership_id','99',true)");
+   assert.equal((await c.query("SELECT organization_id FROM dbt_fixture.identity_marker")).rows[0].organization_id,org(t));
+   assert.equal((await read(c)).rowCount,0);
+  });
+ });
+});
