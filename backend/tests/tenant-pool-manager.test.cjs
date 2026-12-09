@@ -359,7 +359,8 @@ test("DBT-G2-03AB independent managers and simulated restart reject stale genera
  const replica=async name=>fixture({},{
   async readRegistry(org,signal){assert.ok(!signal.aborted);reads.push([name,org]);return shared.get(org);}
  });
- const a=await replica("a"),b=await replica("b"),restarted=await replica("restart");
+ const a=await replica("a"),b=await replica("b");
+ let restarted;
  const old=await a.route("1","9"),fresh=await a.route("1","10"),peer=await a.route("2","1");
  const publish=r=>shared.set(r.organizationId,Object.freeze({...r,status:"ready"}));
  publish(old);publish(peer);
@@ -381,6 +382,7 @@ test("DBT-G2-03AB independent managers and simulated restart reject stale genera
   assert.equal(await a.manager.withPool(peer,async p=>p),peerA);
   assert.equal(await b.manager.withPool(peer,async p=>p),peerB);
   a.manager.stop();await tick();assert.equal(a.manager.snapshot().pools,0);
+  restarted=await replica("restart");
   assert.equal(restarted.manager.snapshot().trackedTenants,0);
   await assert.rejects(restarted.manager.withPool(old,staleWork),denied);
   assert.equal(restarted.created.length,0);assert.equal(restarted.secrets.length,0);
@@ -393,7 +395,7 @@ test("DBT-G2-03AB independent managers and simulated restart reject stale genera
    assert.equal(f.manager.snapshot().pendingRegistryReads,0);
   }
   assert.ok(reads.some(([name,org])=>name==="restart"&&org==="1"));
- }finally{for(const f of [a,b,restarted])f.manager.stop();await tick();}
+ }finally{for(const f of [a,b,restarted].filter(Boolean))f.manager.stop();await tick();}
  for(const f of [a,b,restarted])assert.equal(f.manager.snapshot().pools,0);
 });
 test("DBT-G2-03AB cold manager denies unavailable registry and recovers without cached fallback",{timeout:5000},async()=>{
