@@ -372,7 +372,7 @@ def run():
                     until(lambda:js("return document.querySelector('.fmr-driver-profile')?.dataset.driverId==='D-2'"),"vehicle-to-driver navigation")
                     measure(path+" / vehicle-to-driver",w)
                 else:
-                    until(lambda:js("return !!document.querySelector('.fmr-data-table tbody tr')"),"account data")
+                    until(lambda:js("return document.querySelector('[data-overview-total]')?.textContent==='4'"),"account overview data")
                 if path=="/fleet-manager" and w>=1024:
                     click_label(".fmr-dashboard__sidebar-toggle","Collapse")
                     until(lambda:js("return document.querySelector('.fmr-dashboard--workspace').dataset.sidebarCollapsed==='true'"),"sidebar collapsed")
@@ -440,15 +440,40 @@ def run():
                     measure(path+" / "+view,w)
                     if w==1366:
                         assert_action_breakpoint(js,path+" / "+view,w)
+                    if path=="/admin" and view=="Overview":
+                        until(lambda:js("return document.querySelector('[data-overview-total]')?.textContent==='4'"),"overview counts")
+                        assert js("return [...document.querySelectorAll('.fmr-admin__overview .fmr-stat-card__value')].map(e=>e.textContent.trim()).join(',')==='1,1,1,1,1,0,0'"),"admin overview fixture metrics"
+                        assert js("return document.querySelectorAll('main').length===1 && document.querySelector('main').id==='dashboard-main'"),"single resolved main landmark"
+                        assert js("return [...document.querySelectorAll('.fmr-admin__metric-detail button')].length===7&&[...document.querySelectorAll('.fmr-admin__metric-detail button')].every(b=>!b.disabled&&b.getBoundingClientRect().height>=44&&b.scrollWidth<=b.clientWidth+1)"),"overview shortcut fit"
+                        if w in (390,1157,1280,1366,1440):
+                            capture_record_preview(js,cdp,os.environ.get("FMR_DASHBOARD_SCREENSHOT_DIR"),f"admin-overview-{w}",".fmr-admin__overview")
+                        if w in (390,1366):
+                            for label,destination,filter_value in [("Review requests","Pending users",None),("View approved","Approved accounts","all"),("View deactivated","Deactivated accounts","all"),("View rejected","Rejected accounts","all"),("View drivers","Approved accounts","Driver"),("View fleet managers","Approved accounts","Fleet Manager"),("View finance managers","Approved accounts","Finance Manager")]:
+                                click_label(".fmr-admin__metric-detail button",label)
+                                until(lambda:js("return document.querySelector('.fmr-dashboard__breadcrumb strong')?.textContent===arguments[0] && !!document.querySelector('.fmr-admin__filters')",destination),"overview destination")
+                                if filter_value is not None:
+                                    assert js("return document.querySelector('.fmr-admin__filters select').value===arguments[0]",filter_value),(label,"role drilldown")
+                                if filter_value in ("Fleet Manager","Finance Manager"):
+                                    assert js("return document.querySelector('.fmr-admin__section').textContent.includes('No matching accounts')"),"zero count drilldown"
+                                if w<1024:
+                                    click_label(".fmr-dashboard__menu-toggle","Menu")
+                                    until(lambda:js("return !!document.querySelector('.fmr-workspace-drawer[open]')"),"drawer opened")
+                                click_label(".fmr-dashboard__navigation button","Overview")
+                                until(lambda:js("return document.querySelector('[data-overview-total]')?.textContent==='4'"),"overview restored")
+                        print("ADMIN_OVERVIEW_PASS",w,flush=True)
                     if path=="/admin" and view!="Overview":
                         key={"Pending users":"pending","Approved accounts":"approved","Deactivated accounts":"deactivated","Rejected accounts":"rejected"}[view]
                         until(lambda:js("return !!document.querySelector('.fmr-data-table--records tbody tr .fmr-admin__row-actions')"),"account register loaded")
                         actions=js("""
                           const row=document.querySelector('.fmr-data-table--records tbody tr'),group=row.querySelector('.fmr-admin__row-actions'),r=group.getBoundingClientRect(),buttons=[...group.querySelectorAll('button')],boxes=buttons.map(b=>b.getBoundingClientRect());
                           const total=boxes.reduce((sum,b)=>sum+b.width,0)+12*(boxes.length-1);
+                          const statusCell=row.querySelector('td[data-column="status"]'),badge=statusCell.querySelector('.fmr-status-badge'),badgeText=badge.querySelector('.fmr-status-badge__text'),textRange=document.createRange();
+                          textRange.selectNodeContents(badgeText);
+                          const textBounds=textRange.getBoundingClientRect(),badgeBounds=badge.getBoundingClientRect(),statusBounds=statusCell.getBoundingClientRect();
                           const scroll=row.closest('.fmr-data-table__scroll'),outer=scroll.getBoundingClientRect(),cell=group.closest('td').getBoundingClientRect(),register=row.closest('.fmr-data-table'),footer=register.querySelector('.fmr-data-table__footer'),pages=footer.querySelector('.fmr-data-table__pages').getBoundingClientRect(),desktop=getComputedStyle(row).display==='table-row';
                           return {labels:buttons.map(b=>b.textContent.trim()),rows:new Set(boxes.map(b=>Math.round(b.top))).size,height:row.getBoundingClientRect().height,
                             inline:total<=r.width+1,layout:getComputedStyle(group).display,
+                            statusFits:textRange.getClientRects().length===1&&textBounds.right<=badgeBounds.right-3&&textBounds.left>=badgeBounds.left&&badgeBounds.right<=statusBounds.right+1,
                             contained:scroll.scrollWidth<=scroll.clientWidth+1&&r.right<=outer.right-10&&r.left>=outer.left+10,
                             desktop, trailingInset:Math.round(cell.right-r.right), footerInset:Math.round(footer.getBoundingClientRect().right-pages.right),
                             desktopSpacing:!desktop||(cell.right-r.right>=35&&outer.right-r.right>=35&&footer.getBoundingClientRect().right-pages.right>=27),
@@ -457,7 +482,7 @@ def run():
                             fits:buttons.every((b,i)=>{const q=boxes[i],l=b.querySelector('.fmr-button__label');return q.left>=r.left-1&&q.right<=r.right+1&&q.height>=44&&b.scrollWidth<=b.clientWidth+1&&l.scrollWidth<=l.clientWidth+1;})};
                         """)
                         expected={"pending":["Details","Approve","Reject","Delete"],"approved":["Details","Deactivate"],"deactivated":["Reactivate","Delete","Details"],"rejected":["Details","Delete"]}[key]
-                        assert actions["labels"]==expected and actions["fits"] and actions["ordered"] and actions["contained"] and actions["desktopSpacing"],(key,w,actions)
+                        assert actions["labels"]==expected and actions["fits"] and actions["ordered"] and actions["contained"] and actions["desktopSpacing"] and actions["statusFits"],(key,w,actions)
                         if key=="deactivated" and actions["desktop"]:
                             assert actions["rows"]==2,(key,w,"desktop two-row arrangement",actions)
                         print("ADMIN_REGISTER_GUTTERS",key,w,actions["desktop"],actions["trailingInset"],actions["footerInset"],flush=True)

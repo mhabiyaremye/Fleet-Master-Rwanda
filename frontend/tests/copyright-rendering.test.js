@@ -68,7 +68,7 @@ test("footer renders a single semantic ownership landmark without caller overrid
 for (const [path, role, heading] of [
   ["/login", null, "Sign in to FMR"],
   ["/create-account", null, "Create your account"],
-  ["/admin", "admin", "Pending Account Requests"],
+  ["/admin", "admin", "Account overview"],
   ["/fleet-manager", "Fleet Manager", "Fleet Manager Dashboard"],
 ]) {
   test(`application ownership footer is retained on ${path}`, async () => {
@@ -80,7 +80,12 @@ for (const [path, role, heading] of [
     try {
       const element = createElement(MemoryRouter, { initialEntries: [path] }, createElement(App));
       // Public routes are eager: deterministic static markup avoids streaming chunk ordering.
-      const html = role ? await renderResolved(element) : renderToStaticMarkup(element);
+      // A streamed Suspense response may contain both fallback and resolved markup.
+      // Resolve real lazy modules first, then inspect the complete static tree.
+      // The browser suite independently checks one actual resolved main landmark.
+      if (role) await renderResolved(element);
+      const html = renderToStaticMarkup(element);
+      if (role) assert.doesNotMatch(html, /aria-label="Loading workspace"/);
       assert.ok(html.includes(heading));
       if (role) {
         assert.match(html, />Log out<\/span>/);
@@ -90,7 +95,9 @@ for (const [path, role, heading] of [
         assert.ok(html.includes('data-icon="user"'));
         assert.ok(html.includes("Loading profile…"));
         assert.ok(html.includes('href="#dashboard-main"'));
-        assert.equal((html.match(/<main\b/g) || []).length, 1);
+        const mainTags = html.match(/<main(?:\s[^>]*|)>/g) || [];
+        assert.equal(mainTags.length, 1, "Main landmark tags: " + JSON.stringify(mainTags));
+        assert.match(mainTags[0], /id="dashboard-main"/);
         assert.equal((html.match(/aria-current="page"/g) || []).length, 1);
       }
       else {

@@ -14,18 +14,43 @@ const tones = { pending: "warning", approved: "success", deactivated: "danger", 
 const name = user => [user.firstname, user.lastname].filter(Boolean).join(" ") || "Employee";
 const labels = { pending: "Pending Account Requests", approved: "Approved accounts", deactivated: "Deactivated accounts", rejected:"Rejected accounts" };
 
-export function AccountOverview({ accounts }) {
+const overviewStatuses = [
+  { id:"pending", label:"Pending requests", icon:"clock", variant:"warning", description:"Awaiting an access decision.", action:"Review requests" },
+  { id:"approved", label:"Approved accounts", icon:"approved", variant:"success", description:"Authorized to sign in.", action:"View approved" },
+  { id:"deactivated", label:"Deactivated accounts", icon:"deactivated", variant:"danger", description:"Access currently suspended.", action:"View deactivated" },
+  { id:"rejected", label:"Rejected accounts", icon:"close", variant:"neutral", description:"Access requests declined.", action:"View rejected" },
+];
+const roleLabels = { Driver:"Drivers", "Fleet Manager":"Fleet managers", "Finance Manager":"Finance managers" };
+const roleIcons = { Driver:"vehicle", "Fleet Manager":"shield", "Finance Manager":"wallet" };
+
+export function AccountOverview({ accounts, onNavigate, loading=false }) {
   const approved = accounts?.approved;
-  const countRole = role => approved ? approved.filter(user => user.role === role).length : null;
-  return <section className="fmr-admin__section" aria-label="Account overview">
-    <h2>Account overview</h2>
-    <div className="fmr-admin__stats">
-      <StatCard icon="clock" label="Pending requests" value={accounts?.pending.length} variant="warning" />
-      <StatCard icon="approved" label="Approved accounts" value={approved?.length} variant="success" />
-      <StatCard icon="deactivated" label="Deactivated accounts" value={accounts?.deactivated.length} variant="danger" />
-      <StatCard icon="close" label="Rejected accounts" value={accounts?.rejected?.length} variant="danger" />
-      {accountRoles.map(role => <StatCard key={role} icon={role === "Driver" ? "vehicle" : role === "Finance Manager" ? "wallet" : "shield"} label={role === "Driver" ? "Drivers" : role + "s"} value={countRole(role)} />)}
-    </div>
+  const countRole = role => Array.isArray(approved) ? approved.filter(user => user.role === role).length : null;
+  const complete = overviewStatuses.every(item => Array.isArray(accounts?.[item.id]));
+  const total = complete ? overviewStatuses.reduce((sum,item)=>sum+accounts[item.id].length,0) : null;
+  const unknownRoles = Array.isArray(approved) ? approved.filter(user => !accountRoles.includes(user.role)).length : null;
+  const canNavigate = !loading && typeof onNavigate === "function";
+  return <section className="fmr-admin__section fmr-admin__overview" aria-label="Account overview">
+    <header className="fmr-admin__overview-header">
+      <div><h2>Account overview</h2><p>Monitor employee access and review account requests.</p></div>
+      <div className="fmr-admin__overview-total"><span>Managed accounts</span><strong data-overview-total>{total ?? "—"}</strong><small>Excludes administrator accounts</small></div>
+    </header>
+    <section className="fmr-admin__overview-panel" aria-labelledby="admin-account-status">
+      <header><h3 id="admin-account-status">Account status</h3><p>Open a register to manage employees in that category.</p></header>
+      <div className="fmr-admin__stats fmr-admin__status-grid">
+        {overviewStatuses.map(item => <StatCard key={item.id} data-account-status={item.id} icon={item.icon} label={item.label} variant={item.variant}
+          value={Array.isArray(accounts?.[item.id]) ? accounts[item.id].length : null}
+          detail={<div className="fmr-admin__metric-detail"><span>{item.description}</span><Button variant="secondary" size="sm" disabled={!canNavigate || !Array.isArray(accounts?.[item.id])} onClick={()=>onNavigate(item.id)}>{item.action}</Button></div>} />)}
+      </div>
+    </section>
+    <section className="fmr-admin__overview-panel" aria-labelledby="admin-role-breakdown">
+      <header><h3 id="admin-role-breakdown">Approved employees by role</h3><p>Counts reflect approved accounts, not online sessions.</p></header>
+      <div className="fmr-admin__stats fmr-admin__role-grid">
+        {accountRoles.map(role => <StatCard key={role} data-account-role={role} icon={roleIcons[role]} label={roleLabels[role]} value={countRole(role)}
+          detail={<div className="fmr-admin__metric-detail"><span>Approved {roleLabels[role].toLowerCase()}</span><Button variant="secondary" size="sm" disabled={!canNavigate || !Array.isArray(approved)} onClick={()=>onNavigate("approved",role)}>View {roleLabels[role].toLowerCase()}</Button></div>} />)}
+      </div>
+      {unknownRoles>0&&<Alert variant="warning">{unknownRoles} approved {unknownRoles===1?"account has":"accounts have"} a role outside the supported operational roles. Review the approved register.</Alert>}
+    </section>
   </section>;
 }
 

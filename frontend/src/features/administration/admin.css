@@ -118,3 +118,32 @@
   .fmr-admin .fmr-admin__row-actions { margin-inline-end:12px; }
   .fmr-admin .fmr-data-table--records .fmr-data-table__footer { padding-inline-end:28px; }
 }
+
+/* Admin overview: a functional landing page with two clear metric groups. */
+.fmr-admin__overview { gap:24px; }
+.fmr-admin__overview-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px; }
+.fmr-admin .fmr-admin__overview-header h2 { margin:0; }
+.fmr-admin__overview-header p,.fmr-admin__overview-panel header p { color:var(--fmr-color-text-muted); margin:4px 0 0; font-size:1rem; line-height:1.5; }
+.fmr-admin__overview-total { display:grid; gap:2px; min-width:min(100%,14rem); padding:12px 16px; background:var(--fmr-color-surface); border:1px solid var(--fmr-color-border); border-radius:var(--fmr-radius-md); }
+.fmr-admin__overview-total span { font-size:.9375rem; font-weight:600; color:var(--fmr-color-label); }
+.fmr-admin__overview-total strong { font-size:1.75rem; font-weight:650; font-variant-numeric:tabular-nums; line-height:1.2; color:var(--fmr-color-heading); }
+.fmr-admin__overview-total small { font-size:.875rem; color:var(--fmr-color-text-muted); }
+.fmr-admin__overview-panel { display:grid; gap:16px; min-width:0; }
+.fmr-admin .fmr-admin__overview-panel h3 { margin:0; }
+.fmr-admin .fmr-admin__overview .fmr-admin__stats { grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:16px; }
+.fmr-admin .fmr-admin__overview .fmr-stat-card { padding:16px; }
+.fmr-admin__metric-detail { display:flex; flex-direction:column; gap:12px; min-width:0; }
+.fmr-admin__metric-detail > span { font-size:.875rem; line-height:1.5; }
+.fmr-admin__metric-detail > .fmr-button { width:100%; min-height:44px; }
+@container dashboard-content (max-width:30rem) {
+  .fmr-admin__overview-total { width:100%; }
+}
+@container dashboard-content (min-width:60rem) {
+  .fmr-admin .fmr-admin__overview .fmr-admin__status-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .fmr-admin .fmr-admin__overview .fmr-admin__role-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+/* Maintain a legible unbroken status label with compact internal padding.
+   This is admin-only; do not alter other registers or badge color tokens. */
+.fmr-admin .fmr-data-table--records td[data-column="status"] .fmr-status-badge { gap:4px; padding-inline:6px; }
+.fmr-admin .fmr-data-table--records td[data-column="status"] .fmr-status-badge__dot { width:6px; height:6px; }
+.fmr-admin .fmr-data-table--records td[data-column="status"] .fmr-status-badge__text { white-space:nowrap; }

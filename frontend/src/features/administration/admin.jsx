@@ -11,7 +11,7 @@ import "./admin.css";
 const navigation = [{ id: "overview", icon: "overview", label: "Overview" }, { id: "pending", icon: "clock", label: "Pending users" }, { id: "approved", icon: "approved", label: "Approved accounts" }, { id: "deactivated", icon: "deactivated", label: "Deactivated accounts" }, {id:"rejected",icon:"close",label:"Rejected accounts"}];
 
 export default function AdminDashboard() {
-  const [section, setSection] = useState("pending");
+  const [section, setSection] = useState("overview");
   const [accounts, setAccounts] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -57,10 +57,10 @@ export default function AdminDashboard() {
     setLoading(true);
     setRevision(value => value + 1);
   }
-  function changeSection(next) {
+  function changeSection(next, nextRole = "all") {
     setSection(next);
     setQuery("");
-    setRole("all");
+    setRole(next === "approved" ? nextRole : "all");
   }
   function openAction(action, user) {
     if (loading || inFlight.current || !accounts) return;
@@ -112,7 +112,7 @@ export default function AdminDashboard() {
         <Alert variant="error">{message}</Alert>
         <Alert variant="error">{loadError}</Alert>
         {loading && <Alert variant="info">Loading account records…</Alert>}
-        {section === "overview" ? <AccountOverview accounts={accounts} /> :
+        {section === "overview" ? <AccountOverview accounts={accounts} loading={busy} onNavigate={changeSection} /> :
           accounts ? <AccountList status={section} users={accounts[section]} query={query} setQuery={setQuery} role={role} setRole={setRole} busy={busy} onAction={openAction} /> :
           <h2>{heading}</h2>}
         {confirmation && <AccountConfirmation confirmation={confirmation} role={approvalRole} setRole={setApprovalRole} deleteConfirmation={deleteConfirmation} setDeleteConfirmation={setDeleteConfirmation} busy={saving} onConfirm={confirmAction} onClose={closeAction} />}

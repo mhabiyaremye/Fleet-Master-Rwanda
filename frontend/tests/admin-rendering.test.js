@@ -57,3 +57,21 @@ test("deactivated accounts render Reactivate and Delete before Details in DOM or
   assert.match(html,/fmr-admin__row-actions--deactivated/);
   assert.deepEqual([...html.matchAll(/<span class="fmr-button__label">(Reactivate|Delete|Details)<\/span>/g)].map(m=>m[1]),["Reactivate","Delete","Details"]);
 });
+
+test("overview derives totals and role counts from records and exposes category shortcuts",()=>{
+ const accounts={pending:[user],approved:[{...user,role:"Driver"},{...user,role:"Finance Manager"},{...user,role:"Other"}],deactivated:[],rejected:[]};
+ const html=renderToStaticMarkup(createElement(AccountOverview,{accounts,onNavigate:()=>{}}));
+ assert.match(html,/<strong data-overview-total="true">4<\/strong>/);
+ assert.match(html,/data-account-status="pending"/);
+ assert.match(html,/data-account-role="Finance Manager"/);
+ assert.deepEqual([...html.matchAll(/fmr-stat-card__value">([^<]+)<\/dd>/g)].map(m=>m[1]),["1","3","0","0","1","0","1"]);
+ assert.match(html,/1 approved account has a role outside/);
+ for(const label of ["Review requests","View approved","View deactivated","View rejected","View drivers","View fleet managers","View finance managers"])assert.ok(html.includes(">"+label+"</span>"));
+ assert.doesNotMatch(html,/disabled=""/);
+});
+test("overview disables shortcuts for unavailable data and loading",()=>{
+ for(const props of [{accounts:null},{accounts:{pending:[],approved:[],deactivated:[],rejected:[]},loading:true}]){
+  const html=renderToStaticMarkup(createElement(AccountOverview,{...props,onNavigate:()=>{}}));
+  assert.equal((html.match(/disabled=""/g)||[]).length,7);
+ }
+});
