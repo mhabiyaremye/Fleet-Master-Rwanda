@@ -36,6 +36,20 @@ jobs:
           --health-timeout 5s
           --health-retries 12
 
+      dbt-postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_only_dbt_bootstrap_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -101,6 +115,14 @@ jobs:
           CREATE DATABASE fleet_master_admin_test OWNER fleet_master_ci;
           SQL
 
+      - name: Provision dedicated DBT-03A disposable databases
+        env:
+          DBT_CONTAINER_ID: ${{ job.services.dbt-postgres.id }}
+        run: |
+          set -euo pipefail
+          docker cp database/test-fixtures "$DBT_CONTAINER_ID:/tmp/fmr-dbt-fixtures"
+          docker exec "$DBT_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f /tmp/fmr-dbt-fixtures/dbt-03a-provision.sql
+
       - name: Generate temporary test environment
         env:
           POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
@@ -147,6 +169,7 @@ jobs:
       - name: Run complete backend regression suite
         env:
           FMR_TENANT_SCREENSHOT_DIR: ${{ runner.temp }}/fmr-tenant-dashboard-screenshots
+          FMR_DBT_POSTGRES_PORT: ${{ job.services.dbt-postgres.ports[5432] }}
         run: |
           set -o pipefail
           npm run test:all | tee "$RUNNER_TEMP/backend-tests.tap"
