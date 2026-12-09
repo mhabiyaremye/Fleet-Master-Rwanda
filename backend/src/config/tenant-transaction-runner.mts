@@ -87,25 +87,27 @@ export class TenantTransactionRunner<P extends ManagedPool,C extends object>{
     if(route.role!=="admin")deny();
     return route;
   }
-  async prepare(proof:unknown,org:unknown,requested:unknown):Promise<object>{
+  async prepare(proof:unknown,org:unknown,requested:unknown,callerSignal?:AbortSignal):Promise<object>{
     const controller=new AbortController();
+    const signal=callerSignal?AbortSignal.any([controller.signal,callerSignal]):controller.signal;
     const timer=setTimeout(()=>controller.abort(),this.deadlineMs);
     try{
       const op=operation(requested);
-      const route=await this.current(proof,org,controller.signal);
+      const route=await this.current(proof,org,signal);
       const grant=Object.freeze({});
       this.grants.set(grant,{route,operation:op,expires:this.clock()+this.ttlMs});
       return grant;
     }catch{throw new TenantRouteDenied();}
     finally{clearTimeout(timer);}
   }
-  async execute(grant:unknown,proof:unknown):Promise<"committed">{
+  async execute(grant:unknown,proof:unknown,callerSignal?:AbortSignal):Promise<"committed">{
     if(!grant||typeof grant!=="object")return deny();
     const data=this.grants.get(grant);
     this.grants.delete(grant); // consume before any await, even on failure
     if(!data||this.clock()>=data.expires)return deny();
     const {route,operation:op}=data;
-    const controller=new AbortController(),signal=controller.signal;
+    const controller=new AbortController();
+    const signal=callerSignal?AbortSignal.any([controller.signal,callerSignal]):controller.signal;
     const timer=setTimeout(()=>controller.abort(),this.deadlineMs);
     // Object keeps outcome visible outside manager's generic error boundary.
     const state:{outcome:Outcome}={outcome:"none"};
@@ -138,7 +140,7 @@ export class TenantTransactionRunner<P extends ManagedPool,C extends object>{
           const result=await this.adapters.commit(client,signal);
           if(result!=="COMMIT")deny();
           state.outcome="committed";
-          destroy=false;
+          destroy=signal.aborted; // confirmed commit survives cancellation, but do not reuse cancelled client
         }finally{
           if(client){
             if(began&&state.outcome==="none"){

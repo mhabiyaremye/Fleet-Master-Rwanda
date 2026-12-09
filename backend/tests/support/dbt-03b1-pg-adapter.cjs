@@ -87,6 +87,14 @@ async function createFixture(config,options={}){
    const r=await query(c,"UPDATE dbt_fixture.probes SET value='dbt-03b1-committed' WHERE record_id=1 AND organization_id=$1::bigint",[org],signal);
    if(r.rowCount!==1)deny();
    events.push("write:"+org+":"+c.processID);
+   if(options.afterWrite)await options.afterWrite(org,c.processID,signal);
+   active(signal);
+   if(options.statementWait===org){
+    await query(c,"SET LOCAL lock_timeout=0",[],signal);
+    await query(c,"SET LOCAL statement_timeout='1500ms'",[],signal);
+    try{await query(c,"SELECT pg_advisory_xact_lock(83033)",[],signal);}
+    catch(e){events.push("probe-statement-error:"+e.code);throw e;}
+   }
    if(options.revokeAfterWrite===org)authority.get(org).sessionStatus="revoked";
   },
   async commit(c,signal){active(signal);const r=await c.query("COMMIT");return r.command;},
@@ -103,7 +111,7 @@ async function createFixture(config,options={}){
   }
  };
  const runner=new TenantTransactionRunner("test",poolManager,adapters,10000,8000);
- async function execute(org,op="admin-write-probe"){return runner.execute(await runner.prepare("proof-"+org,org,op),"proof-"+org);}
+ async function execute(org,op="admin-write-probe",signal){return runner.execute(await runner.prepare("proof-"+org,org,op,signal),"proof-"+org,signal);}
  async function close(){
   poolManager.stop();
   const end=Date.now()+3000;

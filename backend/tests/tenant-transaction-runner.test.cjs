@@ -124,3 +124,59 @@ test("DBT-02C concurrent distinct tenants and unavailable B never fall back to A
  assert.equal(results[0].status,"fulfilled");assert.equal(results[1].status,"rejected");assert.ok(denied(results[1].reason));
  assert.deepEqual(f.clients.map(c=>c.org),["1"]);assert.ok(!f.calls.includes("work:2"));await f.stop();
 });
+
+test("DBT-03B2B2 pre-aborted caller cannot prepare or execute and execute consumes grant",async()=>{
+ const f=await fixture(),controller=new AbortController();
+ try{
+  controller.abort();
+  await assert.rejects(f.runner.prepare("proof","1","admin-write-probe",controller.signal),denied);
+  assert.deepEqual(f.calls,[]);
+  const grant=await f.prepare(),count=f.calls.length;
+  await assert.rejects(f.runner.execute(grant,"proof",controller.signal),denied);
+  assert.equal(f.calls.length,count);
+  await assert.rejects(f.runner.execute(grant,"proof"),denied);
+  assert.equal(f.pools.length,0);
+  assert.equal(f.poolManager.snapshot().leases,0);
+ }finally{await f.stop();}
+});
+test("DBT-03B2B2 caller abort retains lease until adapter settles then rolls back and destroys", {timeout:3000},async()=>{
+ const f=await fixture(),controller=new AbortController(),entered=deferred(),hold=deferred();
+ let observed;
+ const work=f.adapters.runProbe;
+ f.adapters.runProbe=async(c,o,signal)=>{
+  await work(c,o);observed=signal;entered.resolve();await hold.promise;
+ };
+ const pending=f.runner.execute(await f.prepare(),"proof",controller.signal).then(value=>({value}),error=>({error}));
+ try{
+  await entered.promise;
+  controller.abort();
+  assert.equal(observed.aborted,true);
+  assert.equal(f.poolManager.snapshot().leases,1);
+  assert.equal(f.clients[0].released,undefined);
+ }finally{hold.resolve();const result=await pending;assert.ok(denied(result.error));await f.stop();}
+ assert.equal(f.clients[0].staged,false);
+ assert.equal(f.clients[0].committed,false);
+ assert.equal(f.clients[0].released,true);
+ assert.equal(f.poolManager.snapshot().leases,0);
+ assert.ok(!f.calls.includes("commit:1"));
+});
+test("DBT-03B2B2 caller cancellation at commit preserves confirmed result or reports unknown without retry",async()=>{
+ for(const confirmed of [true,false]){
+  const f=await fixture(),controller=new AbortController(),commit=f.adapters.commit;let attempts=0;
+  f.adapters.commit=async(c,signal)=>{
+   attempts++;controller.abort();assert.equal(signal.aborted,true);
+   if(confirmed)return commit(c);
+   throw Error("synthetic lost commit response");
+  };
+  try{
+   const g=await f.prepare();
+   if(confirmed)assert.equal(await f.runner.execute(g,"proof",controller.signal),"committed");
+   else await assert.rejects(f.runner.execute(g,"proof",controller.signal),e=>e.code==="TENANT_COMMIT_UNKNOWN"&&!e.cause);
+   assert.equal(attempts,1);
+   assert.equal(f.clients[0].released,true);
+   assert.ok(!f.calls.includes("rollback:1"));
+   assert.equal(f.poolManager.snapshot().leases,0);
+   await assert.rejects(f.runner.execute(g,"proof"),denied);
+  }finally{await f.stop();}
+ }
+});

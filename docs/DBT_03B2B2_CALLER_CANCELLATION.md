@@ -1,0 +1,18 @@
+# DBT-03B2B2 — Caller cancellation and server statement timeout
+
+## Verified entry checkpoint
+PR68 merge 863a4ad681d2a2981606c665b7ef8716ffe62f57. Previous verified master / rollback reference be6883033517333575db754e43529f3d8cde952e. Exact post-merge Backend CI #311 run 48292534502: 394/394 in 13 suites; Frontend CI #290 run 48292534536: 243/243 in one suite. All 637 passed; zero fail/skip/cancel/todo and dependency audit findings. Four ACL controls and active-lease eviction mutation independently verified (five total); exact mutation assertions and restoration, type checks, registration, lint and frontend production build passed. B2B1 closed.
+
+## Scope and decisions
+Trusted synthetic transaction runner prepare/execute accept an optional AbortSignal. Compose it with existing internal deadline using AbortSignal.any before starting timer. Already-aborted prepare denies before authority read; execute consumes single-use grant even if cancelled before checkout. Before dispatching work or commit, check combined signal; never race release against an outstanding adapter promise. Await adapter settlement and use independent cleanup; rollback if commit not dispatched, destroy connection on unconfirmed reuse. Confirmed commit stays committed even if caller cancels during dispatch; discard that client if cancelled. Unknown commit stays unknown; no retry or rollback after uncertain dispatch. No business-route integration or new authorization path. No schema/grants/password/cloud changes.
+
+Caller cancellation is cooperative, not a claim of immediate server-side interruption: an outstanding PostgreSQL query may run until bounded statement/lock timeout or adapter settlement. The real test uses existing restricted disposable fixture, not a privileged backend termination command. No hard drain deadline/quarantine policy implemented yet. Driver/network cleanup and actual uncertain-commit reconciliation remain distinct future gates. No physical session termination or password rotation.
+
+## New mandatory tests
+Three runner tests: pre-aborted prepare/execute and consumed grant, caller abort retains lease until work settles and then rolls back/discards, commit cancellation preserves confirmed outcome or reports unknown without replay.
+Two real PostgreSQL tests: caller abort after a staged uncommitted B write, independent observer proves transaction present and old value externally visible, A serves during B cancellation, B rolls back and its original backend disappears, new B execution succeeds; separate actual statement timeout (SQLSTATE 57014 from server, lock_timeout disabled for that fixed test statement) after staged B write, B actually waits, A serves, B rolls back, zero leases, old backend disappears, fresh B execution succeeds. Bounded polling and barriers, no arbitrary sleep for ordering. Existing five mutation gates retained. Expected 399 backend +243 frontend =642 tests. New candidate requires exact-head CI, independent log review, explicit merge and post-merge verification before next increment. No local execution claimed.
+
+## Next gate
+Group 1 item 2: bounded drain deadline and quarantine enforcement; test deadline, safe cancellation, capacity retained during unresolved cleanup, late confirmed closure and targeted mutation. Group 1 logical rotation and quota exhaustion follow. Group 2 registry and BigInt fencing and Group 3 real password rotation stay separate. Shared disposable cluster proves logical isolation only.
+
+Rollback: revert B2B2 PR via reviewed change, using verified master 863a4ad681d2a2981606c665b7ef8716ffe62f57 as reference. Record exact new merge, counts and mutation evidence after post-merge CI.
