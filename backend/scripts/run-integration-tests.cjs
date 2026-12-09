@@ -1,6 +1,7 @@
 "use strict";
 
 const path = require("node:path");
+const { existsSync } = require("node:fs");
 const { loadEnvFile } = require("node:process");
 const { spawnSync } = require("node:child_process");
 
@@ -87,7 +88,7 @@ function createIntegrationPlan(suiteName, environment) {
   // DBT fixture credentials are fixed in its test file. Do not forward
   // application secrets, bootstrap passwords, PG* or Node startup overrides.
   const testEnvironment = suiteName === "dbt-03a"
-    ? { CI: environment.CI, db_host: environment.db_host,
+    ? { PATH: environment.PATH, CI: environment.CI, db_host: environment.db_host,
         db_port: environment.db_port, FMR_DBT_POSTGRES_PORT: environment.FMR_DBT_POSTGRES_PORT,
         ...suite.environment }
     : { ...environment, ...suite.environment };
@@ -133,7 +134,14 @@ function runIntegrationSuite(suiteName, environment, launchProcess = spawnSync) 
 
 if (require.main === module) {
   try {
-    loadEnvFile(path.resolve(backendDirectory, "../.env"));
+    if (process.argv[2] === "dbt-03a") {
+      if (existsSync(path.resolve(backendDirectory, "../.env")) ||
+          existsSync(path.resolve(backendDirectory, ".env"))) {
+        throw new Error("DBT runtime must run before owner environment file exists.");
+      }
+    } else {
+      loadEnvFile(path.resolve(backendDirectory, "../.env"));
+    }
     process.exitCode = runIntegrationSuite(process.argv[2], process.env);
   } catch (error) {
     console.error(error.message);
