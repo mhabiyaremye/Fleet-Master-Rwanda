@@ -626,3 +626,95 @@ test("DBT-03B2B3 drain deadline cancels real staged write and retains capacity u
   });
  }finally{await Promise.all([restoreProbe("a"),restoreProbe("b")]);}
 });
+
+test("DBT-03B2B4 logical rotation closes idle old backend and preserves peer without overlap capacity",{timeout:15000},async()=>{
+ try{
+  await withB1({logicalRotation:true,clock:()=>0},async f=>{
+   assert.equal(await f.execute("1"),"committed");
+   const a=lastWritePidB2(f,"1");
+   assert.equal(await f.execute("2"),"committed");
+   const old=lastWritePidB2(f,"2"),oldPool=f.livePools[1];
+   assert.equal(await backendExistsB2("b",old),true);
+   const stale=await f.prepare("2");
+   f.rotate("2");
+   const count=f.events.length;
+   await assert.rejects(f.executePrepared("2",stale),routeDenied);
+   assert.equal(f.events.length,count);
+   // With no overlap slots, the first new admission drains old then denies.
+   await assert.rejects(f.execute("2"),routeDenied);
+   await pollB2B(()=>f.poolManager.snapshot().pools===1,"old generation pool not reclaimed");
+   await pollB2B(async()=>!(await backendExistsB2("b",old)),"old generation backend still visible");
+   assert.equal(oldPool.totalCount,0);
+   assert.equal(await f.execute("1"),"committed");
+   assert.equal(lastWritePidB2(f,"1"),a);
+   assert.equal(await f.execute("2"),"committed");
+   assert.notEqual(lastWritePidB2(f,"2"),old);
+   assert.equal(f.livePools.length,3);
+   assert.equal(f.poolManager.snapshot().ready,2);
+   assert.equal(f.poolManager.snapshot().leases,0);
+   assert.equal(f.poolManager.snapshot().drainTimeouts,0);
+   assert.equal(await probeValue("a"),"dbt-03b1-committed");
+   assert.equal(await probeValue("b"),"dbt-03b1-committed");
+  });
+ }finally{await Promise.all([restoreProbe("a"),restoreProbe("b")]);}
+});
+
+test("DBT-03B2B4 logical rotation overlaps real backends, denies stale work, rolls back old staged write and preserves peer",{timeout:15000},async()=>{
+ const oldHold=deferredB2B(),newHold=deferredB2B();let oldPid,newPid,oldSignal;
+ try{
+  await withB1({logicalRotation:true,rotationOverlap:true,clock:()=>0,drainMs:3000,
+   beforeWrite:async(org,p)=>{
+    if(org==="2"&&oldPid!==undefined&&p!==oldPid){newPid=p;await newHold.promise;}
+   },
+   afterWrite:async(org,p,s)=>{
+    if(org==="2"&&oldPid===undefined){oldPid=p;oldSignal=s;await oldHold.promise;}
+   }
+  },async f=>{
+   assert.equal(await f.execute("1"),"committed");
+   const a=lastWritePidB2(f,"1"),stale=await f.prepare("2");
+   const old=outcomeB2B(f.execute("2"));
+   let fresh;
+   try{
+    await pollB2B(()=>oldPid!==undefined,"old staged write not reached");
+    assert.equal(await probeValue("b"),"locator-b");
+    f.rotate("2");
+    const count=f.events.length;
+    await assert.rejects(f.executePrepared("2",stale),routeDenied);
+    assert.equal(f.events.length,count);
+    fresh=outcomeB2B(f.execute("2"));
+    await pollB2B(()=>newPid!==undefined,"new generation backend did not reach write boundary");
+    assert.notEqual(newPid,oldPid);
+    assert.equal(f.poolManager.snapshot().draining,1);
+    assert.equal(f.poolManager.snapshot().ready,2);
+    assert.equal(f.poolManager.snapshot().pools,3);
+    assert.equal(f.poolManager.snapshot().leases,2);
+    assert.equal(oldSignal.aborted,false);
+    await use("b",async c=>{
+     const rows=(await c.query("SELECT pid,state,xact_start IS NOT NULL AS in_tx FROM pg_stat_activity WHERE datname=current_database() AND usename=current_user AND pid=ANY($1::int[])",[[oldPid,newPid]])).rows;
+     assert.equal(rows.length,2);
+     for(const row of rows){assert.equal(row.state,"idle in transaction");assert.equal(row.in_tx,true);}
+    });
+    assert.equal(await f.execute("1"),"committed");
+    assert.equal(lastWritePidB2(f,"1"),a);
+    assert.equal(f.poolManager.snapshot().leases,2);
+    oldHold.resolve();
+    const result=await old;
+    assert.ok(routeDenied(result.error),"old staged write must fail final current-registry recheck");
+    assert.equal(await probeValue("b"),"locator-b");
+    await pollB2B(async()=>!(await backendExistsB2("b",oldPid)),"old generation backend remained visible");
+    await pollB2B(()=>f.poolManager.snapshot().pools===2,"old generation capacity not reclaimed");
+    assert.equal(await backendExistsB2("b",newPid),true);
+    assert.equal(f.poolManager.snapshot().leases,1);
+    assert.equal(f.poolManager.snapshot().drainTimeouts,0);
+    newHold.resolve();
+    assert.equal((await fresh).value,"committed");
+    assert.equal(lastWritePidB2(f,"2"),newPid);
+    assert.equal(await f.execute("1"),"committed");
+    assert.equal(lastWritePidB2(f,"1"),a);
+    assert.equal(f.poolManager.snapshot().leases,0);
+    assert.equal(f.poolManager.snapshot().ready,2);
+    assert.equal(await probeValue("b"),"dbt-03b1-committed");
+   }finally{oldHold.resolve();newHold.resolve();await old;if(fresh)await fresh;}
+  });
+ }finally{await Promise.all([restoreProbe("a"),restoreProbe("b")]);}
+});
