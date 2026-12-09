@@ -1,0 +1,149 @@
+"use strict";
+const assert = require("node:assert/strict");
+const {test} = require("node:test");
+const load = () => import("../src/config/tenant-routing.mts");
+const proof = "synthetic-session-reference";
+const sessionVersion = "12345678-1234-1234-1234-123456789abc";
+function fixtures(org = "1") {
+  const authority = {organizationId:org, accountStatus:"approved", sessionStatus:"active",
+    directoryStatus:"approved", membershipId:"7", userId:3, sessionVersion,
+    membershipVersion:"2", role:"Driver"};
+  const registry = {organizationId:org, environment:"test", status:"ready",
+    locatorId:"locator-"+org, endpointId:"endpoint-"+org,
+    credentialGeneration:"1", secretReference:"reference-"+org};
+  const calls = [];
+  const adapters = {
+    async readAuthority(p, o) { calls.push(["authority",p,o]); return authority; },
+    async readRegistry(o) { calls.push(["registry",o]); return registry; }
+  };
+  return {authority,registry,calls,adapters};
+}
+function denied(error) {
+  assert.equal(error.name,"TenantRouteDenied");
+  assert.equal(error.code,"TENANT_ROUTE_DENIED");
+  assert.equal(error.message,"Tenant routing unavailable or unauthorized");
+  assert.equal(error.cause,undefined);
+  return true;
+}
+function observations(route) {
+  const {environment,organizationId,locatorId,endpointId,credentialGeneration,
+    secretReference,membershipId,userId,membershipVersion,role}=route;
+  return {
+    secret:{environment,organizationId,locatorId,endpointId,credentialGeneration,secretReference},
+    tenant:{environment,organizationId,locatorId,endpointId,membershipId,userId,
+      membershipVersion,role,organizationStatus:"active",membershipStatus:"approved"}
+  };
+}
+test("DBT-02A resolves only after authority, returns an immutable snapshot",async()=>{
+  const {resolveTenantRoute,assertSecretBinding,assertTenantObservation}=await load();
+  const f=fixtures("9007199254740993");
+  const route=await resolveTenantRoute("test",proof,f.authority.organizationId,f.adapters);
+  assert.deepEqual(f.calls,[["authority",proof,"9007199254740993"],["registry","9007199254740993"]]);
+  assert.equal(route.organizationId,"9007199254740993");
+  assert.equal(route.userId,3);
+  assert.equal(route.membershipId,"7");
+  assert.equal(route.sessionVersion,sessionVersion);
+  assert.ok(Object.isFrozen(route));
+  f.registry.locatorId="changed";
+  f.authority.role="admin";
+  assert.equal(route.locatorId,"locator-9007199254740993");
+  assert.equal(route.role,"Driver");
+  const o=observations(route);
+  assert.doesNotThrow(()=>assertSecretBinding(route,o.secret));
+  assert.doesNotThrow(()=>assertTenantObservation(route,o.tenant));
+});
+test("DBT-02A rejects malformed organization IDs and proofs before adapter calls",async()=>{
+  const {resolveTenantRoute}=await load();
+  const f=fixtures();
+  for(const org of [null,undefined,1,"0","01","-1","1e2","9223372036854775808","1 ","1\n",{},[]]){
+    await assert.rejects(resolveTenantRoute("test",proof,org,f.adapters),denied);
+  }
+  for(const p of [null,undefined,{},1,"","x".repeat(4097)]){
+    await assert.rejects(resolveTenantRoute("test",p,"1",f.adapters),denied);
+  }
+  await assert.rejects(resolveTenantRoute("unknown",proof,"1",f.adapters),denied);
+  assert.deepEqual(f.calls,[]);
+});
+test("DBT-02A denies forged organization and inactive or invalid authority before registry",async()=>{
+  const {resolveTenantRoute}=await load();
+  for(const changes of [{organizationId:"2"},{accountStatus:"deactivated"},
+    {sessionStatus:"revoked"},{directoryStatus:"pending"},{membershipId:"0"},
+    {userId:2147483648},{sessionVersion:"invalid"},{membershipVersion:"01"},{role:"owner"}]){
+    const f=fixtures();
+    Object.assign(f.authority,changes);
+    await assert.rejects(resolveTenantRoute("test",proof,"1",f.adapters),denied);
+    assert.deepEqual(f.calls,[["authority",proof,"1"]]);
+  }
+  const f=fixtures();
+  f.adapters.readAuthority=async()=>null;
+  await assert.rejects(resolveTenantRoute("test",proof,"1",f.adapters),denied);
+  assert.deepEqual(f.calls,[]);
+});
+test("DBT-02A denies mismatched, stale-shaped and unavailable registry entries",async()=>{
+  const {resolveTenantRoute}=await load();
+  for(const changes of [{organizationId:"2"},{environment:"staging"},{status:"provisioning"},
+    {status:"suspended"},{locatorId:""},{endpointId:"postgresql://bad"},
+    {credentialGeneration:"0"},{secretReference:"postgresql://user:secret@host/db"}]){
+    const f=fixtures();
+    Object.assign(f.registry,changes);
+    await assert.rejects(resolveTenantRoute("test",proof,"1",f.adapters),denied);
+    assert.equal(f.calls.length,2);
+  }
+  const f=fixtures();
+  f.adapters.readRegistry=async()=>{throw Error("postgresql://user:secret@host/db");};
+  await assert.rejects(resolveTenantRoute("test",proof,"1",f.adapters),denied);
+  f.adapters.readAuthority=async()=>{throw Error("private token");};
+  await assert.rejects(resolveTenantRoute("test",proof,"1",f.adapters),denied);
+});
+test("DBT-02A denies inherited or accessor adapter fields",async()=>{
+  const {resolveTenantRoute}=await load();
+  const f=fixtures();
+  f.adapters.readAuthority=async()=>Object.create(f.authority);
+  await assert.rejects(resolveTenantRoute("test",proof,"1",f.adapters),denied);
+  f.adapters.readAuthority=async()=>f.authority;
+  let getterCalled=false;
+  Object.defineProperty(f.registry,"secretReference",{get(){getterCalled=true;return "reference";}});
+  await assert.rejects(resolveTenantRoute("test",proof,"1",f.adapters),denied);
+  assert.equal(getterCalled,false);
+});
+test("DBT-02A denies wrong secret binding and stale credential generation",async()=>{
+  const {resolveTenantRoute,assertSecretBinding}=await load();
+  const f=fixtures();
+  const route=await resolveTenantRoute("test",proof,"1",f.adapters);
+  const {secret}=observations(route);
+  for(const change of [{environment:"production"},{organizationId:"2"},{locatorId:"other"},
+    {endpointId:"other"},{credentialGeneration:"2"},{secretReference:"other"}]){
+    assert.throws(()=>assertSecretBinding(route,{...secret,...change}),denied);
+  }
+  assert.throws(()=>assertSecretBinding(route,null),denied);
+  assert.throws(()=>assertSecretBinding({...route},secret),denied);
+});
+test("DBT-02A denies wrong database marker and revoked or changed local membership",async()=>{
+  const {resolveTenantRoute,assertTenantObservation}=await load();
+  const f=fixtures();
+  const route=await resolveTenantRoute("test",proof,"1",f.adapters);
+  const {tenant}=observations(route);
+  for(const change of [{environment:"production"},{organizationId:"2"},{locatorId:"other"},
+    {endpointId:"other"},{membershipId:"8"},{userId:4},{membershipVersion:"3"},
+    {role:"admin"},{organizationStatus:"suspended"},{membershipStatus:"deactivated"}]){
+    assert.throws(()=>assertTenantObservation(route,{...tenant,...change}),denied);
+  }
+  assert.throws(()=>assertTenantObservation(route,null),denied);
+  assert.throws(()=>assertTenantObservation({...route},tenant),denied);
+});
+test("DBT-02A simultaneous independent routes cannot accept each other's observations",async()=>{
+  const {resolveTenantRoute,assertSecretBinding,assertTenantObservation}=await load();
+  const a=fixtures("1"),b=fixtures("2");
+  const [ra,rb]=await Promise.all([resolveTenantRoute("test",proof,"1",a.adapters),
+    resolveTenantRoute("test",proof,"2",b.adapters)]);
+  const oa=observations(ra),ob=observations(rb);
+  assert.notEqual(ra.locatorId,rb.locatorId);
+  assert.doesNotThrow(()=>assertTenantObservation(ra,oa.tenant));
+  assert.doesNotThrow(()=>assertTenantObservation(rb,ob.tenant));
+  assert.throws(()=>assertSecretBinding(ra,ob.secret),denied);
+  assert.throws(()=>assertTenantObservation(rb,oa.tenant),denied);
+  b.adapters.readRegistry=async()=>{throw Error("B unavailable");};
+  await assert.rejects(resolveTenantRoute("test",proof,"2",b.adapters),denied);
+  const stillA=await resolveTenantRoute("test",proof,"1",a.adapters);
+  assert.equal(stillA.organizationId,"1");
+});
