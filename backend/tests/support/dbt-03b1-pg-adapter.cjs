@@ -25,7 +25,7 @@ async function createFixture(config,options={}){
    pool.on("error",()=>{events.push("idle-error");poolManager.stop();});
    livePools.push(pool);return pool;
   }
- });
+ },options.clock);
  async function query(client,sql,args,signal){active(signal);const r=await client.query(sql,args);active(signal);return r;}
  const adapters={
   async readAuthority(proof,org,signal){active(signal);return proof==="proof-"+org?{...authority.get(org)}:null;},
