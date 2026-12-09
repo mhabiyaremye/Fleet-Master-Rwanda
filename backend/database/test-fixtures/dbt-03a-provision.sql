@@ -25,3 +25,16 @@ GRANT CONNECT ON DATABASE fmr_dbt_b_test TO fmr_dbt_b;
 \set runtime fmr_dbt_b
 \set lock_owner fmr_dbt_lock_b
 \ir dbt-03a-tenant-schema.sql
+
+-- Separate synthetic control-plane database, not tenant operational storage.
+\connect postgres
+CREATE ROLE fmr_dbt_registry_reader LOGIN PASSWORD 'ci_only_registry_reader_password'
+  NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT 3;
+CREATE ROLE fmr_dbt_registry_writer LOGIN PASSWORD 'ci_only_registry_writer_password'
+  NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT 3;
+CREATE ROLE fmr_dbt_registry_owner NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
+CREATE DATABASE fmr_dbt_registry_test;
+REVOKE ALL ON DATABASE fmr_dbt_registry_test FROM PUBLIC;
+GRANT CONNECT ON DATABASE fmr_dbt_registry_test TO fmr_dbt_registry_reader, fmr_dbt_registry_writer;
+\connect fmr_dbt_registry_test
+\ir dbt-g2-03c-registry.sql
