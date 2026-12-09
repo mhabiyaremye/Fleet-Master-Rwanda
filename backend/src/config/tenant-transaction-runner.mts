@@ -89,8 +89,8 @@ export class TenantTransactionRunner<P extends ManagedPool,C extends object>{
   }
   async prepare(proof:unknown,org:unknown,requested:unknown,callerSignal?:AbortSignal):Promise<object>{
     const controller=new AbortController();
-    const timer=setTimeout(()=>controller.abort(),this.deadlineMs);
     const signal=callerSignal?AbortSignal.any([controller.signal,callerSignal]):controller.signal;
+    const timer=setTimeout(()=>controller.abort(),this.deadlineMs);
     try{
       const op=operation(requested);
       const route=await this.current(proof,org,signal);
@@ -107,8 +107,8 @@ export class TenantTransactionRunner<P extends ManagedPool,C extends object>{
     if(!data||this.clock()>=data.expires)return deny();
     const {route,operation:op}=data;
     const controller=new AbortController();
-    const timer=setTimeout(()=>controller.abort(),this.deadlineMs);
     const signal=callerSignal?AbortSignal.any([controller.signal,callerSignal]):controller.signal;
+    const timer=setTimeout(()=>controller.abort(),this.deadlineMs);
     // Object keeps outcome visible outside manager's generic error boundary.
     const state:{outcome:Outcome}={outcome:"none"};
     try{
