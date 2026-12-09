@@ -106,6 +106,12 @@ jobs:
             done
           done
 
+      - name: Verify Administrator overview previews
+        run: |
+          for width in 390 1157 1280 1366 1440; do
+            test -s "$RUNNER_TEMP/fmr-dashboard-screenshots/admin-overview-$width.png" || exit 1
+          done
+
       - name: Upload synthetic dashboard previews
         uses: actions/upload-artifact@v4
         with:
