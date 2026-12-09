@@ -445,3 +445,86 @@ test("DBT-03B2A stopping manager closes both real backends and denies subsequent
   });
  }finally{await Promise.all([restoreProbe("a"),restoreProbe("b")]);}
 });
+
+async function pollB2B(predicate,message,ms=2500){
+ const end=Date.now()+ms;
+ while(!(await predicate())){
+  assert.ok(Date.now()<end,message);
+  await new Promise(setImmediate);
+ }
+}
+function deferredB2B(){let resolve;const promise=new Promise(r=>{resolve=r;});return {promise,resolve};}
+function outcomeB2B(p){return p.then(value=>({value}),error=>({error}));}
+test("DBT-03B2B active transaction survives idle sweep and capacity pressure",async()=>{
+ let now=0,pid,entered=false;
+ const gate=deferredB2B();
+ try{
+  await withB1({clock:()=>now,beforeWrite:async(org,p)=>{
+   if(org==="1"){pid=p;entered=true;await gate.promise;}
+  }},async f=>{
+   const pending=outcomeB2B(f.execute("1"));
+   try{
+    await pollB2B(()=>entered,"A never entered active transaction");
+    await use("a",async c=>{
+     const r=(await c.query("SELECT state,xact_start IS NOT NULL AS in_tx FROM pg_stat_activity WHERE pid=$1",[pid])).rows[0];
+     assert.deepEqual(r,{state:"idle in transaction",in_tx:true});
+    });
+    now=2000;
+    f.poolManager.sweepIdle();
+    if(f.poolManager.snapshot().draining!==0||f.poolManager.snapshot().ready!==1)
+     assert.fail("DBT_ACTIVE_LEASE_EVICTION_VIOLATION");
+    assert.equal(f.poolManager.snapshot().leases,1);
+    assert.equal(await f.execute("2"),"committed");
+    assert.equal(f.poolManager.snapshot().pools,2);
+    await assert.rejects(f.execute("1"),routeDenied);
+    assert.equal(f.poolManager.snapshot().ready,2);
+    assert.equal(f.poolManager.snapshot().leases,1);
+    assert.equal(await backendExistsB2("a",pid),true);
+   }finally{gate.resolve();const result=await pending;assert.equal(result.value,"committed");}
+   assert.equal(f.poolManager.snapshot().leases,0);
+   assert.equal(lastWritePidB2(f,"1"),pid);
+   assert.equal(await probeValue("a"),"dbt-03b1-committed");
+   assert.equal(await probeValue("b"),"dbt-03b1-committed");
+   now=3000;
+   f.poolManager.sweepIdle();
+   await pollB2B(()=>f.poolManager.snapshot().pools===0,"released idle pools did not drain");
+   await pollB2B(async()=>!(await backendExistsB2("a",pid)),"evicted A backend remained visible");
+  });
+ }finally{await Promise.all([restoreProbe("a"),restoreProbe("b")]);}
+});
+test("DBT-03B2B real B lock timeout releases lease and destroys backend while A serves",async()=>{
+ let pid;
+ try{
+  await withB1({waitForProbeLock:"2",beforeWrite:async(org,p)=>{if(org==="2")pid=p;}},async f=>{
+   await use("b",async witness=>{
+    await witness.query("SELECT pg_advisory_lock(83032)");
+    const pending=outcomeB2B(f.execute("2"));
+    const waiting=async()=>pid!==undefined&&(await witness.query(
+     "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=$1 AND state='active' AND wait_event_type='Lock' AND wait_event='advisory') AS waiting",[pid]
+    )).rows[0].waiting;
+    try{
+     await pollB2B(waiting,"B did not enter actual advisory lock wait",1300);
+     await Promise.all([1,2,3].map(()=>assert.rejects(f.execute("2"),routeDenied)));
+     assert.equal(f.poolManager.snapshot().leases,1);
+     assert.equal(await f.execute("1"),"committed");
+     assert.equal(await waiting(),true,"B must still be waiting after A commits");
+     const failed=await pending;
+     assert.ok(routeDenied(failed.error));
+     assert.ok(f.events.includes("probe-lock-error:55P03"),"expected actual PostgreSQL lock timeout");
+     assert.equal(f.poolManager.snapshot().leases,0);
+     assert.equal(await probeValue("b"),"locator-b");
+     await pollB2B(async()=>!(await backendExistsB2("b",pid)),"failed backend remained visible");
+    }finally{
+     await witness.query("SELECT pg_advisory_unlock(83032)");
+     await pending;
+    }
+   });
+   const old=pid;
+   assert.equal(await f.execute("2"),"committed");
+   assert.notEqual(lastWritePidB2(f,"2"),old);
+   assert.equal(f.poolManager.snapshot().leases,0);
+   assert.equal(await probeValue("a"),"dbt-03b1-committed");
+   assert.equal(await probeValue("b"),"dbt-03b1-committed");
+  });
+ }finally{await Promise.all([restoreProbe("a"),restoreProbe("b")]);}
+});

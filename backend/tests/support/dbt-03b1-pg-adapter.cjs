@@ -77,6 +77,13 @@ async function createFixture(config,options={}){
   async runProbe(c,op,signal){
    if(op!=="admin-write-probe"||!bound.has(c))deny();
    const org=bound.get(c);
+   if(options.beforeWrite)await options.beforeWrite(org,c.processID);
+   active(signal);
+   if(options.waitForProbeLock===org){
+    await query(c,"SET LOCAL lock_timeout='2000ms'",[],signal);
+    try{await query(c,"SELECT pg_advisory_xact_lock(83032)",[],signal);}
+    catch(e){events.push("probe-lock-error:"+e.code);throw e;}
+   }
    const r=await query(c,"UPDATE dbt_fixture.probes SET value='dbt-03b1-committed' WHERE record_id=1 AND organization_id=$1::bigint",[org],signal);
    if(r.rowCount!==1)deny();
    events.push("write:"+org+":"+c.processID);
