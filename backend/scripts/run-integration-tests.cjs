@@ -7,6 +7,7 @@ const { spawnSync } = require("node:child_process");
 const backendDirectory = path.resolve(__dirname, "..");
 
 const integrationSuites = {
+  "dbt-03a": { file: "tests/dbt-03a-isolation.integration.test.cjs", environment: { RUN_DBT_03A_INTEGRATION: "1" } },
   "opaque-sessions": { file: "tests/opaque-session.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_OPAQUE_SESSION_INTEGRATION: "1" } },
   "tenant-browser": { file: "tests/tenant-browser.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_TENANT_BROWSER_INTEGRATION: "1" } },
   "operational-rls": { file: "tests/operational-rls.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_OPERATIONAL_RLS_INTEGRATION: "1" } },
