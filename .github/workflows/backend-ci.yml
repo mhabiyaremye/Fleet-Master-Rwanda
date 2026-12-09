@@ -142,6 +142,12 @@ jobs:
           LEGACY_PORT: ${{ job.services.postgres.ports[5432] }}
         run: bash scripts/dbt-03b2b-drain-deadline-negative.sh
 
+      - name: Verify exact generation order mutation control
+        env:
+          DBT_PORT: ${{ job.services.dbt-postgres.ports[5432] }}
+          LEGACY_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: bash scripts/dbt-g2-01-generation-negative.sh
+
       - name: Run DBT regression before owner environment exists
         env:
           db_host: 127.0.0.1
