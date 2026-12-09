@@ -10,11 +10,11 @@ async function createFixture(config,options={}){
  const registry=new Map(["1","2"].map((org,i)=>[org,{organizationId:org,environment:"test",status:"ready",locatorId:"locator-"+(i?"b":"a"),endpointId:"endpoint-"+(i?"b":"a"),credentialGeneration:"1",secretReference:"fixture-"+(i?"b":"a")}]));
  const authority=new Map(["1","2"].map((org,i)=>[org,{organizationId:org,accountStatus:"approved",sessionStatus:"active",directoryStatus:"approved",membershipId:"7",userId:3,sessionVersion:i?"22345678-1234-1234-1234-123456789abc":"12345678-1234-1234-1234-123456789abc",membershipVersion:"1",role:"admin"}]));
  const bound=new WeakMap(),livePools=[],events=[];
- const poolManager=new TenantPoolManager("test",{maxPools:2,maxPoolsPerTenant:1,maxTrackedTenants:2,maxLeases:2,maxLeasesPerTenant:1,connectionsPerPool:1,idleMs:1000,creationMs:2000,closeMs:2000,drainMs:options.drainMs??2000},{
+ const poolManager=new TenantPoolManager("test",{maxPools:options.rotationOverlap?3:2,maxPoolsPerTenant:options.rotationOverlap?2:1,maxTrackedTenants:2,maxLeases:options.rotationOverlap?3:2,maxLeasesPerTenant:options.rotationOverlap?2:1,connectionsPerPool:1,idleMs:1000,creationMs:2000,closeMs:2000,drainMs:options.drainMs??2000},{
   onDrainTimeout(){events.push("drain-timeout");},
   async resolveSecret(route,signal){
    active(signal);const t=route.organizationId==="1"?"a":route.organizationId==="2"?"b":null;
-   if(!t||route.secretReference!=="fixture-"+t)deny();
+   if(!t||!((route.credentialGeneration==="1"&&route.secretReference==="fixture-"+t)||(options.logicalRotation&&route.credentialGeneration==="2"&&route.secretReference==="fixture-"+t+"-2")))deny();
    const selected=options.misroute===t?(t==="a"?"b":"a"):t;
    const connection=config(selected,selected);
    if(options.badPassword===t)connection.password="invalid-ci-password";
@@ -112,13 +112,21 @@ async function createFixture(config,options={}){
   }
  };
  const runner=new TenantTransactionRunner("test",poolManager,adapters,10000,8000);
- async function execute(org,op="admin-write-probe",signal){return runner.execute(await runner.prepare("proof-"+org,org,op,signal),"proof-"+org,signal);}
+ async function prepare(org,op="admin-write-probe",signal){return runner.prepare("proof-"+org,org,op,signal);}
+ async function executePrepared(org,grant,signal){return runner.execute(grant,"proof-"+org,signal);}
+ async function execute(org,op="admin-write-probe",signal){return executePrepared(org,await prepare(org,op,signal),signal);}
+ // Fixed synthetic logical rotation only; existing disposable credentials unchanged.
+ function rotate(org){
+  const old=registry.get(org),t=org==="1"?"a":org==="2"?"b":null;
+  if(!options.logicalRotation||!t||old?.credentialGeneration!=="1")deny();
+  registry.set(org,{...old,credentialGeneration:"2",secretReference:"fixture-"+t+"-2"});
+ }
  async function close(){
   poolManager.stop();
   const end=Date.now()+3000;
   while(poolManager.snapshot().pools&&Date.now()<end)await new Promise(r=>setTimeout(r,10));
   if(poolManager.snapshot().pools)deny();
  }
- return {execute,close,events,poolManager,livePools};
+ return {execute,prepare,executePrepared,rotate,close,events,poolManager,livePools};
 }
 module.exports={createFixture};
