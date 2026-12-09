@@ -1,5 +1,7 @@
 -- Included only by the disposable DBT-03A provisioner.
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres REVOKE USAGE ON TYPES FROM PUBLIC;
 -- Synthetic sentinel: test actual read denial, not only CREATE denial.
 CREATE TABLE public.dbt_public_sentinel (value text NOT NULL);
 INSERT INTO public.dbt_public_sentinel VALUES ('synthetic-public-schema-sentinel');
