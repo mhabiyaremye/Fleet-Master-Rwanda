@@ -10,7 +10,7 @@ async function fixture(options={}){
  const calls=[],clients=[],pools=[];let now=0;
  const authority={accountStatus:"approved",sessionStatus:"active",directoryStatus:"approved",membershipId:"7",userId:3,sessionVersion:"12345678-1234-1234-1234-123456789abc",membershipVersion:"1",role:"admin"};
  const registry={environment:"test",status:"ready",credentialGeneration:"1"};
- const poolManager=new TenantPoolManager("test",{maxPools:2,maxPoolsPerTenant:1,maxTrackedTenants:8,maxLeases:4,maxLeasesPerTenant:2,connectionsPerPool:2,idleMs:1000,creationMs:1000,closeMs:1000},{
+ const poolManager=new TenantPoolManager("test",{maxPools:2,maxPoolsPerTenant:1,maxTrackedTenants:8,maxLeases:4,maxLeasesPerTenant:2,connectionsPerPool:2,idleMs:1000,creationMs:1000,closeMs:1000,drainMs:1000},{
   async resolveSecret(r){calls.push("secret:"+r.organizationId);return {...r};},
   async createPool(r){const p={org:r.organizationId,async end(){calls.push("end:"+this.org);}};pools.push(p);return p;}
  });

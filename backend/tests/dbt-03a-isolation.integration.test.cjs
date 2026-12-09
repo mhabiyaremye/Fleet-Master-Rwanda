@@ -596,3 +596,33 @@ test("DBT-03B2B2 actual PostgreSQL statement timeout rolls back staged write and
   });
  }finally{await Promise.all([restoreProbe("a"),restoreProbe("b")]);}
 });
+
+test("DBT-03B2B3 drain deadline cancels real staged write and retains capacity until rollback and physical closure",{timeout:15000},async()=>{
+ const entered=deferredB2B(),hold=deferredB2B();let pid,signal;
+ try{
+  await withB1({drainMs:100,afterWrite:async(org,p,s)=>{
+   if(org==="2"){pid=p;signal=s;entered.resolve();await hold.promise;}
+  }},async f=>{
+   assert.equal(await f.execute("1"),"committed");
+   const pending=outcomeB2B(f.execute("2"));
+   try{
+    await entered.promise;
+    assert.equal(await probeValue("b"),"locator-b");
+    f.poolManager.stop();
+    await pollB2B(()=>f.poolManager.snapshot().quarantined===1,"active pool was not quarantined");
+    assert.equal(signal.aborted,true);
+    assert.equal(f.events.filter(e=>e==="drain-timeout").length,1);
+    assert.equal(f.poolManager.snapshot().leases,1);
+    assert.equal(f.poolManager.snapshot().pools,1);
+    await assert.rejects(f.execute("2"),routeDenied);
+    assert.equal(await backendExistsB2("b",pid),true);
+    assert.equal(await probeValue("b"),"locator-b");
+   }finally{hold.resolve();const result=await pending;assert.ok(routeDenied(result.error));}
+   assert.equal(f.poolManager.snapshot().leases,0);
+   await pollB2B(()=>f.poolManager.snapshot().pools===0,"late cleanup did not reclaim pool");
+   await pollB2B(async()=>!(await backendExistsB2("b",pid)),"old backend still exists");
+   assert.equal(await probeValue("b"),"locator-b");
+   assert.equal(await probeValue("a"),"dbt-03b1-committed");
+  });
+ }finally{await Promise.all([restoreProbe("a"),restoreProbe("b")]);}
+});
