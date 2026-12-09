@@ -68,7 +68,7 @@ test("footer renders a single semantic ownership landmark without caller overrid
 for (const [path, role, heading] of [
   ["/login", null, "Sign in to FMR"],
   ["/create-account", null, "Create your account"],
-  ["/admin", "admin", "Pending Account Requests"],
+  ["/admin", "admin", "Account overview"],
   ["/fleet-manager", "Fleet Manager", "Fleet Manager Dashboard"],
 ]) {
   test(`application ownership footer is retained on ${path}`, async () => {
