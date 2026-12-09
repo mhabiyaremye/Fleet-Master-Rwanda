@@ -1,0 +1,145 @@
+"use strict";
+const assert=require("node:assert/strict");
+const {test}=require("node:test");
+const load=async()=>({...await import("../src/config/tenant-routing.mts"),...await import("../src/config/tenant-pool-manager.mts")});
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};}
+const denied=e=>e.code==="TENANT_ROUTE_DENIED" && e.message==="Tenant routing unavailable or unauthorized" && e.cause===undefined;
+const limits={maxPools:3,maxPoolsPerTenant:2,maxTrackedTenants:8,maxLeases:4,maxLeasesPerTenant:2,connectionsPerPool:2,idleMs:100,creationMs:1000,closeMs:1000};
+async function fixture(overrides={},adapterOverrides={}){
+ const {resolveTenantRoute,TenantPoolManager}=await load();
+ const created=[],secrets=[];let now=0;
+ const adapters={
+  async resolveSecret(r,signal){secrets.push(r.organizationId);assert.equal(signal.aborted,false);return {...r,credential:"synthetic-only"};},
+  async createPool(s,max,signal){assert.equal(max,2);assert.equal(signal.aborted,false);const pool={org:s.organizationId,generation:s.credentialGeneration,closed:0,async end(){this.closed++;}};created.push(pool);return pool;},
+  ...adapterOverrides
+ };
+ async function route(org="1",generation="1",changes={},env="test"){
+  return resolveTenantRoute(env,"proof",org,{
+   async readAuthority(){return {organizationId:org,accountStatus:"approved",sessionStatus:"active",directoryStatus:"approved",membershipId:"7",userId:3,sessionVersion:"12345678-1234-1234-1234-123456789abc",membershipVersion:"1",role:"Driver"};},
+   async readRegistry(){return {organizationId:org,environment:env,status:"ready",locatorId:"loc-"+org,endpointId:"end-"+org,secretReference:"ref-"+org+"-"+generation,credentialGeneration:generation,...changes};}
+  });
+ }
+ const manager=new TenantPoolManager("test",{...limits,...overrides},adapters,()=>now);
+ return {manager,route,created,secrets,adapters,advance(ms){now+=ms;}};
+}
+test("DBT-02B single-flight creation and isolated tenant reuse",async()=>{
+ const f=await fixture(),a=await f.route(),b=await f.route("2");
+ const results=await Promise.all([f.manager.withPool(a,async p=>p.org),f.manager.withPool(a,async p=>p.org),f.manager.withPool(b,async p=>p.org)]);
+ assert.deepEqual(results,["1","1","2"]);assert.equal(f.created.length,2);
+ assert.equal(f.manager.snapshot().leases,0);
+ await f.manager.withPool(await f.route(),async p=>assert.equal(p.org,"1"));
+ assert.deepEqual(f.secrets,["1","2"]);
+ f.manager.stop();await tick();assert.equal(f.manager.snapshot().pools,0);
+ assert.ok(f.created.every(p=>p.closed===1));
+});
+test("DBT-02B denies forged descriptors, wrong environments and mismatched secrets",async()=>{
+ const f=await fixture({}, {async resolveSecret(r){return {...r,organizationId:"2"};}});
+ let ran=false;const work=async()=>{ran=true;};
+ await assert.rejects(f.manager.withPool({...await f.route()},work),denied);
+ await assert.rejects(f.manager.withPool(await f.route("1","1",{},"staging"),work),denied);
+ await assert.rejects(f.manager.withPool(await f.route(),work),denied);
+ await tick();assert.equal(ran,false);assert.equal(f.created.length,0);assert.equal(f.manager.snapshot().pools,0);
+});
+test("DBT-02B bounds concurrent leases and pools without queuing overflow",async()=>{
+ const f=await fixture({maxPools:2,maxLeases:3}),a=await f.route(),b=await f.route("2"),c=await f.route("3");
+ const hold=deferred();const work=async p=>{await hold.promise;return p.org;};
+ const x=f.manager.withPool(a,work),y=f.manager.withPool(a,work),z=f.manager.withPool(b,work);
+ await tick();assert.equal(f.manager.snapshot().leases,3);assert.equal(f.created.length,2);
+ await assert.rejects(f.manager.withPool(a,work),denied);
+ await assert.rejects(f.manager.withPool(b,work),denied);
+ await assert.rejects(f.manager.withPool(c,work),denied);
+ hold.resolve();assert.deepEqual(await Promise.all([x,y,z]),["1","1","2"]);
+ await assert.rejects(f.manager.withPool(c,async()=>0),denied);
+ f.manager.stop();await tick();
+});
+test("DBT-02B callback errors release lease and redact adapter errors",async()=>{
+ const f=await fixture(),a=await f.route();
+ await assert.rejects(f.manager.withPool(a,async()=>{throw Error("credential-secret");}),denied);
+ assert.equal(f.manager.snapshot().leases,0);
+ assert.equal(await f.manager.withPool(a,async p=>p.org),"1");
+ f.manager.stop();await tick();
+});
+test("DBT-02B rotation drains active old generation, rejects rollback and same-generation conflicts",async()=>{
+ const f=await fixture(),old=await f.route(),fresh=await f.route("1","2");
+ const hold=deferred(),entered=deferred();
+ const active=f.manager.withPool(old,async p=>{entered.resolve();await hold.promise;return p.generation;});
+ await entered.promise;
+ assert.equal(await f.manager.withPool(fresh,async p=>p.generation),"2");
+ assert.equal(f.created[0].closed,0);
+ await assert.rejects(f.manager.withPool(old,async()=>0),denied);
+ await assert.rejects(f.manager.withPool(await f.route("1","2",{endpointId:"different"}),async()=>0),denied);
+ await assert.rejects(f.manager.withPool(await f.route("1","3",{locatorId:"different"}),async()=>0),denied);
+ hold.resolve();assert.equal(await active,"1");await tick();assert.equal(f.created[0].closed,1);
+ f.manager.stop();await tick();assert.equal(f.manager.snapshot().pools,0);
+});
+test("DBT-02B idle sweep closes only idle pools and retains generation fence",async()=>{
+ const f=await fixture(),a=await f.route("1","2"),b=await f.route("2");
+ await f.manager.withPool(a,async()=>0);
+ const hold=deferred(),entered=deferred();
+ const active=f.manager.withPool(b,async()=>{entered.resolve();await hold.promise;});
+ await entered.promise;f.advance(101);f.manager.sweepIdle();await tick();
+ assert.equal(f.created[0].closed,1);assert.equal(f.created[1].closed,0);
+ await assert.rejects(f.manager.withPool(await f.route("1","1"),async()=>0),denied);
+ await f.manager.withPool(a,async()=>0);assert.equal(f.created.length,3);
+ hold.resolve();await active;f.manager.stop();await tick();
+});
+test("DBT-02B creation timeout retains reservation until late pool closes",async()=>{
+ const late=deferred(),entered=deferred();let signal,closed=0;
+ const f=await fixture({maxPools:1,maxPoolsPerTenant:1,maxLeases:2,creationMs:25},{
+  async createPool(s,max,abort){signal=abort;entered.resolve();return late.promise;}
+ });
+ const a=await f.route(),b=await f.route("2");
+ const pending=assert.rejects(f.manager.withPool(a,async()=>assert.fail("late work")),denied);
+ await entered.promise;await pending;
+ assert.equal(signal.aborted,true);assert.equal(f.manager.snapshot().pools,1);
+ await assert.rejects(f.manager.withPool(b,async()=>0),denied);
+ late.resolve({async end(){closed++;}});await tick();
+ assert.equal(closed,1);assert.equal(f.manager.snapshot().pools,0);f.manager.stop();
+});
+test("DBT-02B rotation cancels pending creation and never delivers late pool",async()=>{
+ const late=deferred(),entered=deferred();let closed=0;
+ const f=await fixture({}, {async createPool(s){if(s.credentialGeneration==="1"){entered.resolve();return late.promise;}return {async end(){}};}});
+ const old=await f.route(),fresh=await f.route("1","2");
+ const deniedOld=assert.rejects(f.manager.withPool(old,async()=>assert.fail("old work")),denied);
+ await entered.promise;
+ await f.manager.withPool(fresh,async()=>0);await deniedOld;
+ late.resolve({async end(){closed++;}});await tick();assert.equal(closed,1);
+ f.manager.stop();await tick();
+});
+test("DBT-02B failed close quarantines capacity, other tenant cannot reuse pool",async()=>{
+ const f=await fixture({maxPools:2,maxLeases:4},{async createPool(s){return {async end(){if(s.organizationId==="1")throw Error("secret");}};}});
+ await f.manager.withPool(await f.route(),async()=>0);
+ f.advance(101);f.manager.sweepIdle();await tick();
+ assert.equal(f.manager.snapshot().quarantined,1);
+ await assert.rejects(f.manager.withPool(await f.route(),async()=>0),denied);
+ await f.manager.withPool(await f.route("2"),async()=>0);
+ await assert.rejects(f.manager.withPool(await f.route("3"),async()=>0),denied);
+ f.manager.stop();await tick();assert.equal(f.manager.snapshot().pools,1);
+});
+test("DBT-02B close timeout retains capacity until confirmed late completion",async()=>{
+ const late=deferred();
+ const f=await fixture({closeMs:20},{async createPool(){return {end(){return late.promise;}};}});
+ await f.manager.withPool(await f.route(),async()=>0);
+ f.manager.stop();await delay(35);
+ assert.equal(f.manager.snapshot().quarantined,1);
+ late.resolve();await tick();assert.equal(f.manager.snapshot().pools,0);
+});
+test("DBT-02B stop rejects new work and drains outstanding leases",async()=>{
+ const f=await fixture(),a=await f.route(),hold=deferred(),entered=deferred();
+ const active=f.manager.withPool(a,async()=>{entered.resolve();await hold.promise;});
+ await entered.promise;f.manager.stop();
+ await assert.rejects(f.manager.withPool(a,async()=>0),denied);assert.equal(f.created[0].closed,0);
+ hold.resolve();await active;await tick();assert.equal(f.created[0].closed,1);
+});
+test("DBT-02B rejects a reused pool object and bounds tracked tenant fences",async()=>{
+ const shared={closed:0,async end(){this.closed++;}};
+ const f=await fixture({maxTrackedTenants:2},{async createPool(){return shared;}});
+ await f.manager.withPool(await f.route(),async()=>0);
+ await assert.rejects(f.manager.withPool(await f.route("2"),async()=>0),denied);
+ await tick();assert.equal(shared.closed,0);
+ await assert.rejects(f.manager.withPool(await f.route("3"),async()=>0),denied);
+ assert.equal(f.manager.snapshot().trackedTenants,2);
+ f.manager.stop();await tick();assert.equal(shared.closed,1);
+});
