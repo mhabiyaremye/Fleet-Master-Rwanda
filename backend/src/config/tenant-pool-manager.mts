@@ -125,7 +125,7 @@ export class TenantPoolManager<P extends ManagedPool> {
       if(this.stopped || entry.state!=="ready" || !entry.pool ||
         this.fences.get(org)?.key!==key) deny();
       return await work(entry.pool);
-    } catch { deny(); }
+    } catch { throw new TenantRouteDenied(); }
     finally {
       if(entry && reserved) {
         entry.leases--;
