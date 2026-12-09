@@ -12,7 +12,7 @@ function config(tenant,database){
  assert.equal(process.env.CI,"true","CI-only disposable service");
  assert.equal(existsSync(resolve(__dirname,"../../.env")),false,"owner environment file must not exist");
  assert.equal(existsSync(resolve(__dirname,"../.env")),false,"backend environment file must not exist");
- for(const key of Object.keys(process.env))assert.ok(["PATH","CI","db_host","db_port","FMR_DBT_POSTGRES_PORT","RUN_DBT_03A_INTEGRATION","NODE_TEST_CONTEXT"].includes(key),"unexpected runtime environment variable: "+key);
+ for(const key of Object.keys(process.env))assert.ok(["PATH","CI","db_host","db_port","FMR_DBT_POSTGRES_PORT","RUN_DBT_03A_INTEGRATION","NODE_TEST_CONTEXT","NODE_TEST_WORKER_ID"].includes(key),"unexpected runtime environment variable: "+key);
  assert.equal(process.env.RUN_DBT_03A_INTEGRATION,"1");
  assert.ok(!process.env.DATABASE_URL);
  assert.equal(process.env.db_host,"127.0.0.1");
