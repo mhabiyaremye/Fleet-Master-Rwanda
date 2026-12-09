@@ -107,14 +107,15 @@ export class TenantTransactionRunner<P extends ManagedPool,C extends object>{
     if(!data||this.clock()>=data.expires)return deny();
     const {route,operation:op}=data;
     const controller=new AbortController();
-    const signal=callerSignal?AbortSignal.any([controller.signal,callerSignal]):controller.signal;
+    const requestSignal=callerSignal?AbortSignal.any([controller.signal,callerSignal]):controller.signal;
     const timer=setTimeout(()=>controller.abort(),this.deadlineMs);
     // Object keeps outcome visible outside manager's generic error boundary.
     const state:{outcome:Outcome}={outcome:"none"};
     try{
-      const recheck=async()=>{sameRoute(route,await this.current(proof,route.organizationId,signal));active(signal);};
-      await recheck();
-      await this.pools.withPool(route,async pool=>{
+      const recheck=async(signal:AbortSignal)=>{sameRoute(route,await this.current(proof,route.organizationId,signal));active(signal);};
+      await recheck(requestSignal);
+      await this.pools.withPool(route,async (pool,leaseSignal)=>{
+        const signal=AbortSignal.any([requestSignal,leaseSignal]);
         let client:C|undefined;
         let began=false;
         let destroy=true;
@@ -130,11 +131,11 @@ export class TenantTransactionRunner<P extends ManagedPool,C extends object>{
           await this.adapters.bindScope(client,route,signal);
           active(signal);
           observation(route,await this.adapters.observe(client,route,signal),true);
-          await recheck();
+          await recheck(signal);
           await this.adapters.runProbe(client,op,signal);
           active(signal);
           observation(route,await this.adapters.observe(client,route,signal),true);
-          await recheck(); // last successful global check is admission boundary
+          await recheck(signal); // last successful global check is admission boundary
           active(signal);
           state.outcome="unknown";
           const result=await this.adapters.commit(client,signal);
