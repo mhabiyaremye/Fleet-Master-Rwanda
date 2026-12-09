@@ -12,6 +12,8 @@ export interface ManagedPool { end(): Promise<void>; }
 export interface PoolAdapters<P extends ManagedPool> {
   resolveSecret(route: TenantRoute, signal: AbortSignal): Promise<unknown>;
   createPool(secret: unknown, maxConnections: number, signal: AbortSignal): Promise<P>;
+  // Optional synchronous, sanitized operational notification; never receives a pool or route.
+  onDrainTimeout?(): void;
 }
 export interface PoolLimits {
   maxPools: number;
@@ -23,6 +25,7 @@ export interface PoolLimits {
   idleMs: number;
   creationMs: number;
   closeMs: number;
+  drainMs: number;
 }
 type State = "creating" | "ready" | "draining" | "closing" | "quarantined";
 type Fence = { generation: bigint; locatorId: string; key: string };
@@ -30,6 +33,9 @@ type Entry<P> = {
   key: string; org: string; state: State; creating: boolean;
   leases: number; idleSince: number; controller: AbortController;
   ready: Promise<void>; pool: P | undefined;
+  leaseController: AbortController;
+  drainTimer: ReturnType<typeof setTimeout> | undefined;
+  drainExpired: boolean;
 };
 function deny(): never { throw new TenantRouteDenied(); }
 function validLimit(value: number, max: number): boolean {
@@ -49,6 +55,7 @@ export class TenantPoolManager<P extends ManagedPool> {
   private readonly fences = new Map<string,Fence>();
   private readonly seenPools = new WeakSet<object>();
   private stopped = false;
+  private drainTimeouts = 0;
 
   constructor(env: Environment, limits: PoolLimits, adapters: PoolAdapters<P>,
     clock: () => number = () => performance.now()) {
@@ -56,7 +63,7 @@ export class TenantPoolManager<P extends ManagedPool> {
     const l = {...limits};
     for (const n of [l.maxPools,l.maxPoolsPerTenant,l.maxTrackedTenants,l.maxLeases,
       l.maxLeasesPerTenant,l.connectionsPerPool]) if (!validLimit(n,100000)) deny();
-    for (const n of [l.idleMs,l.creationMs,l.closeMs]) if (!validLimit(n,2147483647)) deny();
+    for (const n of [l.idleMs,l.creationMs,l.closeMs,l.drainMs]) if (!validLimit(n,2147483647)) deny();
     if (l.maxPoolsPerTenant > l.maxPools || l.maxLeasesPerTenant > l.maxLeases ||
         l.maxLeases > l.maxPools*l.connectionsPerPool ||
         l.maxLeasesPerTenant > l.maxPoolsPerTenant*l.connectionsPerPool) deny();
@@ -69,7 +76,7 @@ export class TenantPoolManager<P extends ManagedPool> {
     let leases=0;
     for(const e of this.entries){states[e.state]++;leases+=e.leases;}
     return Object.freeze({...states,pools:this.entries.size,leases,
-      trackedTenants:this.fences.size,stopped:this.stopped});
+      trackedTenants:this.fences.size,stopped:this.stopped,drainTimeouts:this.drainTimeouts});
   }
 
   /** Explicit maintenance tick; schedule externally only after integration. */
@@ -79,13 +86,13 @@ export class TenantPoolManager<P extends ManagedPool> {
       now-e.idleSince>=this.limits.idleMs) this.drain(e);
   }
 
-  /** Stop admission; active work finishes, then its pool closes. */
+  /** Stop admission; give active work a bounded grace period, then signal cancellation. */
   stop(): void {
     this.stopped=true;
     for(const e of this.entries) this.drain(e);
   }
 
-  async withPool<T>(route: TenantRoute, work: (pool:P)=>Promise<T>): Promise<T> {
+  async withPool<T>(route: TenantRoute, work: (pool:P,signal:AbortSignal)=>Promise<T>): Promise<T> {
     let entry: Entry<P> | undefined;
     let reserved=false;
     try {
@@ -124,7 +131,7 @@ export class TenantPoolManager<P extends ManagedPool> {
       await entry.ready;
       if(this.stopped || entry.state!=="ready" || !entry.pool ||
         this.fences.get(org)?.key!==key) deny();
-      return await work(entry.pool);
+      return await work(entry.pool,entry.leaseController.signal);
     } catch { throw new TenantRouteDenied(); }
     finally {
       if(entry && reserved) {
@@ -138,7 +145,8 @@ export class TenantPoolManager<P extends ManagedPool> {
   private start(route: TenantRoute,key: string): Entry<P> {
     const controller=new AbortController();
     const e:Entry<P>={key,org:route.organizationId,state:"creating",creating:true,
-      leases:0,idleSince:this.clock(),controller,ready:Promise.resolve(),pool:undefined};
+      leases:0,idleSince:this.clock(),controller,ready:Promise.resolve(),pool:undefined,
+      leaseController:new AbortController(),drainTimer:undefined,drainExpired:false};
     this.entries.add(e); // reserve capacity before asynchronous creation
     e.ready=new Promise<void>((resolve,reject)=>{
       const abort=()=>{clearTimeout(timer);reject(new TenantRouteDenied());};
@@ -171,12 +179,25 @@ export class TenantPoolManager<P extends ManagedPool> {
     if(e.state==="creating" || e.state==="ready"){
       e.state="draining";
       e.controller.abort();
+      e.drainTimer=setTimeout(()=>{
+        if(e.state!=="draining")return;
+        e.drainTimer=undefined;
+        e.drainExpired=true;
+        e.state="quarantined";
+        this.drainTimeouts++;
+        e.leaseController.abort();
+        try{this.adapters.onDrainTimeout?.();}catch{/* notification must not obstruct cleanup */}
+        this.maybeClose(e);
+      },this.limits.drainMs);
     }
     this.maybeClose(e);
   }
 
   private maybeClose(e: Entry<P>): void {
-    if(e.state!=="draining" || e.creating || e.leases!==0) return;
+    if((e.state!=="draining" && !(e.state==="quarantined" && e.drainExpired)) || e.creating || e.leases!==0) return;
+    clearTimeout(e.drainTimer);
+    e.drainTimer=undefined;
+    e.drainExpired=false;
     const pool=e.pool;
     if(!pool){this.entries.delete(e);return;}
     e.state="closing";
