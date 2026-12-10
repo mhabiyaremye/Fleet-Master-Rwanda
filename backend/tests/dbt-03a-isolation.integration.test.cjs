@@ -12,7 +12,7 @@ function config(tenant,database){
  assert.equal(process.env.CI,"true","CI-only disposable service");
  assert.equal(existsSync(resolve(__dirname,"../../.env")),false,"owner environment file must not exist");
  assert.equal(existsSync(resolve(__dirname,"../.env")),false,"backend environment file must not exist");
- for(const key of Object.keys(process.env))assert.ok(["PATH","CI","db_host","db_port","FMR_DBT_POSTGRES_PORT","RUN_DBT_03A_INTEGRATION","NODE_TEST_CONTEXT","NODE_TEST_WORKER_ID"].includes(key),"unexpected runtime environment variable: "+key);
+ for(const key of Object.keys(process.env))assert.ok(["PATH","CI","db_host","db_port","FMR_DBT_POSTGRES_PORT","FMR_DBT_WITNESS_PORT","RUN_DBT_03A_INTEGRATION","NODE_TEST_CONTEXT","NODE_TEST_WORKER_ID"].includes(key),"unexpected runtime environment variable: "+key);
  assert.equal(process.env.RUN_DBT_03A_INTEGRATION,"1");
  assert.ok(!process.env.DATABASE_URL);
  assert.equal(process.env.db_host,"127.0.0.1");
@@ -952,4 +952,74 @@ test("DBT-G2-03C2 real registry connection exhaustion denies cached and cold adm
    }finally{await Promise.all(opened.splice(0).map(c=>c.end()));}
   }));
  }finally{await Promise.all(opened.splice(0).map(c=>c.end()));await Promise.all([restoreProbe("a"),restoreProbe("b")]);}
+});
+
+function witnessConfig(kind){
+ const base=registryConfig(kind),port=Number(process.env.FMR_DBT_WITNESS_PORT);
+ assert.ok(Number.isInteger(port)&&port>1024&&port<=65535);
+ assert.notEqual(port,base.port);assert.notEqual(port,Number(process.env.db_port||5432));
+ return {...base,port,password:"ci_only_witness_"+kind+"_password",database:"fmr_dbt_witness_test"};
+}
+async function withWitness(kind,work){
+ const c=new Client(witnessConfig(kind));
+ try{
+  await c.connect();
+  assert.deepEqual((await c.query("SELECT current_database() AS db,current_user AS role")).rows[0],
+   {db:"fmr_dbt_witness_test",role:"fmr_dbt_registry_"+kind});
+  return await work(c);
+ }finally{await c.end();}
+}
+async function recoveryReader(){
+ const {createRecoveryRegistryReader}=await import("../src/config/recovery-registry-reader.mts");
+ const transport=useStore=>async(sql,args,signal)=>{
+  assert.ok(!signal.aborted);
+  return useStore("reader",async c=>{
+   assert.ok(!signal.aborted);
+   const result=await c.query(sql,[...args]);
+   assert.ok(!signal.aborted);return result.rows;
+  });
+ };
+ return createRecoveryRegistryReader("test",transport(withRegistry),transport(withWitness),2,1000);
+}
+test("DBT-G2-03D1 separate persistent witness denies interrupted updates and permits exact recovery",{timeout:15000},async()=>{
+ const reader=await recoveryReader(),fresh=await recoveryReader();
+ // Earlier ordered integration tests advanced registry A to 10 and B to 100;
+ // the independent witness service still has its original generation rows.
+ await assert.rejects(reader.readRegistry("1"),routeDenied);
+ await assert.rejects(reader.readRegistry("2"),routeDenied);
+ await withWitness("writer",async c=>{
+  assert.equal(await advanceRegistry(c,"1","locator-a","9","10","endpoint-a","fixture-a-10"),true);
+  assert.equal(await advanceRegistry(c,"2","locator-b","99","100","endpoint-b","fixture-b-100"),true);
+ });
+ assert.equal((await reader.readRegistry("1")).credentialGeneration,"10");
+ assert.equal((await reader.readRegistry("2")).credentialGeneration,"100");
+ try{
+  await withB1({registryReader:reader.readRegistry,rotationOverlap:true},async warm=>withB1({registryReader:fresh.readRegistry},async cold=>{
+   assert.equal(await warm.execute("1"),"committed");
+   const oldPid=lastWritePidB2(warm,"1");
+   assert.equal(await warm.execute("2"),"committed");const peerPid=lastWritePidB2(warm,"2");
+   const grant=await warm.prepare("1");
+   // Witness-first publication leaves a deliberate fail-closed gap until
+   // the registry commits the exact retained successor.
+   await withWitness("writer",async c=>{
+    assert.equal(await advanceRegistry(c,"1","locator-a","10","11","endpoint-a","fixture-a-11"),true);
+    assert.equal(await advanceRegistry(c,"1","locator-a","11","10","endpoint-a","fixture-a-10"),false);
+   });
+   const count=warm.events.length;
+   await assert.rejects(warm.executePrepared("1",grant),routeDenied);
+   await assert.rejects(warm.execute("1"),routeDenied);
+   await assert.rejects(cold.execute("1"),routeDenied);
+   assert.equal(warm.events.length,count);assert.equal(cold.livePools.length,0);
+   assert.equal(await warm.execute("2"),"committed");assert.equal(lastWritePidB2(warm,"2"),peerPid);
+   await withRegistry("writer",async c=>assert.equal(await advanceRegistry(c,"1","locator-a","10","11","endpoint-a","fixture-a-11"),true));
+   assert.equal((await fresh.readRegistry("1")).credentialGeneration,"11");
+   assert.equal(await warm.execute("1"),"committed");assert.notEqual(lastWritePidB2(warm,"1"),oldPid);
+   await untilB2(async()=>!(await backendExistsB2("a",oldPid)),"old A backend did not close");
+   assert.equal(await cold.execute("1"),"committed");
+   assert.equal(await warm.execute("2"),"committed");assert.equal(lastWritePidB2(warm,"2"),peerPid);
+   for(const f of [warm,cold])assert.equal(f.poolManager.snapshot().leases,0);
+  }));
+ }finally{await Promise.all([restoreProbe("a"),restoreProbe("b")]);}
+ assert.deepEqual(reader.snapshot(),{registryPending:0,witnessPending:0});
+ assert.deepEqual(fresh.snapshot(),{registryPending:0,witnessPending:0});
 });
