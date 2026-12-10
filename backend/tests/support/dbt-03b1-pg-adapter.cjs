@@ -11,11 +11,15 @@ async function createFixture(config,options={}){
  const authority=new Map(["1","2"].map((org,i)=>[org,{organizationId:org,accountStatus:"approved",sessionStatus:"active",directoryStatus:"approved",membershipId:"7",userId:3,sessionVersion:i?"22345678-1234-1234-1234-123456789abc":"12345678-1234-1234-1234-123456789abc",membershipVersion:"1",role:"admin"}]));
  const bound=new WeakMap(),livePools=[],events=[];
  const poolManager=new TenantPoolManager("test",{maxPools:options.rotationOverlap?3:2,maxPoolsPerTenant:options.rotationOverlap?2:1,maxTrackedTenants:2,maxLeases:options.rotationOverlap?3:2,maxLeasesPerTenant:options.rotationOverlap?2:1,connectionsPerPool:1,idleMs:1000,creationMs:2000,registryMs:1000,closeMs:2000,drainMs:options.drainMs??2000},{
-  async readRegistry(org,signal){active(signal);return registry.get(org);},
+  async readRegistry(org,signal){active(signal);return options.registryReader?options.registryReader(org,signal):registry.get(org);},
   onDrainTimeout(){events.push("drain-timeout");},
   async resolveSecret(route,signal){
    active(signal);const t=route.organizationId==="1"?"a":route.organizationId==="2"?"b":null;
-   if(!t||!((route.credentialGeneration==="1"&&route.secretReference==="fixture-"+t)||(options.logicalRotation&&route.credentialGeneration==="2"&&route.secretReference==="fixture-"+t+"-2")))deny();
+   if(!t)deny();
+   const accepted=options.registryReader
+    ? (t==="a"?["9","10"]:["99","100"]).includes(route.credentialGeneration)&&route.secretReference==="fixture-"+t+"-"+route.credentialGeneration
+    : (route.credentialGeneration==="1"&&route.secretReference==="fixture-"+t)||(options.logicalRotation&&route.credentialGeneration==="2"&&route.secretReference==="fixture-"+t+"-2");
+   if(!accepted)deny();
    const selected=options.misroute===t?(t==="a"?"b":"a"):t;
    const connection=config(selected,selected);
    if(options.badPassword===t)connection.password="invalid-ci-password";
@@ -31,7 +35,7 @@ async function createFixture(config,options={}){
  async function query(client,sql,args,signal){active(signal);const r=await client.query(sql,args);active(signal);return r;}
  const adapters={
   async readAuthority(proof,org,signal){active(signal);return proof==="proof-"+org?{...authority.get(org)}:null;},
-  async readRegistry(org,signal){active(signal);return registry.get(org);},
+  async readRegistry(org,signal){active(signal);return options.registryReader?options.registryReader(org,signal):registry.get(org);},
   async checkout(pool,signal){
    active(signal);let c;
    try{c=await pool.connect();}
