@@ -65,11 +65,13 @@ async function unchanged(){
 test("DBT-G3-01A actual replacement identity authenticates with exact restricted permissions before publication",{timeout:15000},async()=>{
  const {assertReplacementObservation}=await import("../src/config/replacement-credential-validation.mts");
  await unchanged();
+ let replacementBackend;
  await use(tenantConfig("a","a"),async prior=>{
   const reference=await manifest(prior);checkManifest(reference);
   const pid=(await prior.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
   await use(replacement(),async c=>{
-   assert.notEqual((await c.query("SELECT pg_backend_pid() AS pid")).rows[0].pid,pid);
+   replacementBackend=(await c.query("SELECT pg_backend_pid() AS pid,backend_start::text AS started FROM pg_stat_activity WHERE pid=pg_backend_pid()")).rows[0];
+   assert.notEqual(replacementBackend.pid,pid);
    const actual=await observation(c,reference);
    assertReplacementObservation(old,next,next,actual);
    for(const sql of ["UPDATE dbt_fixture.identity_marker SET locator_id='forged'","UPDATE dbt_fixture.memberships SET role='Driver'","CREATE TEMP TABLE dbt_bad(id int)","CREATE TABLE dbt_fixture.bad(id int)","SELECT * FROM public.dbt_public_sentinel","TRUNCATE dbt_fixture.probes","SET ROLE postgres","SET ROLE fmr_dbt_a","SET ROLE fmr_dbt_b"])
@@ -77,6 +79,16 @@ test("DBT-G3-01A actual replacement identity authenticates with exact restricted
    assert.equal((await prior.query("SELECT 1 AS ok")).rows[0].ok,1);
    assert.equal(await probe("b"),"locator-b");
   });
+ });
+ assert.ok(replacementBackend);
+ await use(replacement(),async observer=>{
+  const deadline=Date.now()+1500;
+  for(;;){
+   const r=await observer.query("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=$1 AND backend_start=$2::timestamptz) AS present",[replacementBackend.pid,replacementBackend.started]);
+   if(!r.rows[0].present)break;
+   assert.ok(Date.now()<deadline,"replacement validation backend did not close");
+   await require("node:timers/promises").setTimeout(15);
+  }
  });
  await unchanged();
 });
