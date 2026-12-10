@@ -123,11 +123,11 @@ test("propagates process execution errors", () => {
 });
 
 test("DBT-03A child receives only explicit CI routing fields, not inherited credentials or startup overrides", () => {
-  const env=createEnvironment({PATH:"/synthetic/bin",CI:"true",FMR_DBT_POSTGRES_PORT:"15432",GITHUB_TOKEN:"synthetic-token",DBT_PARENT_CANARY:"must-not-cross",db_user:"postgres",db_password:"synthetic-bootstrap",
+  const env=createEnvironment({PATH:"/synthetic/bin",CI:"true",FMR_DBT_POSTGRES_PORT:"15432",FMR_DBT_WITNESS_PORT:"15433",GITHUB_TOKEN:"synthetic-token",DBT_PARENT_CANARY:"must-not-cross",db_user:"postgres",db_password:"synthetic-bootstrap",
     PGPASSWORD:"synthetic-pg-password",PGOPTIONS:"-c fmr.organization_id=99",NODE_OPTIONS:"--require fixture",
     JWT_SECRET:"synthetic-app-secret",POSTGRES_PASSWORD:"synthetic-service-secret",TEST_TENANT_RUNTIME_PASSWORD:"synthetic-legacy-secret"});
   const plan=createIntegrationPlan("dbt-03a",env);
-  assert.deepEqual(plan.environment,{PATH:"/synthetic/bin",CI:"true",db_host:"127.0.0.1",db_port:"5432",FMR_DBT_POSTGRES_PORT:"15432",RUN_DBT_03A_INTEGRATION:"1"});
+  assert.deepEqual(plan.environment,{PATH:"/synthetic/bin",CI:"true",db_host:"127.0.0.1",db_port:"5432",FMR_DBT_POSTGRES_PORT:"15432",FMR_DBT_WITNESS_PORT:"15433",RUN_DBT_03A_INTEGRATION:"1"});
   assertRunnerRejected("dbt-03a",{...env,DATABASE_URL:"postgresql://invalid.example/test"},/DATABASE_URL is not permitted/);
   assertRunnerRejected("dbt-03a",{...env,DB_HOST:"invalid.example"},/require a local PostgreSQL host/);
 });
