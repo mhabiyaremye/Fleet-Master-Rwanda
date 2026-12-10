@@ -858,3 +858,98 @@ test("DBT-G2-03C serialized compare-and-set persists exactly one competing succe
   assert.equal((await registryRow(c,"1")).credential_generation,"9");
  });
 });
+
+async function persistentReader(){
+ const {createPostgresRegistryReader}=await import("../src/config/postgres-registry-reader.mts");
+ return createPostgresRegistryReader("test",async(sql,args,signal)=>{
+  assert.ok(!signal.aborted);
+  return withRegistry("reader",async c=>{
+   assert.ok(!signal.aborted);
+   const result=await c.query(sql,[...args]);
+   assert.ok(!signal.aborted);
+   return result.rows;
+  });
+ },2,1500);
+}
+test("DBT-G2-03C2 typed reader rejects malformed bindings and bounds late transport settlement", {timeout:5000},async()=>{
+ const {createPostgresRegistryReader}=await import("../src/config/postgres-registry-reader.mts");
+ const valid={organizationId:"1",environment:"test",locatorId:"locator-a",endpointId:"endpoint-a",credentialGeneration:"9007199254740993",secretReference:"fixture-a-9",status:"ready"};
+ let rows=[valid],calls=0;
+ const reader=createPostgresRegistryReader("test",async(sql,args)=>{
+  calls++;assert.deepEqual(args,["1","test"]);assert.ok(sql.includes("$1::bigint")&&sql.includes("$2"));return rows;
+ },1,1000);
+ assert.deepEqual(await reader.readRegistry("1"),valid);
+ assert.equal(Object.isFrozen(await reader.readRegistry("1")),true);
+ for(const value of [[],[valid,valid],[{...valid,status:"suspended"}],[{...valid,organizationId:"2"}],[{...valid,environment:"production"}],[{...valid,credentialGeneration:9007199254740992}],[{...valid,credentialGeneration:"9223372036854775808"}],[{...valid,secretReference:"bad ref"}],[Object.create(valid)]]){
+  rows=value;await assert.rejects(reader.readRegistry("1"),routeDenied);
+ }
+ const before=calls;
+ await assert.rejects(reader.readRegistry("1 OR 1=1"),routeDenied);
+ assert.equal(calls,before);assert.equal(reader.snapshot().pending,0);
+ const gate=deferredB2B(),entered=deferredB2B();let observed;
+ const slow=createPostgresRegistryReader("test",async(_sql,_args,signal)=>{observed=signal;entered.resolve();await gate.promise;return [valid];},1,50);
+ const pending=outcomeB2B(slow.readRegistry("1"));
+ try{
+  await entered.promise;
+  assert.ok(routeDenied((await pending).error));assert.equal(observed.aborted,true);
+  assert.equal(slow.snapshot().pending,1);
+  await assert.rejects(slow.readRegistry("1"),routeDenied);
+ }finally{gate.resolve();await pending;}
+ await pollB2B(()=>slow.snapshot().pending===0,"registry transport did not settle");
+ const caller=new AbortController();caller.abort();
+ await assert.rejects(slow.readRegistry("1",caller.signal),routeDenied);
+});
+test("DBT-G2-03C2 independent real runners use persistent current registry and reject stale leases",{timeout:15000},async()=>{
+ const readerA=await persistentReader(),readerB=await persistentReader();
+ const {resolveTenantRoute}=await import("../src/config/tenant-routing.mts");
+ const authority={organizationId:"1",accountStatus:"approved",sessionStatus:"active",directoryStatus:"approved",membershipId:"7",userId:3,sessionVersion:"12345678-1234-1234-1234-123456789abc",membershipVersion:"1",role:"admin"};
+ const issue=reader=>resolveTenantRoute("test","synthetic-proof","1",{readAuthority:async()=>authority,readRegistry:reader.readRegistry});
+ try{
+  const old=await issue(readerA);
+  assert.equal(old.credentialGeneration,"9");
+  assert.equal((await readerA.readRegistry("3")).credentialGeneration,"9223372036854775807");
+  await assert.rejects(readerA.readRegistry("999"),routeDenied);
+  await assert.rejects(readerA.readRegistry("4"),routeDenied);
+  await withB1({registryReader:readerA.readRegistry,rotationOverlap:true},async a=>withB1({registryReader:readerB.readRegistry},async b=>{
+   assert.equal(await a.execute("1"),"committed");const oldPid=lastWritePidB2(a,"1");
+   assert.equal(await a.execute("2"),"committed");const peerPid=lastWritePidB2(a,"2");
+   const grant=await a.prepare("1");
+   await withRegistry("writer",async c=>assert.equal(await advanceRegistry(c,"1","locator-a","9","10","endpoint-a","fixture-a-10"),true));
+   for(const f of [a,b]){
+    const count=f.livePools.length;
+    await assert.rejects(f.poolManager.withPool(old,async()=>assert.fail("stale lease ran")),routeDenied);
+    assert.equal(f.livePools.length,count);
+   }
+   await assert.rejects(a.executePrepared("1",grant),routeDenied);
+   assert.equal((await issue(readerB)).credentialGeneration,"10");
+   assert.equal(await a.execute("1"),"committed");assert.notEqual(lastWritePidB2(a,"1"),oldPid);
+   await untilB2(async()=>!(await backendExistsB2("a",oldPid)),"old backend not closed");
+   assert.equal(await b.execute("1"),"committed");
+   assert.notEqual(lastWritePidB2(a,"1"),lastWritePidB2(b,"1"));
+   assert.equal(await a.execute("2"),"committed");assert.equal(lastWritePidB2(a,"2"),peerPid);
+   for(const f of [a,b]){assert.equal(f.poolManager.snapshot().leases,0);assert.equal(f.poolManager.snapshot().pendingRegistryReads,0);}
+  }));
+ }finally{await Promise.all([restoreProbe("a"),restoreProbe("b")]);}
+ assert.equal(readerA.snapshot().pending,0);assert.equal(readerB.snapshot().pending,0);
+});
+test("DBT-G2-03C2 real registry connection exhaustion denies cached and cold admission then recovers",{timeout:15000},async()=>{
+ const reader=await persistentReader(),opened=[];
+ try{
+  await withB1({registryReader:reader.readRegistry},async warm=>withB1({registryReader:reader.readRegistry},async cold=>{
+   assert.equal(await warm.execute("1"),"committed");const pid=lastWritePidB2(warm,"1");
+   try{
+    for(let i=0;i<3;i++){const c=new Client(registryConfig("reader"));opened.push(c);await c.connect();}
+    const events=warm.events.length;
+    await assert.rejects(warm.execute("1"),routeDenied);
+    await assert.rejects(cold.execute("2"),routeDenied);
+    assert.equal(warm.events.length,events);assert.equal(cold.livePools.length,0);
+    assert.equal(reader.snapshot().pending,0);
+    await opened.pop().end();
+    await pollB2B(async()=>{try{await reader.readRegistry("1");return true;}catch(e){if(!routeDenied(e))throw e;return false;}},"registry capacity did not recover");
+    assert.equal(await warm.execute("1"),"committed");assert.equal(lastWritePidB2(warm,"1"),pid);
+    assert.equal(await cold.execute("2"),"committed");
+    assert.equal(reader.snapshot().pending,0);
+   }finally{await Promise.all(opened.splice(0).map(c=>c.end()));}
+  }));
+ }finally{await Promise.all(opened.splice(0).map(c=>c.end()));await Promise.all([restoreProbe("a"),restoreProbe("b")]);}
+});
