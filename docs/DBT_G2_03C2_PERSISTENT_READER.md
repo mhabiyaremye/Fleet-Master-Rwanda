@@ -11,3 +11,6 @@ Three additional mandatory tests: malformed/missing/mismatched rows, exact large
 
 ## Limitations and next gate
 This is a typed adapter plus real disposable integration evidence, not production transport wiring, durable independent-process restart, primary failover, or whole-database backup rollback protection. Registry transport in production must prove role/endpoint identity, TLS, fresh transaction semantics, bounded cancellation and connection cleanup with independent operational controls. A restored primary can still present an old authoritative generation; primary-only reads cannot detect that. G2-03D requires independently retained monotonic authority and recovery evidence. Existing application migrations, live customer data, credentials, infrastructure and deployment untouched. No production readiness claim.
+
+## Candidate correction
+Initial exact head 5acac9ae03837cfb2543e17df1c893fb875fb216: Backend CI #330 (48487763938) stopped at strict TypeScript TS2366 on the async reader's catch/finally path; integration tests were not reached. Made the existing never-returning sanitized denial explicit with return deny(); no change to the rejection semantics, deadline accounting or validation. Fresh exact-head CI required.
