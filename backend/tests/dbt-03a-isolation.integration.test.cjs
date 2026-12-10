@@ -159,8 +159,8 @@ test("DBT-03A PostgreSQL statement deadline cancels work and rollback restores u
 
 test("DBT-03A PUBLIC database ACL denies CONNECT and TEMP, only own login can connect",async()=>{
  for(const t of ["a","b"])await use(t,async c=>{
-  const rows=(await c.query("SELECT datname,has_database_privilege(current_user,oid,'CONNECT') AS connect,has_database_privilege(current_user,oid,'TEMP') AS temp,has_database_privilege(current_user,oid,'CREATE') AS create_priv,(has_database_privilege('public',oid,'CONNECT') OR has_database_privilege('public',oid,'TEMP') OR has_database_privilege('public',oid,'CREATE')) AS public_access FROM pg_database WHERE datname IN ('postgres','template1','fmr_dbt_a_test','fmr_dbt_b_test') ORDER BY datname")).rows;
-  assert.equal(rows.length,4);
+  const rows=(await c.query("SELECT datname,has_database_privilege(current_user,oid,'CONNECT') AS connect,has_database_privilege(current_user,oid,'TEMP') AS temp,has_database_privilege(current_user,oid,'CREATE') AS create_priv,(has_database_privilege('public',oid,'CONNECT') OR has_database_privilege('public',oid,'TEMP') OR has_database_privilege('public',oid,'CREATE')) AS public_access FROM pg_database WHERE datname IN ('postgres','template1','fmr_dbt_a_test','fmr_dbt_b_test','fmr_dbt_registry_test') ORDER BY datname")).rows;
+  assert.equal(rows.length,5);
   for(const r of rows)assert.deepEqual(r,{datname:r.datname,connect:r.datname==="fmr_dbt_"+t+"_test",temp:false,create_priv:false,public_access:false});
   await assert.rejects(c.query("CREATE TEMP TABLE dbt_bad(id int)"),sqlstate("42501"));
  });
@@ -183,13 +183,13 @@ test("DBT-03A runtime has no direct or transitive parent role membership",async(
 });
 test("DBT-03A catalog visibility deliberately exposes only synthetic names and masked credentials",async()=>{
  for(const t of ["a","b"])await use(t,async c=>{
-  assert.deepEqual((await c.query("SELECT datname FROM pg_database ORDER BY datname")).rows.map(r=>r.datname),["fmr_dbt_a_test","fmr_dbt_b_test","postgres","template0","template1"]);
+  assert.deepEqual((await c.query("SELECT datname FROM pg_database ORDER BY datname")).rows.map(r=>r.datname),["fmr_dbt_a_test","fmr_dbt_b_test","fmr_dbt_registry_test","postgres","template0","template1"]);
   const roles=(await c.query("SELECT rolname,rolpassword FROM pg_roles ORDER BY rolname")).rows;
-  const allowed=["fmr_dbt_a","fmr_dbt_b","fmr_dbt_lock_a","fmr_dbt_lock_b","postgres","pg_checkpoint","pg_create_subscription","pg_database_owner","pg_execute_server_program","pg_monitor","pg_read_all_data","pg_read_all_settings","pg_read_all_stats","pg_read_server_files","pg_signal_backend","pg_stat_scan_tables","pg_use_reserved_connections","pg_write_all_data","pg_write_server_files"].sort();
+  const allowed=["fmr_dbt_a","fmr_dbt_b","fmr_dbt_lock_a","fmr_dbt_lock_b","fmr_dbt_registry_owner","fmr_dbt_registry_reader","fmr_dbt_registry_writer","postgres","pg_checkpoint","pg_create_subscription","pg_database_owner","pg_execute_server_program","pg_monitor","pg_read_all_data","pg_read_all_settings","pg_read_all_stats","pg_read_server_files","pg_signal_backend","pg_stat_scan_tables","pg_use_reserved_connections","pg_write_all_data","pg_write_server_files"].sort();
   assert.deepEqual(roles.map(r=>r.rolname).sort(),allowed);
   assert.ok(roles.every(r=>r.rolpassword==="********"||r.rolpassword===null));
   await assert.rejects(c.query("SELECT rolpassword FROM pg_authid"),sqlstate("42501"));
-  const descriptions=(await c.query("SELECT objoid,description FROM pg_shdescription WHERE (classoid='pg_database'::regclass AND objoid IN (SELECT oid FROM pg_database WHERE datname IN ('fmr_dbt_a_test','fmr_dbt_b_test'))) OR (classoid='pg_authid'::regclass AND objoid IN (SELECT oid FROM pg_roles WHERE rolname IN ('fmr_dbt_a','fmr_dbt_b')))")).rows;
+  const descriptions=(await c.query("SELECT objoid,description FROM pg_shdescription WHERE (classoid='pg_database'::regclass AND objoid IN (SELECT oid FROM pg_database WHERE datname IN ('fmr_dbt_a_test','fmr_dbt_b_test','fmr_dbt_registry_test'))) OR (classoid='pg_authid'::regclass AND objoid IN (SELECT oid FROM pg_roles WHERE rolname IN ('fmr_dbt_a','fmr_dbt_b','fmr_dbt_registry_reader','fmr_dbt_registry_writer','fmr_dbt_registry_owner')))")).rows;
   assert.deepEqual(descriptions,[]);
  });
 });
