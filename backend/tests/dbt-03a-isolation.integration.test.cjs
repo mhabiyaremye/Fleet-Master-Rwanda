@@ -159,8 +159,8 @@ test("DBT-03A PostgreSQL statement deadline cancels work and rollback restores u
 
 test("DBT-03A PUBLIC database ACL denies CONNECT and TEMP, only own login can connect",async()=>{
  for(const t of ["a","b"])await use(t,async c=>{
-  const rows=(await c.query("SELECT datname,has_database_privilege(current_user,oid,'CONNECT') AS connect,has_database_privilege(current_user,oid,'TEMP') AS temp,has_database_privilege(current_user,oid,'CREATE') AS create_priv,(has_database_privilege('public',oid,'CONNECT') OR has_database_privilege('public',oid,'TEMP') OR has_database_privilege('public',oid,'CREATE')) AS public_access FROM pg_database WHERE datname IN ('postgres','template1','fmr_dbt_a_test','fmr_dbt_b_test') ORDER BY datname")).rows;
-  assert.equal(rows.length,4);
+  const rows=(await c.query("SELECT datname,has_database_privilege(current_user,oid,'CONNECT') AS connect,has_database_privilege(current_user,oid,'TEMP') AS temp,has_database_privilege(current_user,oid,'CREATE') AS create_priv,(has_database_privilege('public',oid,'CONNECT') OR has_database_privilege('public',oid,'TEMP') OR has_database_privilege('public',oid,'CREATE')) AS public_access FROM pg_database WHERE datname IN ('postgres','template1','fmr_dbt_a_test','fmr_dbt_b_test','fmr_dbt_registry_test') ORDER BY datname")).rows;
+  assert.equal(rows.length,5);
   for(const r of rows)assert.deepEqual(r,{datname:r.datname,connect:r.datname==="fmr_dbt_"+t+"_test",temp:false,create_priv:false,public_access:false});
   await assert.rejects(c.query("CREATE TEMP TABLE dbt_bad(id int)"),sqlstate("42501"));
  });
@@ -183,13 +183,13 @@ test("DBT-03A runtime has no direct or transitive parent role membership",async(
 });
 test("DBT-03A catalog visibility deliberately exposes only synthetic names and masked credentials",async()=>{
  for(const t of ["a","b"])await use(t,async c=>{
-  assert.deepEqual((await c.query("SELECT datname FROM pg_database ORDER BY datname")).rows.map(r=>r.datname),["fmr_dbt_a_test","fmr_dbt_b_test","postgres","template0","template1"]);
+  assert.deepEqual((await c.query("SELECT datname FROM pg_database ORDER BY datname")).rows.map(r=>r.datname),["fmr_dbt_a_test","fmr_dbt_b_test","fmr_dbt_registry_test","postgres","template0","template1"]);
   const roles=(await c.query("SELECT rolname,rolpassword FROM pg_roles ORDER BY rolname")).rows;
-  const allowed=["fmr_dbt_a","fmr_dbt_b","fmr_dbt_lock_a","fmr_dbt_lock_b","postgres","pg_checkpoint","pg_create_subscription","pg_database_owner","pg_execute_server_program","pg_monitor","pg_read_all_data","pg_read_all_settings","pg_read_all_stats","pg_read_server_files","pg_signal_backend","pg_stat_scan_tables","pg_use_reserved_connections","pg_write_all_data","pg_write_server_files"].sort();
+  const allowed=["fmr_dbt_a","fmr_dbt_b","fmr_dbt_lock_a","fmr_dbt_lock_b","fmr_dbt_registry_owner","fmr_dbt_registry_reader","fmr_dbt_registry_writer","postgres","pg_checkpoint","pg_create_subscription","pg_database_owner","pg_execute_server_program","pg_monitor","pg_read_all_data","pg_read_all_settings","pg_read_all_stats","pg_read_server_files","pg_signal_backend","pg_stat_scan_tables","pg_use_reserved_connections","pg_write_all_data","pg_write_server_files"].sort();
   assert.deepEqual(roles.map(r=>r.rolname).sort(),allowed);
   assert.ok(roles.every(r=>r.rolpassword==="********"||r.rolpassword===null));
   await assert.rejects(c.query("SELECT rolpassword FROM pg_authid"),sqlstate("42501"));
-  const descriptions=(await c.query("SELECT objoid,description FROM pg_shdescription WHERE (classoid='pg_database'::regclass AND objoid IN (SELECT oid FROM pg_database WHERE datname IN ('fmr_dbt_a_test','fmr_dbt_b_test'))) OR (classoid='pg_authid'::regclass AND objoid IN (SELECT oid FROM pg_roles WHERE rolname IN ('fmr_dbt_a','fmr_dbt_b')))")).rows;
+  const descriptions=(await c.query("SELECT objoid,description FROM pg_shdescription WHERE (classoid='pg_database'::regclass AND objoid IN (SELECT oid FROM pg_database WHERE datname IN ('fmr_dbt_a_test','fmr_dbt_b_test','fmr_dbt_registry_test'))) OR (classoid='pg_authid'::regclass AND objoid IN (SELECT oid FROM pg_roles WHERE rolname IN ('fmr_dbt_a','fmr_dbt_b','fmr_dbt_registry_reader','fmr_dbt_registry_writer','fmr_dbt_registry_owner')))")).rows;
   assert.deepEqual(descriptions,[]);
  });
 });
@@ -772,4 +772,89 @@ test("DBT-03B2B5 disposable role quota denial preserves peer runner and recovers
   await Promise.all(opened.splice(0).map(c=>c.end()));
   await Promise.all([restoreProbe("a"),restoreProbe("b")]);
  }
+});
+
+function registryConfig(kind){
+ assert.ok(["reader","writer"].includes(kind));
+ return {...config("a","a"),user:"fmr_dbt_registry_"+kind,password:"ci_only_registry_"+kind+"_password",database:"fmr_dbt_registry_test"};
+}
+async function withRegistry(kind,work){
+ const c=new Client(registryConfig(kind));
+ try{
+  await c.connect();
+  assert.deepEqual((await c.query("SELECT current_database() AS db,current_user AS role")).rows[0],
+   {db:"fmr_dbt_registry_test",role:"fmr_dbt_registry_"+kind});
+  return await work(c);
+ }finally{await c.end();}
+}
+async function registryRow(c,id){
+ return (await c.query("SELECT organization_id,environment,locator_id,endpoint_id,credential_generation,secret_reference,status FROM dbt_registry.tenant_registry WHERE organization_id=$1::bigint",[id])).rows[0];
+}
+async function advanceRegistry(c,org,locator,expected,next,endpoint,reference){
+ return (await c.query("SELECT dbt_registry.advance_generation($1::bigint,$2,$3::bigint,$4::bigint,$5,$6) AS advanced",[org,locator,expected,next,endpoint,reference])).rows[0].advanced;
+}
+test("DBT-G2-03C registry roles are isolated and direct modification is denied",async()=>{
+ await withRegistry("reader",async c=>{
+  assert.equal((await registryRow(c,"1")).credential_generation,"9");
+  await assert.rejects(c.query("UPDATE dbt_registry.tenant_registry SET credential_generation=10"),sqlstate("42501"));
+  await assert.rejects(advanceRegistry(c,"1","locator-a","9","10","endpoint-a","fixture-a-10"),sqlstate("42501"));
+ });
+ await withRegistry("writer",async c=>{
+  for(const sql of ["SELECT * FROM dbt_registry.tenant_registry","UPDATE dbt_registry.tenant_registry SET credential_generation=10","DELETE FROM dbt_registry.tenant_registry","TRUNCATE dbt_registry.tenant_registry","CREATE TABLE dbt_registry.bad(id int)","SET ROLE fmr_dbt_registry_owner"])
+   await assert.rejects(c.query(sql),sqlstate("42501"));
+ });
+ for(const kind of ["reader","writer"]){
+  for(const t of ["a","b"]){
+   const c=new Client({...registryConfig(kind),database:"fmr_dbt_"+t+"_test"});
+   try{await assert.rejects(c.connect(),sqlstate("42501"));}finally{await c.end();}
+  }
+ }
+ for(const t of ["a","b"]){
+  const c=new Client({...config(t,t),database:"fmr_dbt_registry_test"});
+  try{await assert.rejects(c.connect(),sqlstate("42501"));}finally{await c.end();}
+ }
+});
+test("DBT-G2-03C atomic successor rejects invalid transitions and conflicting binding",async()=>{
+ await withRegistry("writer",async c=>{
+  await c.query("BEGIN");
+  try{
+   const invalid=await advanceRegistry(c,"1","locator-a","9","9","endpoint-a","conflict");
+   if(invalid!==false)assert.fail("DBT_REGISTRY_MONOTONIC_VIOLATION");
+   for(const args of [
+    ["1","locator-a","9","8","endpoint-a","fixture-a-8"],
+    ["1","locator-a","9","11","endpoint-a","fixture-a-11"],
+    ["1","wrong-locator","9","10","endpoint-a","fixture-a-10"],
+    ["1","locator-a","8","9","endpoint-a","fixture-a-9"],
+    ["1","locator-a","9","10","invalid endpoint","fixture-a-10"],
+    ["1","locator-a","9","10","endpoint-a",null],
+    ["3","locator-c","9223372036854775807","9223372036854775807","endpoint-c","fixture-c-max"]
+   ])assert.equal(await advanceRegistry(c,...args),false);
+  }finally{await c.query("ROLLBACK");}
+ });
+ await withRegistry("reader",async c=>assert.equal((await registryRow(c,"1")).secret_reference,"fixture-a-9"));
+});
+test("DBT-G2-03C serialized compare-and-set persists exactly one competing successor", {timeout:15000},async()=>{
+ await withRegistry("writer",async first=>withRegistry("writer",async second=>{
+  let pending;let began=false;
+  try{
+   await first.query("BEGIN");began=true;
+   assert.equal(await advanceRegistry(first,"2","locator-b","99","100","endpoint-b","fixture-b-100"),true);
+   pending=outcomeB2B(advanceRegistry(second,"2","locator-b","99","100","endpoint-b","fixture-b-conflict"));
+   await pollB2B(async()=>{
+    await first.query("SELECT pg_stat_clear_snapshot()");
+    const r=await first.query("SELECT wait_event_type FROM pg_stat_activity WHERE pid=$1 AND usename=current_user",[second.processID]);
+    return r.rows[0]?.wait_event_type==="Lock";
+   },"expected competing registry update to wait on row lock");
+   await first.query("COMMIT");began=false;
+   assert.deepEqual(await pending,{value:false});
+  }finally{
+   if(began)await first.query("ROLLBACK");
+   if(pending)await pending;
+  }
+ }));
+ // Fresh independent connection, not an in-memory registry or cached result.
+ await withRegistry("reader",async c=>{
+  assert.deepEqual(await registryRow(c,"2"),{organization_id:"2",environment:"test",locator_id:"locator-b",endpoint_id:"endpoint-b",credential_generation:"100",secret_reference:"fixture-b-100",status:"ready"});
+  assert.equal((await registryRow(c,"1")).credential_generation,"9");
+ });
 });
