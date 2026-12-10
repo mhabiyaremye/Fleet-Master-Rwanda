@@ -66,6 +66,8 @@ test "$ready" = DBT_HELD_SESSION_READY
 # no dynamic role name, no live endpoint, no persistent service credentials.
 docker exec "$DBT_CONTAINER_ID" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -q -c 'ALTER ROLE fmr_dbt_a NOLOGIN'
 test "$(docker exec "$DBT_CONTAINER_ID" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -qAt -c "$role_state")" = $'fmr_dbt_a:false\nfmr_dbt_a_replacement:true\nfmr_dbt_b:true'
+# Prove fresh authentication denial while the old physical session is still held.
+run_node --test --test-name-pattern='fresh old login denied' scripts/dbt-g3-02-withdrawal-check.cjs
 printf 'verify\n' >&"$held_write"
 read -r -t 15 -u "$held_read" survived
 test "$survived" = DBT_HELD_SESSION_SURVIVED
