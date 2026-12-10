@@ -5,7 +5,13 @@ import { performance } from "node:perf_hooks";
 
 /** Synthetic Administrator-first transaction contract; no SQL or HTTP adapter. */
 export type ProbeOperation = "admin-read-probe" | "admin-write-probe";
+export type DurableRequest=Readonly<{operationId:string;delta:number}>;
+export type DurableResult=Readonly<{status:"committed";result:string}>|Readonly<{status:"not-observed"}>;
+type DurableAction="apply"|"lookup";
 export interface TransactionAdapters<P extends ManagedPool,C extends object> {
+  // Fixed durable operation adapter, no caller-provided SQL. Lookup performs
+  // no business mutation; local authorization still takes membership locks.
+  runDurable?(client:C,route:TenantRoute,action:DurableAction,request:DurableRequest,signal:AbortSignal):Promise<unknown>;
   // Current authority and registry, no cache or fallback; cooperate with signal.
   readAuthority(proof:string,org:string,signal:AbortSignal):Promise<unknown>;
   readRegistry(org:string,signal:AbortSignal):Promise<unknown>;
@@ -29,7 +35,7 @@ export class TenantCommitUnknown extends Error {
   readonly code="TENANT_COMMIT_UNKNOWN";
   constructor(){super("Transaction outcome unknown; reconcile before retrying");this.name="TenantCommitUnknown";}
 }
-type GrantData={route:TenantRoute;operation:ProbeOperation;expires:number};
+type GrantData={route:TenantRoute;operation:ProbeOperation;expires:number;durable?:Readonly<{action:DurableAction;request:DurableRequest}>};
 type Outcome="none"|"unknown"|"committed";
 function deny():never{throw new TenantRouteDenied();}
 function active(signal:AbortSignal):void{if(signal.aborted)deny();}
@@ -47,6 +53,22 @@ function own(value:unknown,key:string):unknown{
   const d=Object.getOwnPropertyDescriptor(value,key);
   if(!d||!Object.hasOwn(d,"value"))return deny();
   return d.value as unknown;
+}
+function durableRequest(value:unknown):DurableRequest{
+  if(!value||typeof value!=="object"||Array.isArray(value))deny();
+  const proto:unknown=Object.getPrototypeOf(value);
+  if(proto!==Object.prototype&&proto!==null)deny();
+  const keys=Reflect.ownKeys(value);
+  if(keys.length!==2||!keys.includes("operationId")||!keys.includes("delta"))deny();
+  const id=own(value,"operationId"),delta=own(value,"delta");
+  if(typeof id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)||
+    typeof delta!=="number"||!Number.isInteger(delta)||delta<1||delta>10)deny();
+  return Object.freeze({operationId:id,delta});
+}
+function durableResult(value:unknown,action:DurableAction):DurableResult{
+  if(value===null&&action==="lookup")return Object.freeze({status:"not-observed"});
+  if(typeof value!=="string"||!/^[1-9][0-9]{0,18}$/.test(value)||BigInt(value)>9223372036854775807n)deny();
+  return Object.freeze({status:"committed",result:value});
 }
 function observation(route:TenantRoute,value:unknown,scoped:boolean):void{
   assertTenantObservation(route,value);
@@ -100,17 +122,41 @@ export class TenantTransactionRunner<P extends ManagedPool,C extends object>{
     }catch{throw new TenantRouteDenied();}
     finally{clearTimeout(timer);}
   }
+  async prepareDurable(proof:unknown,org:unknown,action:unknown,requested:unknown,callerSignal?:AbortSignal):Promise<object>{
+    const controller=new AbortController();
+    const signal=callerSignal?AbortSignal.any([controller.signal,callerSignal]):controller.signal;
+    const timer=setTimeout(()=>controller.abort(),this.deadlineMs);
+    try{
+      if((action!=="apply"&&action!=="lookup")||!this.adapters.runDurable)deny();
+      const request=durableRequest(requested);
+      const route=await this.current(proof,org,signal);
+      const grant=Object.freeze({});
+      this.grants.set(grant,{route,operation:"admin-write-probe",expires:this.clock()+this.ttlMs,durable:Object.freeze({action,request})});
+      return grant;
+    }catch{throw new TenantRouteDenied();}
+    finally{clearTimeout(timer);}
+  }
   async execute(grant:unknown,proof:unknown,callerSignal?:AbortSignal):Promise<"committed">{
+    const value=await this.executeInternal(grant,proof,false,callerSignal);
+    if(value!=="committed")deny();
+    return value;
+  }
+  async executeDurable(grant:unknown,proof:unknown,callerSignal?:AbortSignal):Promise<DurableResult>{
+    const value=await this.executeInternal(grant,proof,true,callerSignal);
+    if(value==="committed")deny();
+    return value;
+  }
+  private async executeInternal(grant:unknown,proof:unknown,durable:boolean,callerSignal?:AbortSignal):Promise<"committed"|DurableResult>{
     if(!grant||typeof grant!=="object")return deny();
     const data=this.grants.get(grant);
     this.grants.delete(grant); // consume before any await, even on failure
-    if(!data||this.clock()>=data.expires)return deny();
+    if(!data||this.clock()>=data.expires||Boolean(data.durable)!==durable)return deny();
     const {route,operation:op}=data;
     const controller=new AbortController();
     const requestSignal=callerSignal?AbortSignal.any([controller.signal,callerSignal]):controller.signal;
     const timer=setTimeout(()=>controller.abort(),this.deadlineMs);
     // Object keeps outcome visible outside manager's generic error boundary.
-    const state:{outcome:Outcome}={outcome:"none"};
+    const state:{outcome:Outcome;result?:"committed"|DurableResult}={outcome:"none"};
     try{
       const recheck=async(signal:AbortSignal)=>{sameRoute(route,await this.current(proof,route.organizationId,signal));active(signal);};
       await recheck(requestSignal);
@@ -132,7 +178,13 @@ export class TenantTransactionRunner<P extends ManagedPool,C extends object>{
           active(signal);
           observation(route,await this.adapters.observe(client,route,signal),true);
           await recheck(signal);
-          await this.adapters.runProbe(client,op,signal);
+          if(data.durable){
+            if(!this.adapters.runDurable)deny();
+            state.result=durableResult(await this.adapters.runDurable(client,route,data.durable.action,data.durable.request,signal),data.durable.action);
+          }else{
+            await this.adapters.runProbe(client,op,signal);
+            state.result="committed";
+          }
           active(signal);
           observation(route,await this.adapters.observe(client,route,signal),true);
           await recheck(signal); // last successful global check is admission boundary
@@ -158,10 +210,11 @@ export class TenantTransactionRunner<P extends ManagedPool,C extends object>{
         }
       });
       if(state.outcome!=="committed")return deny();
-      return "committed";
+      if(!state.result)return deny();
+      return state.result;
     }catch{
       if(state.outcome==="unknown")throw new TenantCommitUnknown();
-      if(state.outcome==="committed")return "committed";
+      if(state.outcome==="committed"&&state.result)return state.result;
       throw new TenantRouteDenied();
     }finally{clearTimeout(timer);}
   }

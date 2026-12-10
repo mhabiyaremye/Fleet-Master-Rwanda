@@ -110,7 +110,19 @@ async function createFixture(config,options={}){
    }
    if(options.revokeAfterWrite===org)authority.get(org).sessionStatus="revoked";
   },
-  async commit(c,signal){active(signal);const r=await c.query("COMMIT");return r.command;},
+  ...(options.durableOutcomes?{async runDurable(c,route,action,request,signal){
+   if(bound.get(c)!==route.organizationId||!["apply","lookup"].includes(action))deny();
+   const sql=action==="apply"?"SELECT dbt_b09.apply_operation($1::bigint,$2::uuid,$3::bigint,$4::integer,$5::bigint,$6::integer)::text AS result":"SELECT dbt_b09.lookup_operation($1::bigint,$2::uuid,$3::bigint,$4::integer,$5::bigint,$6::integer)::text AS result";
+   const row=single(await query(c,sql,[route.organizationId,request.operationId,route.membershipId,route.userId,route.membershipVersion,request.delta],signal));
+   events.push("durable-"+action+":"+route.organizationId+":"+c.processID);
+   if(options.revokeAfterDurable===route.organizationId)authority.get(route.organizationId).sessionStatus="revoked";
+   return row.result;
+  }}:{}),
+  async commit(c,signal){
+   active(signal);const r=await c.query("COMMIT");
+   if(options.durableOutcomes&&options.loseCommitAcknowledgement===true&&r.command==="COMMIT")throw Error("synthetic lost acknowledgement after actual COMMIT");
+   return r.command;
+  },
   async rollback(c){return (await c.query("ROLLBACK")).command;},
   async release(c,destroy){
    bound.delete(c);
@@ -139,6 +151,9 @@ async function createFixture(config,options={}){
   while(poolManager.snapshot().pools&&Date.now()<end)await new Promise(r=>setTimeout(r,10));
   if(poolManager.snapshot().pools)deny();
  }
- return {execute,prepare,executePrepared,rotate,close,events,poolManager,livePools};
+ async function prepareDurable(org,action,request,proof="proof-"+org){return runner.prepareDurable(proof,org,action,request);}
+ async function executeDurable(org,grant,proof="proof-"+org){return runner.executeDurable(grant,proof);}
+ async function durable(org,action,request){return executeDurable(org,await prepareDurable(org,action,request));}
+ return {execute,prepare,executePrepared,prepareDurable,executeDurable,durable,rotate,close,events,poolManager,livePools};
 }
 module.exports={createFixture};
