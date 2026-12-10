@@ -77,5 +77,16 @@ test "$(docker exec "$DBT_CONTAINER_ID" psql -X -U postgres -d fmr_dbt_restore_t
 test "$(registry "$binding")" = "12:fixture-a-12"
 test "$(witness "$binding")" = "12:fixture-a-12"
 echo "DBT_OBSOLETE_ARCHIVE_RESTORED"
-run_node --test scripts/dbt-g2-03d2-physical-check.cjs | tee -a "$RUNNER_TEMP/backend-tests.tap"
+drill_results="$RUNNER_TEMP/dbt-physical-recovery.tap"
+run_node --test scripts/dbt-g2-03d2-physical-check.cjs | tee "$drill_results"
+node - "$drill_results" <<'JS'
+const assert=require("node:assert/strict");
+const fs=require("node:fs");
+const {verifyTestResults}=require("../scripts/assert-test-results.cjs");
+assert.deepEqual(verifyTestResults(fs.readFileSync(process.argv[2],"utf8")),{suites:1,tests:2,pass:2,fail:0,cancelled:0,skipped:0,todo:0});
+JS
+cat "$drill_results" >> "$RUNNER_TEMP/backend-tests.tap"
+test "$(registry "$binding")" = "12:fixture-a-12"
+test "$(witness "$binding")" = "12:fixture-a-12"
+test "$(witness 'SELECT pg_postmaster_start_time()::text')" = "$witness_before"
 echo "DBT_PHYSICAL_RECOVERY_VERIFIED"
