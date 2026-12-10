@@ -90,6 +90,7 @@ function createIntegrationPlan(suiteName, environment) {
   const testEnvironment = suiteName === "dbt-03a"
     ? { PATH: environment.PATH, CI: environment.CI, db_host: environment.db_host,
         db_port: environment.db_port, FMR_DBT_POSTGRES_PORT: environment.FMR_DBT_POSTGRES_PORT,
+        ...(environment.FMR_DBT_WITNESS_PORT===undefined?{}:{FMR_DBT_WITNESS_PORT:environment.FMR_DBT_WITNESS_PORT}),
         ...suite.environment }
     : { ...environment, ...suite.environment };
 
