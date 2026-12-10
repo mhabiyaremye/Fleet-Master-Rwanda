@@ -909,6 +909,7 @@ test("DBT-G2-03C2 independent real runners use persistent current registry and r
   assert.equal(old.credentialGeneration,"9");
   assert.equal((await readerA.readRegistry("3")).credentialGeneration,"9223372036854775807");
   await assert.rejects(readerA.readRegistry("999"),routeDenied);
+  await assert.rejects(readerA.readRegistry("4"),routeDenied);
   await withB1({registryReader:readerA.readRegistry,rotationOverlap:true},async a=>withB1({registryReader:readerB.readRegistry},async b=>{
    assert.equal(await a.execute("1"),"committed");const oldPid=lastWritePidB2(a,"1");
    assert.equal(await a.execute("2"),"committed");const peerPid=lastWritePidB2(a,"2");
