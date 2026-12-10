@@ -17,7 +17,7 @@ async function createFixture(config,options={}){
    active(signal);const t=route.organizationId==="1"?"a":route.organizationId==="2"?"b":null;
    if(!t)deny();
    const accepted=options.registryReader
-    ? (t==="a"?["9","10","11"]:["99","100"]).includes(route.credentialGeneration)&&route.secretReference==="fixture-"+t+"-"+route.credentialGeneration
+    ? (t==="a"?["9","10","11","12"]:["99","100"]).includes(route.credentialGeneration)&&route.secretReference==="fixture-"+t+"-"+route.credentialGeneration
     : (route.credentialGeneration==="1"&&route.secretReference==="fixture-"+t)||(options.logicalRotation&&route.credentialGeneration==="2"&&route.secretReference==="fixture-"+t+"-2");
    if(!accepted)deny();
    const selected=options.misroute===t?(t==="a"?"b":"a"):t;
