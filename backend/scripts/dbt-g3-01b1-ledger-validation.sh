@@ -45,7 +45,7 @@ function_sql() {
  docker exec "$WITNESS_CONTAINER_ID" psql -X -U postgres -d fmr_dbt_witness_test -v ON_ERROR_STOP=1 -qAt -c "SELECT pg_get_functiondef('dbt_rotation.record_preparation(bigint,uuid,uuid,bigint)'::regprocedure)"
 }
 apply_sql() {
- docker exec -i "$WITNESS_CONTAINER_ID" psql -X -U postgres -d fmr_dbt_witness_test -v ON_ERROR_STOP=1 -q < "$1"
+ { cat "$1"; printf '\n;\n'; } | docker exec -i "$WITNESS_CONTAINER_ID" psql -X -U postgres -d fmr_dbt_witness_test -v ON_ERROR_STOP=1 -q
 }
 function_sql > "$original"
 mutant=$(mktemp "$RUNNER_TEMP/dbt-rotation-mutant.XXXXXX")
@@ -62,7 +62,7 @@ const fs=require("node:fs");
 const s=fs.readFileSync(process.argv[2],"utf8");
 const guard="AND fence=p_fence";
 if(s.split(guard).length!==2)throw Error("missing unique stale fence guard");
-fs.writeFileSync(process.argv[3],s.replace(guard,"/* disposable negative control */")+";\n");
+fs.writeFileSync(process.argv[3],s.replace(guard,"/* disposable negative control */"));
 JS
 apply_sql "$mutant"
 mutation="$RUNNER_TEMP/dbt-rotation-fence-mutation.tap"
