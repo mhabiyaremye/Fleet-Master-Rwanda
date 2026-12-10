@@ -40,8 +40,8 @@ test("DBT-G3-01B2A stale witness publication and mismatched evidence denied; tra
    assert.equal(await publish(c,{...i,operation_id:"20000000-0000-4000-8000-000000000099"},e),false);
    assert.equal(await publish(c,i,e),true);
    const r=await intent(c);assert.equal(r.phase,"witness_committed");assert.deepEqual(r.publication_evidence,e);assert.ok(r.witness_committed_at);
-   const row=(await c.query("SELECT credential_generation::text AS generation,secret_reference FROM dbt_registry.tenant_registry WHERE organization_id=1")).rows[0];
-   assert.deepEqual(row,{generation:"13",secret_reference:"fixture-a-13"});
+   // Independently authenticated reader cannot observe uncommitted publication.
+   await binding("witness","1","12","fixture-a-12");
    assert.equal(await publish(c,i,e),false);
   }finally{await c.query("ROLLBACK");}
  });
