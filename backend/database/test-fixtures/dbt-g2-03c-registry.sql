@@ -15,7 +15,8 @@ CREATE TABLE dbt_registry.tenant_registry (
 INSERT INTO dbt_registry.tenant_registry VALUES
  (1,'test','locator-a','endpoint-a',9,'fixture-a-9','ready'),
  (2,'test','locator-b','endpoint-b',99,'fixture-b-99','ready'),
- (3,'test','locator-c','endpoint-c',9223372036854775807,'fixture-c-max','ready');
+ (3,'test','locator-c','endpoint-c',9223372036854775807,'fixture-c-max','ready'),
+ (4,'test','locator-d','endpoint-d',1,'fixture-d-1','suspended');
 REVOKE ALL ON dbt_registry.tenant_registry FROM PUBLIC;
 GRANT USAGE ON SCHEMA dbt_registry TO fmr_dbt_registry_reader, fmr_dbt_registry_writer, fmr_dbt_registry_owner;
 GRANT SELECT ON dbt_registry.tenant_registry TO fmr_dbt_registry_reader, fmr_dbt_registry_owner;
