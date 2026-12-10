@@ -58,6 +58,37 @@ for ((i=0;i<30;i++)); do
   sleep 1
 done
 test "$ready" = true
+# Dynamic Docker port publishing can change across a container restart.
+# Internal socket readiness alone does not establish host-side TCP readiness.
+old_port="$DBT_PORT"
+DBT_PORT=$(docker inspect --format '{{(index (index .NetworkSettings.Ports "5432/tcp") 0).HostPort}}' "$DBT_CONTAINER_ID")
+[[ "$DBT_PORT" =~ ^[0-9]{4,5}$ ]]
+(( 10#$DBT_PORT > 1024 && 10#$DBT_PORT <= 65535 ))
+test "$DBT_PORT" != "$WITNESS_PORT"
+test "$DBT_PORT" != "$LEGACY_PORT"
+verify_fixture "$DBT_CONTAINER_ID" "$DBT_PORT" ci_only_dbt_bootstrap_password
+verify_fixture "$WITNESS_CONTAINER_ID" "$WITNESS_PORT" ci_only_dbt_witness_bootstrap_password
+printf 'DBT_RESTART_HOST_PORT before=%s after=%s\n' "$old_port" "$DBT_PORT"
+run_node - <<'JS'
+const assert=require("node:assert/strict");
+const {setTimeout:delay}=require("node:timers/promises");
+const {generation}=require("./scripts/dbt-g2-03d2-support.cjs");
+(async()=>{
+ const deadline=Date.now()+15000;
+ for(;;){
+  let observed;
+  try{observed=await generation("current","1");}
+  catch(e){
+   if(!["ECONNREFUSED","ECONNRESET","57P03"].includes(e.code)||Date.now()>=deadline)throw e;
+   await delay(250);continue;
+  }
+  assert.deepEqual(observed,{generation:"12",secret_reference:"fixture-a-12"});
+  break;
+ }
+ assert.deepEqual(await generation("witness","1"),{generation:"12",secret_reference:"fixture-a-12"});
+ console.log("DBT_RESTART_AUTHENTICATED_HOST_READY");
+})().catch(e=>{console.error(e);process.exitCode=1;});
+JS
 after=$(registry 'SELECT pg_postmaster_start_time()::text')
 test -n "$after"
 test "$after" != "$before"
