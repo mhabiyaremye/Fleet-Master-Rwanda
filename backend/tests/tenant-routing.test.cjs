@@ -191,3 +191,22 @@ test("DBT-G2-03D1 recovery reader has no cached fallback during authority failur
  assert.equal(queries,4);
  assert.deepEqual(reader.snapshot(),{registryPending:0,witnessPending:0});
 });
+
+test("DBT-G3-01A replacement evidence requires exact successor and immutable tenant binding",async()=>{
+ const {assertReplacementObservation:check}=await import("../src/config/replacement-credential-validation.mts");
+ const old={environment:"test",organizationId:"1",locatorId:"loc-a",endpointId:"end-a",database:"db-a",credentialGeneration:"9007199254740992",secretReference:"ref-old",login:"old-login"};
+ const next={...old,credentialGeneration:"9007199254740993",secretReference:"ref-new",login:"new-login"};
+ const observation={...next,sessionLogin:next.login,runtimeRestricted:true,schemaCompatible:true,authorityImmutable:true,privilegesEquivalent:true,probePassed:true};
+ assert.doesNotThrow(()=>check(old,next,next,observation));
+ for(const patch of [{credentialGeneration:"9007199254740992"},{credentialGeneration:"9007199254740994"},{credentialGeneration:"01"},{secretReference:old.secretReference},{login:old.login},{organizationId:"2"},{environment:"production"},{locatorId:"other"},{endpointId:"other"},{database:"other"}]){
+  const bad={...next,...patch};assert.throws(()=>check(old,bad,bad,{...observation,...patch}),denied);
+ }
+ for(const patch of [{login:"wrong"},{secretReference:"wrong"},{credentialGeneration:"9007199254740992"},{organizationId:"2"},{database:"wrong"}])
+  assert.throws(()=>check(old,next,{...next,...patch},observation),denied);
+ for(const patch of [{login:old.login},{sessionLogin:old.login},{runtimeRestricted:false},{schemaCompatible:false},{authorityImmutable:false},{privilegesEquivalent:false},{probePassed:false},{endpointId:"wrong"},{organizationId:"2"}])
+  assert.throws(()=>check(old,next,next,{...observation,...patch}),denied);
+ assert.throws(()=>check(old,next,next,Object.create(observation)),denied);
+ assert.throws(()=>check(old,next,next,{...observation,get login(){throw Error("must not invoke getter");}}),denied);
+ const max={...old,credentialGeneration:"9223372036854775807"};
+ assert.throws(()=>check(max,{...next,credentialGeneration:"9223372036854775808"},next,observation),denied);
+});
