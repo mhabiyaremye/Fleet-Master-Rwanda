@@ -69,7 +69,7 @@ export function createPostgresRegistryReader(env:Environment,query:RegistryQuery
    const rows=await Promise.race([operation,stop]);
    if(controller.signal.aborted||caller?.aborted)deny();
    return decode(rows,org,env);
-  } catch { deny(); }
+  } catch { return deny(); }
   finally {
    if(timer!==undefined)clearTimeout(timer);
    caller?.removeEventListener("abort",cancel);
