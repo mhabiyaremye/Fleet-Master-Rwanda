@@ -51,7 +51,7 @@ DECLARE expected_login text;
 BEGIN
  expected_login:=CASE p_org WHEN 1 THEN 'fmr_dbt_a_replacement' WHEN 2 THEN 'fmr_dbt_b' END;
  IF expected_login IS NULL OR session_user::text IS DISTINCT FROM expected_login
- OR current_database() IS DISTINCT FROM CASE p_org WHEN 1 THEN 'fmr_dbt_a_test' WHEN 2 THEN 'fmr_dbt_b_test' END
+ OR current_database()::text IS DISTINCT FROM (CASE p_org WHEN 1 THEN 'fmr_dbt_a_test' WHEN 2 THEN 'fmr_dbt_b_test' END)
  OR NULLIF(current_setting('fmr.organization_id',true),'') IS DISTINCT FROM p_org::text
  OR NULLIF(current_setting('fmr.membership_id',true),'') IS DISTINCT FROM p_member::text
  OR NOT EXISTS(SELECT 1 FROM dbt_fixture.identity_marker m WHERE m.environment='test' AND m.organization_id=p_org AND m.organization_status='active' AND m.schema_version=1)
