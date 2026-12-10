@@ -47,7 +47,16 @@ test("DBT-G3-01B1 durable exact rotation intent rejects competing operations and
   assert.equal(await call(c,reserveSql,intent("2",op,worker)),false);
   await assert.rejects(c.query("UPDATE dbt_rotation.intent SET next_reference='changed'"),e=>e.code==="42501");
   await assert.rejects(c.query("DELETE FROM dbt_rotation.intent"),e=>e.code==="42501");
-  assert.equal(await call(c,prepSql,["1",op,worker,"1"]),true);
+  const nextWorker=worker===workerA?workerB:workerA;
+  assert.equal(await call(c,claimSql,["1",op,worker,"1",nextWorker]),true);
+ });
+ // New controller connection observes committed recovery ownership.
+ const nextWorker=worker===workerA?workerB:workerA;
+ await useStore("witness","writer",async c=>{
+  const row=(await read(c,"1"))[0];
+  assert.equal(row.worker_id,nextWorker);assert.equal(row.fence,"2");
+  assert.equal(await call(c,prepSql,["1",op,worker,"1"]),false);
+  assert.equal(await call(c,prepSql,["1",op,nextWorker,"2"]),true);
  });
  await useStore("witness","writer",async c=>assert.equal((await read(c,"1"))[0].phase,"preparation_recorded"));
  await useStore("witness","reader",async c=>{
