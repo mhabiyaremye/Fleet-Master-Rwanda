@@ -50,6 +50,20 @@ jobs:
           --health-timeout 5s
           --health-retries 12
 
+      dbt-witness:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_only_dbt_witness_bootstrap_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -123,6 +137,14 @@ jobs:
           docker cp database/test-fixtures "$DBT_CONTAINER_ID:/tmp/fmr-dbt-fixtures"
           docker exec "$DBT_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f /tmp/fmr-dbt-fixtures/dbt-03a-provision.sql
 
+      - name: Provision separate DBT recovery witness service
+        env:
+          WITNESS_CONTAINER_ID: ${{ job.services.dbt-witness.id }}
+        run: |
+          set -euo pipefail
+          docker cp database/test-fixtures "$WITNESS_CONTAINER_ID:/tmp/fmr-dbt-fixtures"
+          docker exec "$WITNESS_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f /tmp/fmr-dbt-fixtures/dbt-g2-03d-witness-provision.sql
+
       - name: Verify CONNECT and schema ACL mutation controls
         env:
           DBT_CONTAINER_ID: ${{ job.services.dbt-postgres.id }}
@@ -166,6 +188,7 @@ jobs:
           db_host: 127.0.0.1
           db_port: ${{ job.services.postgres.ports[5432] }}
           FMR_DBT_POSTGRES_PORT: ${{ job.services.dbt-postgres.ports[5432] }}
+          FMR_DBT_WITNESS_PORT: ${{ job.services.dbt-witness.ports[5432] }}
           DBT_PARENT_CANARY: must-not-cross
         run: |
           set -euo pipefail
