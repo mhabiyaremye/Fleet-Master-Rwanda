@@ -16,12 +16,13 @@ async function createFixture(config,options={}){
   async resolveSecret(route,signal){
    active(signal);const t=route.organizationId==="1"?"a":route.organizationId==="2"?"b":null;
    if(!t)deny();
-   const accepted=options.registryReader
+   const replacementRoute=typeof options.replacementConfig==="function"&&t==="a"&&route.credentialGeneration==="13"&&route.secretReference==="fixture-a-13";
+   const accepted=replacementRoute|| (options.registryReader
     ? (t==="a"?["9","10","11","12"]:["99","100"]).includes(route.credentialGeneration)&&route.secretReference==="fixture-"+t+"-"+route.credentialGeneration
-    : (route.credentialGeneration==="1"&&route.secretReference==="fixture-"+t)||(options.logicalRotation&&route.credentialGeneration==="2"&&route.secretReference==="fixture-"+t+"-2");
+    : (route.credentialGeneration==="1"&&route.secretReference==="fixture-"+t)||(options.logicalRotation&&route.credentialGeneration==="2"&&route.secretReference==="fixture-"+t+"-2"));
    if(!accepted)deny();
    const selected=options.misroute===t?(t==="a"?"b":"a"):t;
-   const connection=config(selected,selected);
+   const connection=replacementRoute&&selected==="a"?options.replacementConfig():config(selected,selected);
    if(options.badPassword===t)connection.password="invalid-ci-password";
    return {...route,connection};
   },
@@ -67,7 +68,8 @@ async function createFixture(config,options={}){
     NULLIF(current_setting('fmr.membership_id',true),'') AS member_scope
     FROM pg_roles r WHERE r.rolname=current_user`,[],signal));
    const t=route.organizationId==="1"?"a":route.organizationId==="2"?"b":null;
-   if(!t||meta.db!=="fmr_dbt_"+t+"_test"||meta.login!=="fmr_dbt_"+t||!meta.same_role||!meta.rls||!meta.safe_path||!meta.writable||!meta.restricted||!meta.no_parent||!meta.immutable_authority)deny();
+   const expectedLogin=typeof options.replacementConfig==="function"&&t==="a"&&route.credentialGeneration==="13"&&route.secretReference==="fixture-a-13"?"fmr_dbt_a_replacement":"fmr_dbt_"+t;
+   if(!t||meta.db!=="fmr_dbt_"+t+"_test"||meta.login!==expectedLogin||!meta.same_role||!meta.rls||!meta.safe_path||!meta.writable||!meta.restricted||!meta.no_parent||!meta.immutable_authority)deny();
    const marker=single(await query(c,"SELECT environment,organization_id,locator_id,endpoint_id,schema_version,organization_status FROM dbt_fixture.identity_marker",[],signal));
    if(marker.environment!==route.environment||marker.organization_id!==route.organizationId||marker.locator_id!==route.locatorId||marker.endpoint_id!==route.endpointId||marker.schema_version!==1||marker.organization_status!=="active")deny();
    const member=single(await query(c,"SELECT * FROM dbt_fixture.lock_membership($1::bigint)",[route.membershipId],signal));
