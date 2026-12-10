@@ -147,3 +147,47 @@ test("DBT-02A simultaneous independent routes cannot accept each other's observa
   const stillA=await resolveTenantRoute("test",proof,"1",a.adapters);
   assert.equal(stillA.organizationId,"1");
 });
+
+test("DBT-G2-03D1 recovery reader rejects divergent retained authority",async()=>{
+ const {createRecoveryRegistryReader}=await import("../src/config/recovery-registry-reader.mts");
+ const base={...fixtures().registry,credentialGeneration:"10"};
+ let current={...base},retained={...base};const calls=[];
+ const readCurrent=async()=>{calls.push("registry");return [current];};
+ const readRetained=async()=>{calls.push("witness");return [retained];};
+ const reader=createRecoveryRegistryReader("test",readCurrent,readRetained,1,1000);
+ assert.deepEqual(await reader.readRegistry("1"),base);
+ assert.deepEqual(calls,["registry","witness"]);
+ current={...base,credentialGeneration:"9"};
+ if(await reader.readRegistry("1").then(()=>true,e=>{denied(e);return false;}))
+  assert.fail("DBT_RECOVERY_GENERATION_VIOLATION");
+ current={...base,credentialGeneration:"11"};
+ await assert.rejects(reader.readRegistry("1"),denied);
+ current={...base};
+ for(const change of [{endpointId:"other-endpoint"},{locatorId:"other-locator"},{secretReference:"other-reference"},{status:"suspended"},{organizationId:"2"},{environment:"staging"}]){
+  retained={...base,...change};
+  await assert.rejects(reader.readRegistry("1"),denied);
+ }
+ retained={...base};
+ assert.deepEqual(await reader.readRegistry("1"),base);
+ assert.deepEqual(reader.snapshot(),{registryPending:0,witnessPending:0});
+ assert.throws(()=>createRecoveryRegistryReader("test",readCurrent,readCurrent,1,1000),denied);
+});
+test("DBT-G2-03D1 recovery reader has no cached fallback during authority failure or cancellation",async()=>{
+ const {createRecoveryRegistryReader}=await import("../src/config/recovery-registry-reader.mts");
+ const base=fixtures().registry;
+ let unavailable=false,missing=false,queries=0;
+ const reader=createRecoveryRegistryReader("test",async()=>[base],async()=>{
+  queries++;
+  if(unavailable)throw Error("synthetic private transport details");
+  return missing?[]:[base];
+ },1,1000);
+ assert.deepEqual(await reader.readRegistry("1"),base);
+ unavailable=true;await assert.rejects(reader.readRegistry("1"),denied);
+ unavailable=false;missing=true;await assert.rejects(reader.readRegistry("1"),denied);
+ missing=false;assert.deepEqual(await reader.readRegistry("1"),base);
+ assert.equal(queries,4);
+ const c=new AbortController();c.abort();
+ await assert.rejects(reader.readRegistry("1",c.signal),denied);
+ assert.equal(queries,4);
+ assert.deepEqual(reader.snapshot(),{registryPending:0,witnessPending:0});
+});
