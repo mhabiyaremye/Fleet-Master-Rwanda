@@ -1,0 +1,31 @@
+# G3-01B2B — Controlled primary registry reconciliation
+Date: 2026-12-10. Disposable CI scope only. No credential withdrawal, session termination, production/staging infrastructure, hosted provisioning or application migration.
+
+## Verified entry
+PR84 exact master f7aef4b1c3342d3f8a18757ee592e972eb6b7be1; prior verified master 46b8909a7a46c04749afd366a651f5b25dfd43aa. Post-merge Backend #349 (48534165694) 431/431 across 17 suites; Frontend #328 (48534165707) 243/243; 674 total, 13 mutation gates, all job steps successful, no failures/skips/cancellations/todo or dependency audit findings. Independent log evidence and owner limitations recorded in PR84 comments 7584245311 and 7584385694.
+
+## Implementation and trust boundary
+After the existing witness publication drill, freeze worker claims on committed intents. A restricted witness reader can obtain only the exact committed receipt whose intent, evidence and current witness binding agree; it cannot read the unrestricted ledger or publish. The primary's old unfenced writer function is no longer executable by its restricted writer. A new fixed security-definer function permits only the previously defined synthetic A 12→13 transition and the enumerated test operation/worker combinations, with exact previous binding CAS plus durable receipt in one transaction. No generic production publication API is introduced. An authorized trusted writer can still submit a correctly shaped synthetic receipt directly; SQL does not independently authenticate the remote witness or prove which of the two permitted fixture operation IDs actually won. Production requires separately authenticated receipt provenance and a restricted publisher that cannot bypass the independent witness gate; do not claim cross-store fencing, distributed atomicity or hostile-controller resistance. Committed intent is immutable to the restricted interfaces; reconciliation applies the same committed intent, not a new rotation decision. No claim of global quota or rotation history.
+The reusable reconciliation contract validates exact flat receipt shape, canonical bigint generations and IDs, environment and all immutable fields, independently reads and compares the witness, compares current primary state and checks the witness again before a single publication attempt. It requires an exact next binding plus the exact durable receipt and matching fresh witness on return. Unknown response is reconciled by fresh reads, not blind replay. An already committed exact outcome returns committed without another publication. If readback fails or differs, deny; subsequent recovery must independently reestablish the exact authorized receipt. Adapter transport deadlines and real authentication are trusted requirements, not implemented by this pure contract. CI simulates lost acknowledgement by throwing after actual successful SQL commit, and a failure before commit by throwing without issuing SQL; not a physical network fault or crash.
+The opt-in disposable runner adapter maps only exact A generation 13/reference to the replacement configuration and requires that exact authenticated login during the existing same-client observation; generation 12 identity checks remain intact. No production route or secret resolver changes.
+
+## Mandatory acceptance table (candidate evidence pending)
+| State / action | Expected |
+| --- | --- |
+| Primary 12, witness 13 | Full runner denies A before pool creation; B commits |
+| Wrong/stale expected receipt or unavailable witness | No primary access for stale fence; deny |
+| Unfenced legacy primary function / reader publication / direct ledger mutation | Permission denied |
+| Primary attempted publication inside transaction then rollback | No durable primary receipt or binding change; independent reader sees 12 |
+| Publication fails before commit | Deny; no automatic retry |
+| Actual commit, simulated lost acknowledgement | Exact durable primary receipt and witness readback establish committed; no retry |
+| Primary 13, witness 13, receipt matches | Real runner commits A using actual replacement identity; B commits |
+| Old descriptor or wrong actual login after catch-up | Deny before business write |
+| Old direct PostgreSQL login | Still valid; actual withdrawal is G3-02 |
+Two mandatory integration tests and a fourteenth negative control remove only reconciliation receipt fence comparison, require exact DBT_PRIMARY_RECONCILIATION_STALE_FENCE_VIOLATION, restore source byte-for-byte and rerun baseline. Expected 433 backend +243 frontend=676, fourteen controls. No test evidence claimed until CI. Verify actual PostgreSQL backend identity through independent observer, preserve probe values and zero outstanding leases/pending readers. No peer availability or distributed atomicity guarantee beyond observed test evidence.
+
+## Production promotion boundaries — retained
+- No real production/provider backup restore or tenant operational-data recovery has been performed. PR79 performed an actual disposable logical archive restore into scratch database and service restart. A simulated rollback or lost acknowledgement is not a backup restore. Production-representative restore, RPO/RTO and provider failure recovery remain mandatory before customer data goes live.
+- Production witness needs separate backup lineage and recovery/administrative boundaries. Funding decision at first-client trigger; no spending or cloud provisioning authorized by this PR. Simultaneous rollback of both authorities can evade equality checks.
+- Shared PostgreSQL cluster for tenants A/B means logical isolation only. Separate witness CI container shares runner host, not independent production recovery domain.
+- Aggregate connection budgets across replicas and identities, actual secret manager and authenticated evidence provenance, TLS, production ACL review and incident recovery remain outstanding. No production readiness claim. Old login withdrawal G3-02 must be separately approved and verified; B09 durable transaction outcome reconciliation required before any termination.
+Exact candidate CI, independent review, explicit merge and exact-master verification required. Rollback via reviewed revert PR; do not operationally decrement a published generation.
