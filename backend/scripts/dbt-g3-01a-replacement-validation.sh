@@ -34,7 +34,7 @@ run_node() {
 src=src/config/replacement-credential-validation.mts
 original=$(mktemp "$RUNNER_TEMP/dbt-replacement-source.XXXXXX")
 cp "$src" "$original"
-restore() { cp "$original" "$src"; rm -f "$original"; }
+restore() { cp "$original" "$src" && cmp "$original" "$src" && rm -f "$original"; }
 trap restore EXIT
 baseline="$RUNNER_TEMP/dbt-replacement-baseline.tap"
 run_node --test scripts/dbt-g3-01a-replacement-check.cjs | tee "$baseline"
@@ -53,12 +53,15 @@ fs.writeFileSync(path,s.replace(guard,"/* disposable negative control */"));
 JS
 mutation="$RUNNER_TEMP/dbt-replacement-mutation.tap"
 set +e
-run_node --test --test-name-pattern='wrong actual login' scripts/dbt-g3-01a-replacement-check.cjs > "$mutation" 2>&1
+run_node --test --test-reporter=tap --test-name-pattern='wrong actual login' scripts/dbt-g3-01a-replacement-check.cjs > "$mutation" 2>&1
 status=$?
 set -e
 test "$status" = 1
-grep -Fq 'DBT_REPLACEMENT_LOGIN_BINDING_VIOLATION' "$mutation"
-grep -Eq '^# fail 1$|^ℹ fail 1$' "$mutation"
+grep -Fx "  error: 'DBT_REPLACEMENT_LOGIN_BINDING_VIOLATION'" "$mutation" || { cat "$mutation"; exit 1; }
+grep -Fx "  code: 'ERR_ASSERTION'" "$mutation"
+grep -Fx "  operator: 'fail'" "$mutation"
+grep -Fx '# fail 1' "$mutation"
+grep -Fx '# cancelled 0' "$mutation"
 cp "$original" "$src"
 cmp "$original" "$src"
 run_node --test scripts/dbt-g3-01a-replacement-check.cjs | tee "$baseline"
