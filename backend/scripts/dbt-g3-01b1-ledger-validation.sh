@@ -39,5 +39,47 @@ const fs=require("node:fs");
 const {verifyTestResults}=require("../scripts/assert-test-results.cjs");
 assert.deepEqual(verifyTestResults(fs.readFileSync(process.argv[2],"utf8")),{suites:1,tests:2,pass:2,fail:0,cancelled:0,skipped:0,todo:0});
 JS
+# Only mutate the disposable witness preparation function; restore even on failure.
+original=$(mktemp "$RUNNER_TEMP/dbt-rotation-function.XXXXXX")
+function_sql() {
+ docker exec "$WITNESS_CONTAINER_ID" psql -X -U postgres -d fmr_dbt_witness_test -v ON_ERROR_STOP=1 -qAt -c "SELECT pg_get_functiondef('dbt_rotation.record_preparation(bigint,uuid,uuid,bigint)'::regprocedure)"
+}
+apply_sql() {
+ docker exec -i "$WITNESS_CONTAINER_ID" psql -X -U postgres -d fmr_dbt_witness_test -v ON_ERROR_STOP=1 -q < "$1"
+}
+function_sql > "$original"
+mutant=$(mktemp "$RUNNER_TEMP/dbt-rotation-mutant.XXXXXX")
+restored=$(mktemp "$RUNNER_TEMP/dbt-rotation-restored.XXXXXX")
+restore() {
+ apply_sql "$original" || return 1
+ function_sql > "$restored" || return 1
+ cmp "$original" "$restored" || return 1
+ rm -f "$original" "$mutant" "$restored"
+}
+trap restore EXIT
+node - "$original" "$mutant" <<'JS'
+const fs=require("node:fs");
+const s=fs.readFileSync(process.argv[2],"utf8");
+const guard="AND fence=p_fence";
+if(s.split(guard).length!==2)throw Error("missing unique stale fence guard");
+fs.writeFileSync(process.argv[3],s.replace(guard,"/* disposable negative control */")+";\n");
+JS
+apply_sql "$mutant"
+mutation="$RUNNER_TEMP/dbt-rotation-fence-mutation.tap"
+set +e
+run_node --test --test-reporter=tap --test-name-pattern='stale fence cannot record' scripts/dbt-g3-01b1-ledger-check.cjs > "$mutation" 2>&1
+status=$?
+set -e
+test "$status" = 1
+grep -Fx "  error: 'DBT_ROTATION_STALE_FENCE_VIOLATION'" "$mutation" || { cat "$mutation"; exit 1; }
+grep -Fx "  code: 'ERR_ASSERTION'" "$mutation"
+grep -Fx "  operator: 'fail'" "$mutation"
+grep -Fx '# fail 1' "$mutation"
+grep -Fx '# cancelled 0' "$mutation"
+apply_sql "$original"
+function_sql > "$restored"
+cmp "$original" "$restored"
+run_node --test --test-name-pattern='stale fence cannot record' scripts/dbt-g3-01b1-ledger-check.cjs
+echo DBT_ROTATION_STALE_FENCE_NEGATIVE_CONTROL_VERIFIED
 cat "$baseline" >> "$RUNNER_TEMP/backend-tests.tap"
 echo DBT_ROTATION_INTENT_VERIFIED
