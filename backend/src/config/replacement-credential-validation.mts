@@ -27,7 +27,7 @@ export function assertReplacementObservation(current:unknown,intended:unknown,re
   const old=record(current),next=record(intended),secret=record(resolved),actual=record(observed);
   for(const key of ["environment","organizationId","locatorId","endpointId","database"] as const){
    const value=field(next,key);
-   if(key==="environment"? !["test","staging","production"].includes(String(value))||typeof value!=="string":key==="organizationId"?!positive(value):!opaque(value))deny();
+   if(key==="environment"? (value!=="test"&&value!=="staging"&&value!=="production"):key==="organizationId"?!positive(value):!opaque(value))deny();
    if(field(old,key)!==value||field(secret,key)!==value||field(actual,key)!==value)deny();
   }
   const before=field(old,"credentialGeneration"),after=field(next,"credentialGeneration");
