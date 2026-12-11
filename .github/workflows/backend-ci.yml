@@ -275,6 +275,14 @@ jobs:
           LEGACY_PORT: ${{ job.services.postgres.ports[5432] }}
         run: bash scripts/dbt-b09-final-validation.sh
 
+      - name: Verify disposable G3-04A session identity observation
+        env:
+          DBT_CONTAINER_ID: ${{ job.services.dbt-postgres.id }}
+          WITNESS_CONTAINER_ID: ${{ job.services.dbt-witness.id }}
+          WITNESS_PORT: ${{ job.services.dbt-witness.ports[5432] }}
+          LEGACY_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: bash scripts/dbt-g3-04a-identity-validation.sh
+
       - name: Generate temporary test environment
         env:
           POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
