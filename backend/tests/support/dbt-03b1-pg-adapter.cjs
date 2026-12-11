@@ -176,7 +176,7 @@ async function createFixture(config,options={}){
      checkoutIdentity.delete(c);
      if(tracked.has(c)){
       tracked.delete(c);identityTracker.forget(checkout);
-      identityEvents.push(Object.freeze({phase:"released",checkoutId:checkout.checkoutId}));
+      identityEvents.push(Object.freeze({phase:"forgotten",checkoutId:checkout.checkoutId}));
      }
     }
    }
