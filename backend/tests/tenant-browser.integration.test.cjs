@@ -37,13 +37,15 @@ test("real Chromium tenant workflow persists records and isolates organizations"
    return {email,organizationId:o,membershipId};
   }
   const fixture={origin,password,plate:"B"+tag,purpose:"Browser journey "+tag,receipt:"Receipt-"+tag,payment:"Payment-"+tag,today:(await pool.query("SELECT to_char(clock_timestamp() AT TIME ZONE 'Africa/Kigali','YYYY-MM-DD') AS day")).rows[0].day,admin:await member(a,"admin","admin"),fleet:await member(a,"fleet","Fleet Manager"),driver:await member(a,"driver","Driver"),finance:await member(a,"finance","Finance Manager"),foreign:await member(b,"foreign","Fleet Manager")};
+  for(let i=1;i<=16;i++)await member(a,"directory-"+String(i).padStart(2,"0"),"Finance Manager");
+  fixture.foreignAdmin=await member(b,"peer-admin","admin");
   await new Promise((resolve,reject)=>{
    const child=spawn("python3",[path.resolve(__dirname,"../../frontend/tests/browser/tenant_workflow.py")],{env:{...process.env,FMR_BROWSER_FIXTURE:JSON.stringify(fixture)},stdio:["ignore","pipe","inherit"]});
-   let passed=false,responsive=false,output="";
-   child.stdout.on("data",chunk=>{output+=chunk.toString();if(output.includes("TENANT_BROWSER_WORKFLOW_PASSED"))passed=true;if(output.includes("TENANT_RESPONSIVE_CHECKS_PASSED 36"))responsive=true;});
+   let passed=false,responsive=false,directory=false,output="";
+   child.stdout.on("data",chunk=>{output+=chunk.toString();if(output.includes("TENANT_BROWSER_WORKFLOW_PASSED"))passed=true;if(output.includes("TENANT_RESPONSIVE_CHECKS_PASSED 36"))responsive=true;if(output.includes("PRODUCT01_EMPLOYEE_BROWSER_PASSED"))directory=true;});
    const timer=setTimeout(()=>child.kill("SIGKILL"),420000);
    child.once("error",e=>{clearTimeout(timer);reject(e);});
-   child.once("close",code=>{clearTimeout(timer);if(code===0&&passed&&responsive){console.log("TENANT_RESPONSIVE_CHECKS_VERIFIED 36");resolve();}else reject(Error("Real browser workflow failed (exit "+code+")"));});
+   child.once("close",code=>{clearTimeout(timer);if(code===0&&passed&&responsive&&directory){console.log("PRODUCT01_EMPLOYEE_BROWSER_VERIFIED");console.log("TENANT_RESPONSIVE_CHECKS_VERIFIED 36");resolve();}else reject(Error("Real browser workflow failed (exit "+code+")"));});
   });
   const {rows:[trip]}=await pool.query("SELECT trip_id,status,organization_id::text AS organization_id FROM public.trips WHERE organization_id=$1 AND purpose=$2",[a,fixture.purpose]);
   assert.equal(trip.status,"completed");assert.equal(trip.organization_id,a);
