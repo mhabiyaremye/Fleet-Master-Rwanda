@@ -35,7 +35,7 @@ test("tenant-only HTTP workflow: company isolation, trip authorization, driver e
   const a=await org("a"),b=await org("b"),hash=await bcrypt.hash(password,10);
   async function member(o,suffix,role){
    const email=tag+"-"+suffix+"@example.invalid";
-   const user=(await pool.query("INSERT INTO public.users(email,password,employee_id,role,status) VALUES ($1,$2,$3,'admin','approved') RETURNING id",[email,hash,tag+"-"+suffix])).rows[0].id;users.push(user);
+   const user=(await pool.query("INSERT INTO public.users(email,password,employee_id,role,status,firstname,lastname) VALUES ($1,$2,$3,'admin','approved',$4,'Fixture Surname') RETURNING id",[email,hash,tag+"-"+suffix,suffix==="driver"?"Unique Name Probe":"Synthetic Employee"])).rows[0].id;users.push(user);
    const membership=(await pool.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,$3,$4,'approved') RETURNING membership_id",[o,user,suffix,role])).rows[0].membership_id;
    const session=await call("/api/tenant/auth/login",{method:"POST",body:{email,password,organizationId:o}});
    assert.equal(session.role,role);return {...session,membership};
@@ -57,6 +57,18 @@ test("tenant-only HTTP workflow: company isolation, trip authorization, driver e
   await call(directory+"?search="+"x".repeat(81),{token:admin.token,status:400});
   await call(directory+"?search=driver",{token:fleet.token,status:403});
   console.log("PRODUCT01_EMPLOYEE_HTTP_VERIFIED");
+  assert.deepEqual((await call(directory+"?search="+encodeURIComponent("  UNIQUE NAME PROBE fixture SURNAME "),{token:admin.token})).employees.map(e=>e.employee_id),["driver"]);
+  const target=directory+"/"+driver.membership,peer=directory+"/"+foreignAdmin.membership;
+  const detail=(await call(target,{token:admin.token})).employee;
+  assert.deepEqual(detail,{membership_id:String(driver.membership),employee_id:"driver",role:"Driver",status:"approved",firstname:"Unique Name Probe",lastname:"Fixture Surname",account_status:"approved"});
+  assert.deepEqual(await call(peer,{token:admin.token,status:404}),await call(directory+"/9223372036854775807",{token:admin.token,status:404}));
+  await call(target,{token:foreignAdmin.token,status:404});
+  for(const actor of [fleet,driver,finance])await call(target,{token:actor.token,status:403});
+  await call(target,{status:401});
+  for(const id of ["0","01","9223372036854775808"])await call(directory+"/"+id,{token:admin.token,status:400});
+  await call(target,{method:"POST",token:admin.token,body:{status:"deactivated"},status:404});
+  assert.deepEqual((await call(target,{token:admin.token})).employee,detail);
+  console.log("PRODUCT02_EMPLOYEE_HTTP_VERIFIED");
   await call("/login",{method:"POST",body:{email:"invalid",password:"invalid"},status:404});
   await call("/vehicles",{token:fleet.token,status:404});
   await call("/get-all-users",{token:fleet.token,status:404});
