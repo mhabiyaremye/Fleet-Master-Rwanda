@@ -6,7 +6,7 @@ const {Pool,Client}=require("pg");
 const {createTracker,tagFor}=require("../tests/support/dbt-g3-04a-session-tracker.cjs");
 const {guard,tenantConfig}=require("./dbt-g2-03d2-support.cjs");
 const {replacement}=require("./dbt-g3-01a-replacement-support.cjs");
-const denied=/^DBT session identity denied$/;
+const denied=e=>e instanceof Error&&e.message==="DBT session identity denied"&&e.cause===undefined;
 function binding(overrides={}){
  return {environment:"test",organizationId:"1",locatorId:"locator-a",endpointId:"endpoint-a",
  generation:"13",poolId:randomUUID(),operation:"no-business-operation",database:"fmr_dbt_a_test",
