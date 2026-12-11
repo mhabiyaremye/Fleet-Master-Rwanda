@@ -35,14 +35,20 @@ async function listTenantDrivers(pool,access,options){
   const employees=rows.slice(0,limit);return {employees,nextCursor:rows.length>limit?employees.at(-1).membership_id:null};
  });
 }
-async function getTenantEmployee(pool,access,membershipId){
+async function getEmployeeForRoles(pool,access,membershipId,allowedRoles){
  if(!validOrganizationId(membershipId))throw new EmployeeInputError();
- return transaction(pool,access,["admin","Fleet Manager"],async(client,context)=>{
+ return transaction(pool,access,allowedRoles,async(client,context)=>{
   const admin=context.role==="admin";
   const {rows}=await client.query("SELECT "+fields+(admin?",u.status AS account_status":"")+join+
    "WHERE m.organization_id=$1 AND m.membership_id=$2"+(admin?"":" AND m.role='Driver' AND m.status='approved' AND u.status='approved'"),[context.organizationId,membershipId]);
   return rows[0]??null;
  });
+}
+function getTenantEmployee(pool,access,membershipId){
+ return getEmployeeForRoles(pool,access,membershipId,["admin","Fleet Manager"]);
+}
+function getAdminTenantEmployee(pool,access,membershipId){
+ return getEmployeeForRoles(pool,access,membershipId,["admin"]);
 }
 async function getOwnTenantMembership(pool,access){
  return transaction(pool,access,allRoles,async(client,context)=>{
@@ -51,4 +57,4 @@ async function getOwnTenantMembership(pool,access){
   return rows[0]??null;
  });
 }
-module.exports={listTenantEmployees,listTenantDrivers,getTenantEmployee,getOwnTenantMembership,EmployeeInputError};
+module.exports={listTenantEmployees,listTenantDrivers,getTenantEmployee,getAdminTenantEmployee,getOwnTenantMembership,EmployeeInputError};
