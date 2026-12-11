@@ -7,7 +7,8 @@ import StatusBadge from "../../shared/components/StatusBadge.jsx";
 import Button from "../../shared/components/Button.jsx";
 import Alert from "../../shared/components/Alert.jsx";
 import {apiFetch} from "../../services/api.js";
-import {tenantRequest,tripPayload,employeeDirectoryPath,employeeDetailsPath} from "./tenant-client.js";
+import {tenantRequest,tripPayload,employeeDirectoryPath} from "./tenant-client.js";
+import {employeeDetailsPath,parseEmployeeDetail} from "./employee-details.ts";
 import {tripExpenseCategories} from "../fleet/trips/trip-expenses.js";
 import {fleetNavigationGroups} from "../fleet/components/fleet-navigation.js";
 import {driverSections} from "../driver/driver-workspace.js";
@@ -109,8 +110,7 @@ export default function TenantWorkspace({role}){
    if(role==="Fleet Manager"&&["overview","vehicles","drivers","add-vehicle","trips","maintenance","financial-requests","fuel-planning","documents"].includes(section)){await loadPage("/vehicles","vehicles");await loadPage("/drivers","employees");}
    if(role==="admin"&&section==="employees"&&employeeId!==null){
      const detail=await call(employeeDetailsPath(employeeId),{signal});
-     if(!detail.employee||detail.employee.membership_id!==employeeId||typeof detail.employee.status!=="string"||typeof detail.employee.account_status!=="string")throw Error("Invalid employee record.");
-     next.employeeDetail=detail.employee;
+     next.employeeDetail=parseEmployeeDetail(detail.employee,employeeId);
     }else if(role==="admin"&&section==="employees"){
      const page=await call(employeeDirectoryPath(employeeQuery.search,employeeCursor),{signal});
      if(!Array.isArray(page.employees)||page.employees.length>15||!(page.nextCursor===null||typeof page.nextCursor==="string"&&/^[1-9]\d{0,18}$/.test(page.nextCursor)&&BigInt(page.nextCursor)>BigInt(employeeCursor)))throw Error("Invalid employee register.");
