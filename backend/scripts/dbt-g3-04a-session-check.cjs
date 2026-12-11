@@ -4,8 +4,7 @@ const {test}=require("node:test");
 const {randomUUID}=require("node:crypto");
 const {Pool,Client}=require("pg");
 const {createTracker,tagFor}=require("../tests/support/dbt-g3-04a-session-tracker.cjs");
-const {guard,tenantConfig}=require("./dbt-g2-03d2-support.cjs");
-const {replacement}=require("./dbt-g3-01a-replacement-support.cjs");
+const {guard,tenantConfig,generation}=require("./dbt-g2-03d2-support.cjs");
 const denied=e=>e instanceof Error&&e.message==="DBT session identity denied"&&e.cause===undefined;
 function binding(overrides={}){
  return {environment:"test",organizationId:"1",locatorId:"locator-a",endpointId:"endpoint-a",
@@ -84,6 +83,15 @@ async function inspect(c,pid){
 }
 test("G3-04A two real disposable tenant pools and independent restricted observations", {timeout:15000},async()=>{
  guard();
+ // Run before credential replacement/withdrawal. Existing generation-12 and
+ // generation-100 roles allow independent observation without modifying ACLs.
+ async function bindings(){
+  for(const store of ["current","witness"]){
+   assert.deepEqual(await generation(store,"1"),{generation:"12",secret_reference:"fixture-a-12"});
+   assert.deepEqual(await generation(store,"2"),{generation:"100",secret_reference:"fixture-b-100"});
+  }
+ }
+ await bindings();
  const t=createTracker(),resources=[];
  async function checkout(cfg,s){
   const pool=new Pool({...cfg,max:1,application_name:tagFor(s)});
@@ -91,15 +99,15 @@ test("G3-04A two real disposable tenant pools and independent restricted observa
   const entry={pool,monitor,client:null};resources.push(entry);
   const c=entry.client=await pool.connect();await monitor.connect();
   assert.notEqual(c.processID,monitor.processID);
-  const role=(await monitor.query("SELECT NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls) AND NOT pg_has_role(current_user,'pg_signal_backend','MEMBER') AND NOT pg_has_role(current_user,'pg_read_all_stats','MEMBER') AS restricted FROM pg_roles WHERE rolname=current_user")).rows[0];
-  assert.deepEqual(role,{restricted:true});
+  const role=(await monitor.query("SELECT NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls) AND NOT pg_has_role(current_user,'pg_signal_backend','MEMBER') AND NOT pg_has_role(current_user,'pg_read_all_stats','MEMBER') AS restricted, rolconnlimit AS quota FROM pg_roles WHERE rolname=current_user")).rows[0];
+  assert.deepEqual(role,{restricted:true,quota:3});
   const own=await inspect(c,c.processID);
   assert.equal(own.pid,c.processID);
   const handle=t.register(s,own);
   return {...entry,s,own,handle,observe:()=>inspect(monitor,c.processID)};
  }
  try{
-  const a=await checkout(replacement(),binding());
+  const a=await checkout(tenantConfig("a","a"),binding({generation:"12",login:"fmr_dbt_a"}));
   const b=await checkout(tenantConfig("b","b"),binding({organizationId:"2",locatorId:"locator-b",endpointId:"endpoint-b",generation:"100",database:"fmr_dbt_b_test",login:"fmr_dbt_b"}));
   assert.notEqual(a.own.databaseOid,b.own.databaseOid);
   assert.equal(a.own.epoch,b.own.epoch);
@@ -115,10 +123,12 @@ test("G3-04A two real disposable tenant pools and independent restricted observa
   await a.client.query("SELECT set_config('application_name',$1,false)",[tagFor(a.s)]);
   assert.deepEqual(await t.validate(a.handle,a.s,a.observe),v);
   assert.equal((await b.client.query("SELECT 1 AS ok")).rows[0].ok,1);
+  assert.deepEqual(await b.observe(),b.own);
   assert.equal((await a.client.query("SELECT 1 AS ok")).rows[0].ok,1);
   t.forget(a.handle);t.forget(b.handle);assert.equal(t.size(),0);
   await assert.rejects(t.validate(a.handle,a.s,a.observe),denied);
  }finally{
-  for(const x of resources){if(x.client)x.client.release();await x.pool.end();await x.monitor.end();}
+  for(const x of resources){if(x.client)x.client.release();try{await x.pool.end();}finally{await x.monitor.end();}}
  }
+ await bindings();
 });
