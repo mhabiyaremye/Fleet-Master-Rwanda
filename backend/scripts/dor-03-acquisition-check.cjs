@@ -141,10 +141,14 @@ test("DOR03 synthetic lost commit acknowledgement reconciles exact event only",a
  const a=req(1,31),absent=req(1,32);
  await using("a1",async c=>{
   await c.query("BEGIN");assert.equal(await acquire(c,absent),true);await c.query("ROLLBACK");
-  await c.query("BEGIN");assert.equal(await acquire(c,a),true);
-  const ack=await c.query("COMMIT");assert.equal(ack.command,"COMMIT");
-  // Model withholding a known driver acknowledgement from caller; no network fault.
-  const callerOutcome="unknown";assert.equal(callerOutcome,"unknown");
+  // Deliberately withhold a known successful driver response from a synthetic caller.
+  // No transport fault, no backend interruption and no automatic retry.
+  const commitWithWithheldAck=async()=>{
+   await c.query("BEGIN");assert.equal(await acquire(c,a),true);
+   const ack=await c.query("COMMIT");assert.equal(ack.command,"COMMIT");
+   throw Object.assign(new Error("Synthetic registry acknowledgement unknown"),{code:"DOR03_ACK_UNKNOWN"});
+  };
+  await assert.rejects(commitWithWithheldAck(),e=>e.code==="DOR03_ACK_UNKNOWN");
  });
  await using("a1",async c=>{assert.equal(await observe(c,a),true);assert.equal(await observe(c,absent),false);});
  await using("a2",c=>observe(c,a).then(v=>assert.equal(v,false)));
