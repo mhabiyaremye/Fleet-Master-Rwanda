@@ -2,7 +2,7 @@
 // Offline identity contract. Only trusted fixture adapters may register or observe.
 // No connection management, SQL, signaling, privileges, HTTP or operational authorization.
 const {randomUUID}=require("node:crypto");
-const scopeFields=["environment","organizationId","locatorId","endpointId","generation","poolId","operation"];
+const scopeFields=["environment","organizationId","locatorId","endpointId","generation","poolId","operation","database","login"];
 const physicalFields=["database","databaseOid","login","pid","backendStart","backendType","tag","serverAddress","serverPort","epoch"];
 const identityFields=["environment","organizationId","locatorId","endpointId",...physicalFields];
 function deny(){throw Error("DBT session identity denied");}
@@ -19,7 +19,7 @@ function copy(value,fields){
 function scope(value){
  const s=copy(value,scopeFields);
  if(s.environment!=="test"||!decimal(s.organizationId)||!opaque(s.locatorId)||!opaque(s.endpointId)||
- !decimal(s.generation)||!uuid(s.poolId)||!(s.operation==="no-business-operation"||uuid(s.operation)))deny();
+ !decimal(s.generation)||!opaque(s.database)||!opaque(s.login)||!uuid(s.poolId)||!(s.operation==="no-business-operation"||uuid(s.operation)))deny();
  return s;
 }
 function tagFor(s){return "fmr:"+s.poolId+":"+s.generation;}
@@ -39,14 +39,14 @@ function sameIdentity(a,b){
  return identityFields.filter(k=>!["database","databaseOid","backendStart"].includes(k)).every(k=>a[k]===b[k]);
 }
 function matchesScope(s,o){return ["environment","organizationId","locatorId","endpointId"].every(k=>s[k]===o[k])&&o.tag===tagFor(s);}
-function physicalKey(o){return JSON.stringify([o.serverAddress,o.serverPort,o.epoch,o.pid,o.backendStart]);}
+function physicalKey(o){return JSON.stringify([o.serverAddress,o.serverPort,o.epoch,o.pid]);}
 function createTracker(max=32){
  if(!Number.isSafeInteger(max)||max<1||max>1024)deny();
  const records=new Map(),physical=new Set();
  return Object.freeze({
   register(binding,observed){
    const s=scope(binding),o=identity(observed),key=physicalKey(o);
-   if(records.size>=max||physical.has(key)||!matchesScope(s,o))deny();
+   if(records.size>=max||physical.has(key)||!matchesScope(s,o)||s.database!==o.database||s.login!==o.login)deny();
    const handle=Object.freeze({});
    const record=Object.freeze({scope:s,identity:o,leaseId:randomUUID(),key});
    records.set(handle,record);physical.add(key);return handle;
