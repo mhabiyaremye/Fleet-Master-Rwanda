@@ -179,11 +179,37 @@ def run():
         click("Next employees")
         wait(lambda:register_has("directory-16"),"second server employee page")
         assert not register_has("directory-01")
+        def view_employee(employee_id):
+            wait(lambda:js("const b=[...document.querySelectorAll('button')].find(e=>e.getAttribute('aria-label')==='View employee '+arguments[0]&&!e.disabled);if(!b)return false;b.click();return true",employee_id),"view employee "+employee_id)
+            text_present("Employee details")
+            wait(lambda:js("return [...document.querySelectorAll('.fmr-record-facts dd')].some(e=>e.textContent===arguments[0])",employee_id),"employee details loaded")
+        def check_details():
+            facts=js("return Object.fromEntries([...document.querySelectorAll('.fmr-record-facts div')].map(e=>[e.querySelector('dt').textContent,e.querySelector('dd').textContent]))")
+            assert facts=={"Employee name":"Synthetic Directory Search Long Name For Wrapping","Employee ID":"directory-16","Organizational role":"Finance Manager","Membership status":"approved","Account status":"approved"},facts
+        def detail_http(id):
+            return command("/execute/async",{"script":"const id=arguments[0],done=arguments[arguments.length-1];fetch('/api/tenant/employees/'+id,{headers:{Authorization:'Bearer '+sessionStorage.getItem('token')},cache:'no-store'}).then(async r=>{const body=await r.json();done({status:r.status,hasEmployee:Object.hasOwn(body,'employee')});}).catch(()=>done({status:0,hasEmployee:false}));","args":[id]})
+        view_employee("directory-16")
+        check_details()
+        assert not js("return !!document.querySelector('[name=employeeSearch]')")
+        click("Back to employees")
+        wait(lambda:register_has("directory-16"),"detail back preserves second page")
+        text_present("Employee page 2")
+        assert not register_has("directory-01")
         click("Previous employees")
         wait(lambda:register_has("directory-01"),"previous server employee page")
         fill("employeeSearch","DIRECTORY-16")
         click("Search employees")
         wait(lambda:register_has("directory-16") and not register_has("directory-01"),"literal case-insensitive remote search")
+        fill("employeeSearch","synthetic DIRECTORY SEARCH long name")
+        click("Search employees")
+        wait(lambda:register_has("directory-16") and not register_has("directory-01"),"full name search")
+        view_employee("directory-16")
+        check_details()
+        click("Back to employees")
+        wait(lambda:register_has("directory-16"),"detail back preserves search")
+        assert js("return document.querySelector('[name=employeeSearch]').value")=="synthetic DIRECTORY SEARCH long name"
+        assert not register_has("directory-01")
+        assert detail_http(fixture["foreignAdmin"]["membershipId"])=={"status":404,"hasEmployee":False}
         fill("employeeSearch","peer-admin")
         click("Search employees")
         text_present("No records returned.")
@@ -196,8 +222,16 @@ def run():
         click("Search employees")
         text_present("No records returned.")
         assert not register_has("directory-16")
+        assert detail_http(fixture["directoryTarget"]["membershipId"])=={"status":404,"hasEmployee":False}
         logout()
         print("PRODUCT01_EMPLOYEE_BROWSER_PASSED",flush=True)
+        login("fleet")
+        nav("Drivers")
+        text_present("driver")
+        assert not js("return [...document.querySelectorAll('button')].some(b=>(b.getAttribute('aria-label')||'').startsWith('View employee '))")
+        assert detail_http(fixture["driver"]["membershipId"])=={"status":403,"hasEmployee":False}
+        logout()
+        print("PRODUCT02_EMPLOYEE_BROWSER_PASSED",flush=True)
 
         # Real tenant-mode layout coverage, separate from the write workflow.
         # Only synthetic fixtures; no login screenshots or browser storage dumps.
