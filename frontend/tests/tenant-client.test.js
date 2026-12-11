@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {tenantRequest,tripPayload,employeeDirectoryPath} from "../src/features/tenant/tenant-client.js";
+import {tenantRequest,tripPayload,employeeDirectoryPath,employeeDetailsPath} from "../src/features/tenant/tenant-client.js";
 test("tenant client scopes endpoint and sends authenticated JSON",async()=>{
  const result=await tenantRequest(async(path,options)=>{assert.equal(path,"/api/tenant/trips");assert.equal(options.headers.Authorization,"Bearer synthetic");assert.equal(JSON.parse(options.body).purpose,"Trip");return new Response(JSON.stringify({success:true,trip:{trip_id:"1"}}));},"synthetic","/trips",{method:"POST",body:{purpose:"Trip"}});
  assert.equal(result.trip.trip_id,"1");
@@ -16,4 +16,9 @@ test("employee directory sends encoded literal search and exact string cursor",(
  const url=new URL(employeeDirectoryPath("A&B + %_","9007199254740993"),"https://fixture.invalid");
  assert.equal(url.pathname,"/employees");
  assert.deepEqual(Object.fromEntries(url.searchParams),{limit:"15",after:"9007199254740993",search:"A&B + %_"});
+});
+
+test("employee details uses a canonical bigint membership identifier only",()=>{
+ assert.equal(employeeDetailsPath("9007199254740993"),"/employees/9007199254740993");
+ for(const id of [1,"0","01","-1","1/2","1?x=y","9223372036854775808",null])assert.throws(()=>employeeDetailsPath(id),/Invalid employee record/);
 });
