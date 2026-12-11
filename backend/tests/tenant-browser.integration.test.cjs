@@ -30,22 +30,22 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   const origin="http://127.0.0.1:"+server.address().port;
   async function org(suffix){const id=(await pool.query("INSERT INTO public.organizations(display_name,slug,status) VALUES ('Browser fixture',$1,'active') RETURNING organization_id",[tag+"-"+suffix])).rows[0].organization_id;orgs.push(id);return id;}
   const a=await org("a"),b=await org("b"),hash=await bcrypt.hash(password,10);
-  async function member(o,suffix,role){
+  async function member(o,suffix,role,firstname="Synthetic Browser Employee"){
    const email=tag+"-"+suffix+"@example.invalid";
-   const user=(await pool.query("INSERT INTO public.users(email,password,employee_id,role,status,firstname,lastname) VALUES ($1,$2,$3,'admin','approved','Synthetic Browser Employee','Long Name For Wrapping') RETURNING id",[email,hash,tag+"-"+suffix])).rows[0].id;users.push(user);
+   const user=(await pool.query("INSERT INTO public.users(email,password,employee_id,role,status,firstname,lastname) VALUES ($1,$2,$3,'admin','approved',$4,'Long Name For Wrapping') RETURNING id",[email,hash,tag+"-"+suffix,firstname])).rows[0].id;users.push(user);
    const membershipId=(await pool.query("INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES ($1,$2,$3,$4,'approved') RETURNING membership_id",[o,user,suffix,role])).rows[0].membership_id;
    return {email,organizationId:o,membershipId};
   }
   const fixture={origin,password,plate:"B"+tag,purpose:"Browser journey "+tag,receipt:"Receipt-"+tag,payment:"Payment-"+tag,today:(await pool.query("SELECT to_char(clock_timestamp() AT TIME ZONE 'Africa/Kigali','YYYY-MM-DD') AS day")).rows[0].day,admin:await member(a,"admin","admin"),fleet:await member(a,"fleet","Fleet Manager"),driver:await member(a,"driver","Driver"),finance:await member(a,"finance","Finance Manager"),foreign:await member(b,"foreign","Fleet Manager")};
-  for(let i=1;i<=16;i++)await member(a,"directory-"+String(i).padStart(2,"0"),"Finance Manager");
+  for(let i=1;i<=16;i++){const record=await member(a,"directory-"+String(i).padStart(2,"0"),"Finance Manager",i===16?"Synthetic Directory Search":undefined);if(i===16)fixture.directoryTarget=record;}
   fixture.foreignAdmin=await member(b,"peer-admin","admin");
   await new Promise((resolve,reject)=>{
    const child=spawn("python3",[path.resolve(__dirname,"../../frontend/tests/browser/tenant_workflow.py")],{env:{...process.env,FMR_BROWSER_FIXTURE:JSON.stringify(fixture)},stdio:["ignore","pipe","inherit"]});
-   let passed=false,responsive=false,directory=false,output="";
-   child.stdout.on("data",chunk=>{output+=chunk.toString();if(output.includes("TENANT_BROWSER_WORKFLOW_PASSED"))passed=true;if(output.includes("TENANT_RESPONSIVE_CHECKS_PASSED 36"))responsive=true;if(output.includes("PRODUCT01_EMPLOYEE_BROWSER_PASSED"))directory=true;});
+   let passed=false,responsive=false,directory=false,details=false,output="";
+   child.stdout.on("data",chunk=>{output+=chunk.toString();if(output.includes("TENANT_BROWSER_WORKFLOW_PASSED"))passed=true;if(output.includes("TENANT_RESPONSIVE_CHECKS_PASSED 36"))responsive=true;if(output.includes("PRODUCT01_EMPLOYEE_BROWSER_PASSED"))directory=true;if(output.includes("PRODUCT02_EMPLOYEE_BROWSER_PASSED"))details=true;});
    const timer=setTimeout(()=>child.kill("SIGKILL"),420000);
    child.once("error",e=>{clearTimeout(timer);reject(e);});
-   child.once("close",code=>{clearTimeout(timer);if(code===0&&passed&&responsive&&directory){console.log("PRODUCT01_EMPLOYEE_BROWSER_VERIFIED");console.log("TENANT_RESPONSIVE_CHECKS_VERIFIED 36");resolve();}else reject(Error("Real browser workflow failed (exit "+code+")"));});
+   child.once("close",code=>{clearTimeout(timer);if(code===0&&passed&&responsive&&directory&&details){console.log("PRODUCT02_EMPLOYEE_BROWSER_VERIFIED");console.log("PRODUCT01_EMPLOYEE_BROWSER_VERIFIED");console.log("TENANT_RESPONSIVE_CHECKS_VERIFIED 36");resolve();}else reject(Error("Real browser workflow failed (exit "+code+")"));});
   });
   const {rows:[trip]}=await pool.query("SELECT trip_id,status,organization_id::text AS organization_id FROM public.trips WHERE organization_id=$1 AND purpose=$2",[a,fixture.purpose]);
   assert.equal(trip.status,"completed");assert.equal(trip.organization_id,a);
