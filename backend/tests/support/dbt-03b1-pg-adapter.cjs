@@ -10,6 +10,22 @@ async function createFixture(config,options={}){
  const registry=new Map(["1","2"].map((org,i)=>[org,{organizationId:org,environment:"test",status:"ready",locatorId:"locator-"+(i?"b":"a"),endpointId:"endpoint-"+(i?"b":"a"),credentialGeneration:"1",secretReference:"fixture-"+(i?"b":"a")}]));
  const authority=new Map(["1","2"].map((org,i)=>[org,{organizationId:org,accountStatus:"approved",sessionStatus:"active",directoryStatus:"approved",membershipId:"7",userId:3,sessionVersion:i?"22345678-1234-1234-1234-123456789abc":"12345678-1234-1234-1234-123456789abc",membershipVersion:"1",role:"admin"}]));
  const bound=new WeakMap(),livePools=[],events=[];
+ // Opt-in disposable B1 instrumentation. Default fixtures and runtime runner unchanged.
+ const identityTracker=options.trackDurableIdentity?require("./dbt-g3-04b1-operation-tracker.cjs").createOperationTracker():null;
+ if(identityTracker&&!options.durableOutcomes)deny();
+ const {randomUUID}=require("node:crypto");
+ const poolIdentity=new WeakMap(),checkoutIdentity=new WeakMap(),tracked=new WeakSet(),identityEvents=[];
+ const bindingKeys=["environment","organizationId","locatorId","endpointId","credentialGeneration","secretReference"];
+ async function physical(c,signal){
+  const r=single(await query(c,`SELECT m.environment,m.organization_id::text AS "organizationId",m.locator_id AS "locatorId",m.endpoint_id AS "endpointId",
+   a.datname::text AS database,a.datid::text AS "databaseOid",a.usename::text AS login,a.pid,
+   extract(epoch FROM a.backend_start)::text AS "backendStart",a.backend_type AS "backendType",a.application_name AS tag,
+   inet_server_addr()::text AS "serverAddress",inet_server_port() AS "serverPort",extract(epoch FROM pg_postmaster_start_time())::text AS epoch
+   FROM pg_catalog.pg_stat_activity a CROSS JOIN dbt_fixture.identity_marker m
+   WHERE a.pid=pg_backend_pid() AND current_user=session_user AND a.usename=current_user AND a.datname=current_database() AND m.organization_status='active'`,[],signal));
+  if(r.pid!==c.processID)deny();
+  return r;
+ }
  const poolManager=new TenantPoolManager("test",{maxPools:options.rotationOverlap?3:2,maxPoolsPerTenant:options.rotationOverlap?2:1,maxTrackedTenants:2,maxLeases:options.rotationOverlap?3:2,maxLeasesPerTenant:options.rotationOverlap?2:1,connectionsPerPool:1,idleMs:1000,creationMs:2000,registryMs:1000,closeMs:2000,drainMs:options.drainMs??2000},{
   async readRegistry(org,signal){active(signal);return options.registryReader?options.registryReader(org,signal):registry.get(org);},
   onDrainTimeout(){events.push("drain-timeout");},
@@ -27,7 +43,10 @@ async function createFixture(config,options={}){
    return {...route,connection};
   },
   async createPool(secret,max,signal){
-   active(signal);const pool=new Pool({...secret.connection,max});
+   active(signal);
+   const id=identityTracker?Object.freeze({poolId:randomUUID(),...Object.fromEntries(bindingKeys.map(k=>[k,secret[k]]))}):null;
+   const pool=new Pool({...secret.connection,max,...(id?{application_name:"fmr:"+id.poolId+":"+id.credentialGeneration}:{})});
+   if(id)poolIdentity.set(pool,id);
    // Idle socket errors must not become unhandled events or leak details.
    pool.on("error",()=>{events.push("idle-error");poolManager.stop();});
    livePools.push(pool);return pool;
@@ -45,6 +64,11 @@ async function createFixture(config,options={}){
     throw error;
    }
    if(signal.aborted){c.release(true);deny();}
+   if(identityTracker){
+    const meta=poolIdentity.get(pool);
+    if(!meta){c.release();deny();}
+    checkoutIdentity.set(c,Object.freeze({...meta,checkoutId:randomUUID()}));
+   }
    return c;
   },
   async begin(c,op,signal){
@@ -113,9 +137,19 @@ async function createFixture(config,options={}){
   ...(options.durableOutcomes?{async runDurable(c,route,action,request,signal){
    if(bound.get(c)!==route.organizationId||!["apply","lookup"].includes(action))deny();
    const sql=action==="apply"?"SELECT dbt_b09.apply_operation($1::bigint,$2::uuid,$3::bigint,$4::integer,$5::bigint,$6::integer)::text AS result":"SELECT dbt_b09.lookup_operation($1::bigint,$2::uuid,$3::bigint,$4::integer,$5::bigint,$6::integer)::text AS result";
+   if(identityTracker){
+    const checkout=checkoutIdentity.get(c);
+    const observed=await physical(c,signal);
+    identityTracker.bind(checkout,route,action,request,observed);tracked.add(c);
+    identityEvents.push(Object.freeze({phase:"before",...await identityTracker.verify(checkout,route,action,request,observed)}));
+   }
    if(options.beforeDurable)await options.beforeDurable(route.organizationId,action,c.processID);
    const row=single(await query(c,sql,[route.organizationId,request.operationId,route.membershipId,route.userId,route.membershipVersion,request.delta],signal));
    events.push("durable-"+action+":"+route.organizationId+":"+c.processID);
+   if(identityTracker){
+    const checkout=checkoutIdentity.get(c);
+    identityEvents.push(Object.freeze({phase:"after",...await identityTracker.verify(checkout,route,action,request,await physical(c,signal))}));
+   }
    if(options.afterDurable)await options.afterDurable(route.organizationId,action,c.processID);
    if(options.revokeAfterDurable===route.organizationId)authority.get(route.organizationId).sessionStatus="revoked";
    return row.result;
@@ -128,6 +162,8 @@ async function createFixture(config,options={}){
   async rollback(c){return (await c.query("ROLLBACK")).command;},
   async release(c,destroy){
    bound.delete(c);
+   const checkout=checkoutIdentity.get(c);
+   try{
    if(!destroy){
     try{
      const r=single(await c.query("SELECT NULLIF(current_setting('fmr.organization_id',true),'') IS NULL AND NULLIF(current_setting('fmr.membership_id',true),'') IS NULL AND current_user=session_user AS clean"));
@@ -135,6 +171,15 @@ async function createFixture(config,options={}){
     }catch{c.release(true);throw Error("DBT cleanup denied");}
    }
    c.release(destroy);
+   }finally{
+    if(identityTracker){
+     checkoutIdentity.delete(c);
+     if(tracked.has(c)){
+      tracked.delete(c);identityTracker.forget(checkout);
+      identityEvents.push(Object.freeze({phase:"forgotten",checkoutId:checkout.checkoutId}));
+     }
+    }
+   }
   }
  };
  const runner=new TenantTransactionRunner("test",poolManager,adapters,10000,8000);
@@ -164,6 +209,7 @@ async function createFixture(config,options={}){
   else if(state==="second-actor")authority.set(org,{...current,sessionStatus:"active",membershipId:"8",userId:4,sessionVersion:"32345678-1234-1234-1234-123456789abc"});
   else deny();
  }
- return {execute,prepare,executePrepared,prepareDurable,executeDurable,durable,changeDurableAuthority,rotate,close,events,poolManager,livePools};
+ return {execute,prepare,executePrepared,prepareDurable,executeDurable,durable,changeDurableAuthority,rotate,close,events,poolManager,livePools,
+  ...(identityTracker?{identityEvidence:()=>Object.freeze([...identityEvents]),trackedOperations:()=>identityTracker.size()}: {})};
 }
 module.exports={createFixture};
