@@ -219,6 +219,14 @@ jobs:
           LEGACY_PORT: ${{ job.services.postgres.ports[5432] }}
         run: bash scripts/dbt-g3-04a-session-validation.sh
 
+      - name: Verify G3-04A.2 inert action boundary and read-only identity matching
+        env:
+          DBT_CONTAINER_ID: ${{ job.services.dbt-postgres.id }}
+          WITNESS_CONTAINER_ID: ${{ job.services.dbt-witness.id }}
+          WITNESS_PORT: ${{ job.services.dbt-witness.ports[5432] }}
+          LEGACY_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: bash scripts/dbt-g3-04a2-boundary-validation.sh
+
       - name: Verify synthetic replacement credential authentication
         env:
           DBT_CONTAINER_ID: ${{ job.services.dbt-postgres.id }}
