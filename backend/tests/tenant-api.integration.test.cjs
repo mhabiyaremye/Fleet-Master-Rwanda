@@ -41,6 +41,22 @@ test("tenant-only HTTP workflow: company isolation, trip authorization, driver e
    assert.equal(session.role,role);return {...session,membership};
   }
   const fleet=await member(a,"fleet","Fleet Manager"),driver=await member(a,"driver","Driver"),finance=await member(a,"finance","Finance Manager"),foreign=await member(b,"foreign","Fleet Manager");
+  const admin=await member(a,"admin","admin"),foreignAdmin=await member(b,"peer-admin","admin");
+  const directory="/api/tenant/employees";
+  const first=await call(directory+"?limit=2",{token:admin.token});
+  assert.equal(first.employees.length,2);assert.equal(first.nextCursor,first.employees.at(-1).membership_id);
+  const next=await call(directory+"?limit=2&after="+first.nextCursor,{token:admin.token});
+  assert.equal(next.nextCursor,null);
+  assert.deepEqual([...first.employees,...next.employees].map(e=>e.employee_id),["fleet","driver","finance","admin"]);
+  assert.ok([...first.employees,...next.employees].every(e=>!Object.hasOwn(e,"email")&&!Object.hasOwn(e,"password")&&!Object.hasOwn(e,"user_id")));
+  assert.deepEqual((await call(directory+"?search=DRIVER",{token:admin.token})).employees.map(e=>e.employee_id),["driver"]);
+  assert.deepEqual((await call(directory+"?search=peer-admin",{token:admin.token})).employees,[]);
+  assert.deepEqual((await call(directory+"?search=driver",{token:foreignAdmin.token})).employees,[]);
+  assert.deepEqual((await call(directory+"?search="+encodeURIComponent("%_"),{token:admin.token})).employees,[]);
+  await call(directory+"?search=a&search=b",{token:admin.token,status:400});
+  await call(directory+"?search="+"x".repeat(81),{token:admin.token,status:400});
+  await call(directory+"?search=driver",{token:fleet.token,status:403});
+  console.log("PRODUCT01_EMPLOYEE_HTTP_VERIFIED");
   await call("/login",{method:"POST",body:{email:"invalid",password:"invalid"},status:404});
   await call("/vehicles",{token:fleet.token,status:404});
   await call("/get-all-users",{token:fleet.token,status:404});
