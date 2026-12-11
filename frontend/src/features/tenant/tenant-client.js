@@ -19,3 +19,8 @@ export function tripPayload(plan,vehicles){
 export function employeeDirectoryPath(search="",after="0"){
  return "/employees?"+new URLSearchParams({limit:"15",after,search}).toString();
 }
+
+export function employeeDetailsPath(id){
+ if(typeof id!=="string"||!/^[1-9]\d{0,18}$/.test(id)||BigInt(id)>9223372036854775807n)throw Error("Invalid employee record.");
+ return "/employees/"+id;
+}
