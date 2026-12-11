@@ -13,6 +13,16 @@ async function createFixture(config,options={}){
  // Opt-in disposable B1 instrumentation. Default fixtures and runtime runner unchanged.
  const identityTracker=options.trackDurableIdentity?require("./dbt-g3-04b1-operation-tracker.cjs").createOperationTracker():null;
  if(identityTracker&&!options.durableOutcomes)deny();
+ // B2 is a single-attempt disposable fixture trace, never a runtime policy.
+ const fault=options.lifecycleFault;
+ const lifecycle=fault===undefined?null:require("./dbt-g3-04b2-lifecycle-model.cjs").createLifecycle();
+ if(lifecycle){
+  require("../../scripts/dbt-g2-03d2-support.cjs").guard();
+  if(!identityTracker||!["none","before-begin","before-operation","after-operation","before-commit-send","lost-ack"].includes(fault)||
+   options.failBeforeCommit||options.loseCommitAcknowledgement||options.beforeDurable||options.afterDurable||options.revokeAfterDurable)deny();
+ }
+ const lifecycleNotes=[];
+ function inject(point){if(lifecycle&&fault===point){lifecycleNotes.push("injected:"+point);throw Error("synthetic B2 fixture failure");}}
  const {randomUUID}=require("node:crypto");
  const poolIdentity=new WeakMap(),checkoutIdentity=new WeakMap(),tracked=new WeakSet(),identityEvents=[];
  const bindingKeys=["environment","organizationId","locatorId","endpointId","credentialGeneration","secretReference"];
@@ -69,15 +79,18 @@ async function createFixture(config,options={}){
     if(!meta){c.release();deny();}
     checkoutIdentity.set(c,Object.freeze({...meta,checkoutId:randomUUID()}));
    }
+   if(lifecycle)lifecycle.step("checkout");
    return c;
   },
   async begin(c,op,signal){
    // Read-only authorization locking intentionally deferred to DBT-03B2.
    if(op!=="admin-write-probe")deny();
+   inject("before-begin");
    await query(c,"BEGIN ISOLATION LEVEL READ COMMITTED",[],signal);
    await query(c,"SET LOCAL search_path=pg_catalog",[],signal);
    await query(c,"SET LOCAL lock_timeout='1000ms'",[],signal);
    await query(c,"SET LOCAL idle_in_transaction_session_timeout='5000ms'",[],signal);
+   if(lifecycle)lifecycle.step("begun");
   },
   async observe(c,route,signal){
    const pid=c.processID;
@@ -143,6 +156,8 @@ async function createFixture(config,options={}){
     identityTracker.bind(checkout,route,action,request,observed);tracked.add(c);
     identityEvents.push(Object.freeze({phase:"before",...await identityTracker.verify(checkout,route,action,request,observed)}));
    }
+   if(lifecycle)lifecycle.step("bound");
+   inject("before-operation");
    if(options.beforeDurable)await options.beforeDurable(route.organizationId,action,c.processID);
    const row=single(await query(c,sql,[route.organizationId,request.operationId,route.membershipId,route.userId,route.membershipVersion,request.delta],signal));
    events.push("durable-"+action+":"+route.organizationId+":"+c.processID);
@@ -150,16 +165,28 @@ async function createFixture(config,options={}){
     const checkout=checkoutIdentity.get(c);
     identityEvents.push(Object.freeze({phase:"after",...await identityTracker.verify(checkout,route,action,request,await physical(c,signal))}));
    }
+   if(lifecycle)lifecycle.step("executed");
+   inject("after-operation");
    if(options.afterDurable)await options.afterDurable(route.organizationId,action,c.processID);
    if(options.revokeAfterDurable===route.organizationId)authority.get(route.organizationId).sessionStatus="revoked";
    return row.result;
   }}:{}),
   async commit(c,signal){
-   active(signal);if(options.durableOutcomes&&options.failBeforeCommit===true)throw Error("synthetic failure before COMMIT send");const r=await c.query("COMMIT");
+   active(signal);
+   if(lifecycle)lifecycle.step("commit-entered");
+   inject("before-commit-send");
+   if(options.durableOutcomes&&options.failBeforeCommit===true)throw Error("synthetic failure before COMMIT send");
+   if(lifecycle)lifecycleNotes.push("commit-invoked");
+   const r=await c.query("COMMIT");
+   if(lifecycle&&r.command==="COMMIT"){lifecycle.step("driver-ack");inject("lost-ack");lifecycle.step("acknowledged");}
    if(options.durableOutcomes&&options.loseCommitAcknowledgement===true&&r.command==="COMMIT")throw Error("synthetic lost acknowledgement after actual COMMIT");
    return r.command;
   },
-  async rollback(c){return (await c.query("ROLLBACK")).command;},
+  async rollback(c){
+   const result=(await c.query("ROLLBACK")).command;
+   if(lifecycle&&result==="ROLLBACK")lifecycleNotes.push("rollback-ack");
+   return result;
+  },
   async release(c,destroy){
    bound.delete(c);
    const checkout=checkoutIdentity.get(c);
@@ -199,7 +226,12 @@ async function createFixture(config,options={}){
   if(poolManager.snapshot().pools)deny();
  }
  async function prepareDurable(org,action,request,proof="proof-"+org){return runner.prepareDurable(proof,org,action,request);}
- async function executeDurable(org,grant,proof="proof-"+org){return runner.executeDurable(grant,proof);}
+ async function executeDurable(org,grant,proof="proof-"+org){
+  if(!lifecycle)return runner.executeDurable(grant,proof);
+  lifecycle.step("attempt");
+  try{return await runner.executeDurable(grant,proof);}
+  finally{lifecycle.finish();}
+ }
  async function durable(org,action,request){return executeDurable(org,await prepareDurable(org,action,request));}
  // Test-only changes to the simulated global authority, never database roles.
  function changeDurableAuthority(org,state){
@@ -210,6 +242,7 @@ async function createFixture(config,options={}){
   else deny();
  }
  return {execute,prepare,executePrepared,prepareDurable,executeDurable,durable,changeDurableAuthority,rotate,close,events,poolManager,livePools,
-  ...(identityTracker?{identityEvidence:()=>Object.freeze([...identityEvents]),trackedOperations:()=>identityTracker.size()}: {})};
+  ...(identityTracker?{identityEvidence:()=>Object.freeze([...identityEvents]),trackedOperations:()=>identityTracker.size()}: {}),
+  ...(lifecycle?{lifecycleEvidence:()=>Object.freeze({...lifecycle.snapshot(),notes:Object.freeze([...lifecycleNotes])})}:{})};
 }
 module.exports={createFixture};
