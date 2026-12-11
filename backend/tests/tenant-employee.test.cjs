@@ -10,3 +10,8 @@ test("membership queries reject invalid bigint cursors and page sizes before acq
  }
  for(const id of [1,"0","01","-1","9223372036854775808"])await assert.rejects(getTenantEmployee(pool,{},id),EmployeeInputError);
 });
+
+test("employee search rejects non-string oversized and control input before acquiring clients",async()=>{
+ const pool={connect(){throw Error("Unexpected connection");}};
+ for(const search of [42,["a"],{}, "a".repeat(81),"x\u0000","a\nb"])await assert.rejects(listTenantEmployees(pool,{}, {search}),EmployeeInputError);
+});
