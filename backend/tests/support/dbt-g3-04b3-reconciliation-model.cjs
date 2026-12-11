@@ -47,4 +47,9 @@ function interpret(result){
  if(result.status==="committed"&&Reflect.ownKeys(result).length===2&&decimal(result.result))return Object.freeze({status:"confirmed",result:result.result});
  deny();
 }
-module.exports={issue,verify,interpret};
+// Test-only stable tenant-operation key; deliberately excludes actor, payload and generation.
+function operationKey(ticket){
+ const b=tickets.get(ticket);if(!b)deny();
+ return JSON.stringify([b.route.environment,b.route.organizationId,b.operationId]);
+}
+module.exports={issue,verify,interpret,operationKey};
