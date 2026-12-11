@@ -21,6 +21,16 @@ async function createFixture(config,options={}){
   if(!identityTracker||!["none","before-begin","before-operation","after-operation","before-commit-send","lost-ack"].includes(fault)||
    options.failBeforeCommit||options.loseCommitAcknowledgement||options.beforeDurable||options.afterDurable||options.revokeAfterDurable)deny();
  }
+ const reconciliationSource=options.reconciliationSource===true;
+ const reconciliationTarget=options.reconciliationTicket!==undefined;
+ const reconciliation=reconciliationSource||reconciliationTarget?require("./dbt-g3-04b3-reconciliation-model.cjs"):null;
+ if(reconciliation){
+  require("../../scripts/dbt-g2-03d2-support.cjs").guard();
+  if(!identityTracker||reconciliationSource===reconciliationTarget||
+   (reconciliationSource&&!["before-commit-send","lost-ack"].includes(fault))||
+   (reconciliationTarget&&lifecycle))deny();
+ }
+ let originalBinding,unknownTicket;
  const lifecycleNotes=[];
  function inject(point){if(lifecycle&&fault===point){lifecycleNotes.push("injected:"+point);throw Error("synthetic B2 fixture failure");}}
  const {randomUUID}=require("node:crypto");
@@ -125,7 +135,7 @@ async function createFixture(config,options={}){
    await query(c,"SELECT set_config('fmr.organization_id',$1,true),set_config('fmr.membership_id',$2,true)",[route.organizationId,route.membershipId],signal);
   },
   async runProbe(c,op,signal){
-   if(op!=="admin-write-probe"||!bound.has(c))deny();
+   if(reconciliation||op!=="admin-write-probe"||!bound.has(c))deny();
    const org=bound.get(c);
    if(options.beforeWrite)await options.beforeWrite(org,c.processID);
    active(signal);
@@ -149,6 +159,9 @@ async function createFixture(config,options={}){
   },
   ...(options.durableOutcomes?{async runDurable(c,route,action,request,signal){
    if(bound.get(c)!==route.organizationId||!["apply","lookup"].includes(action))deny();
+   if(reconciliationSource&&action!=="lookup")deny();
+   // Compare actual freshly authorized runner route, not caller-provided authority.
+   if(reconciliationTarget)reconciliation.verify(options.reconciliationTicket,route,action,request);
    const sql=action==="apply"?"SELECT dbt_b09.apply_operation($1::bigint,$2::uuid,$3::bigint,$4::integer,$5::bigint,$6::integer)::text AS result":"SELECT dbt_b09.lookup_operation($1::bigint,$2::uuid,$3::bigint,$4::integer,$5::bigint,$6::integer)::text AS result";
    if(identityTracker){
     const checkout=checkoutIdentity.get(c);
@@ -165,6 +178,7 @@ async function createFixture(config,options={}){
     const checkout=checkoutIdentity.get(c);
     identityEvents.push(Object.freeze({phase:"after",...await identityTracker.verify(checkout,route,action,request,await physical(c,signal))}));
    }
+   if(reconciliationSource)originalBinding=Object.freeze({route,request,identity:identityEvents.at(-1)});
    if(lifecycle)lifecycle.step("executed");
    inject("after-operation");
    if(options.afterDurable)await options.afterDurable(route.organizationId,action,c.processID);
@@ -229,19 +243,35 @@ async function createFixture(config,options={}){
  async function executeDurable(org,grant,proof="proof-"+org){
   if(!lifecycle)return runner.executeDurable(grant,proof);
   lifecycle.step("attempt");
+  let unknown=false;
   try{return await runner.executeDurable(grant,proof);}
-  finally{lifecycle.finish();}
+  catch(e){unknown=e?.code==="TENANT_COMMIT_UNKNOWN";throw e;}
+  finally{
+   lifecycle.finish();
+   if(reconciliationSource&&unknown&&originalBinding){
+    unknownTicket=reconciliation.issue(originalBinding.route,originalBinding.request,originalBinding.identity,lifecycle.snapshot());
+   }
+  }
  }
  async function durable(org,action,request){return executeDurable(org,await prepareDurable(org,action,request));}
+ async function reconcile(org,request,proof="proof-"+org){
+  if(!reconciliationTarget)deny();
+  const grant=await prepareDurable(org,"lookup",request,proof);
+  return reconciliation.interpret(await executeDurable(org,grant,proof));
+ }
  // Test-only changes to the simulated global authority, never database roles.
  function changeDurableAuthority(org,state){
   if(!options.durableOutcomes||!authority.has(org))deny();
   const current=authority.get(org);
   if(state==="revoked")authority.set(org,{...current,sessionStatus:"revoked"});
   else if(state==="second-actor")authority.set(org,{...current,sessionStatus:"active",membershipId:"8",userId:4,sessionVersion:"32345678-1234-1234-1234-123456789abc"});
+  else if(reconciliationTarget&&state==="new-session")authority.set(org,{...current,sessionVersion:"42345678-1234-1234-1234-123456789abc"});
+  else if(reconciliationTarget&&state==="new-membership-version")authority.set(org,{...current,membershipVersion:"2"});
   else deny();
  }
  return {execute,prepare,executePrepared,prepareDurable,executeDurable,durable,changeDurableAuthority,rotate,close,events,poolManager,livePools,
+  ...(reconciliationSource?{unknownTicket:()=>{if(!unknownTicket)deny();return unknownTicket;}}:{}),
+  ...(reconciliationTarget?{reconcile}:{}),
   ...(identityTracker?{identityEvidence:()=>Object.freeze([...identityEvents]),trackedOperations:()=>identityTracker.size()}: {}),
   ...(lifecycle?{lifecycleEvidence:()=>Object.freeze({...lifecycle.snapshot(),notes:Object.freeze([...lifecycleNotes])})}:{})};
 }
