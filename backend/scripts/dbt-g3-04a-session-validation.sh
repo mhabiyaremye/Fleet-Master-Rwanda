@@ -28,10 +28,17 @@ source_file=tests/support/dbt-g3-04a-session-tracker.cjs
 suite=scripts/dbt-g3-04a-session-check.cjs
 backup=$(mktemp "$RUNNER_TEMP/g3-04a-tracker.XXXXXX")
 cp "$source_file" "$backup"
-restore(){ cp "$backup" "$source_file"; }
-trap 'restore; rm -f "$backup"' EXIT
+restore(){ cp "$backup" "$source_file" && cmp "$backup" "$source_file"; }
+cleanup(){
+ local rc=$?
+ trap - EXIT
+ if ! restore; then echo "ERROR: failed to restore session tracker" >&2; exit 1; fi
+ rm -f "$backup"
+ exit "$rc"
+}
+trap cleanup EXIT
 run_fixture(){
- env -i PATH="$PATH" CI=true DBT_RECOVERY_DRILL=1 DBT_PORT="$DBT_PORT" WITNESS_PORT="$WITNESS_PORT" LEGACY_PORT="$LEGACY_PORT" node --test "$@" "$suite"
+ env -i PATH="$PATH" CI=true DBT_RECOVERY_DRILL=1 DBT_PORT="$DBT_PORT" WITNESS_PORT="$WITNESS_PORT" LEGACY_PORT="$LEGACY_PORT" node --test --test-reporter=tap "$@" "$suite"
 }
 for kind in DATABASE BACKEND_START; do
  restore
@@ -55,8 +62,15 @@ JS
   echo "Mutation unexpectedly passed: $kind"; exit 1
  fi
  cat "$output"
- grep -Fq "$expected" "$output"
- grep -Eq '^# fail 1$' "$output"
+ grep -Fx "  error: 'Missing expected rejection (denied): $expected'" "$output"
+ grep -Fx "  code: 'ERR_ASSERTION'" "$output"
+ grep -Fx "  operator: 'rejects'" "$output"
+ grep -Fx '# tests 1' "$output"
+ grep -Fx '# pass 0' "$output"
+ grep -Fx '# fail 1' "$output"
+ grep -Fx '# cancelled 0' "$output"
+ grep -Fx '# skipped 0' "$output"
+ grep -Fx '# todo 0' "$output"
  restore
  cmp "$backup" "$source_file"
  echo "DBT_G3_04_"$kind"_NEGATIVE_CONTROL_VERIFIED"
