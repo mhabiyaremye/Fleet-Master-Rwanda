@@ -16,3 +16,46 @@ This acceptance covers synthetic concurrent runner behavior and both sides of a 
 ## Production and next-session handover
 No real production/provider backup restore or operational tenant data recovery has been performed. Earlier disposable archive restore is not production PITR; simulated rollback or acknowledgement loss is not a backup restore. Require production-representative recovery and RPO/RTO before customer data. Production witness needs genuinely separate backup lineage and recovery/administrative boundaries; spending decision at first-client trigger. Shared tenant cluster provides logical isolation only, witness CI container shares runner host; simultaneous rollback remains a risk. Real secret manager, TLS, provider behaviour, aggregate connection budgets, global authority persistence, retention and authorized operational reconciliation remain outstanding.
 Next: inspect exact candidate CI and code, seek explicit merge, verify exact master; assess remaining B09 network/authority risks and separate G3-04 decision. Then G3-05 formal DBT-03 acceptance, DBT-04 authorized cloud pilot, DBT-05 Administrator employee retrieval and lifecycle. No customer-facing workflow has been migrated to the new architecture yet. Keep verified master untouched if candidate is incomplete.
+
+## Final exact-master checkpoint — 2026-12-11
+
+**B09 is verified within the stated disposable synthetic CI scope only.** The contract was exercised in disposable PostgreSQL databases, not in production, during a real network outage, or during a real production/provider restore. This is not a security certification, absolute security guarantee or customer-readiness claim. In every subsequent project summary, retain this scope and the unresolved limitations below; do not describe the baseline as "secure and verified" without qualification.
+
+| Evidence | Exact reference |
+| --- | --- |
+| Reviewed PR89 candidate | c4e0369165f45b79634d4bd2231bbb3da68b5ca3 |
+| Verified master / rollback reference for subsequent increments | 273442e8c62b8be1afa0cf483b07eda0908cc7a8 |
+| Previous verified master (pre-PR89 rollback reference) | 5e62ed4f9e4431fe8d1c3b010e552f6942da0c4f |
+| Backend #360 | [48721432972](https://github.com/mhabiyaremye/Fleet-Master-Rwanda/actions/runs/48721432972), 443/443 tests across 22 suites |
+| Frontend #339 | [48721432989](https://github.com/mhabiyaremye/Fleet-Master-Rwanda/actions/runs/48721432989), 243/243 tests |
+| Combined regression | 686/686; zero failures, cancellations, skips or TODO |
+| Mandatory negative controls | 17/17, including mutation, ACL and omission controls; no new control in PR89 |
+| Reported dependency audit findings | 0 at the time of these runs; not proof of no vulnerabilities |
+| Permanent acceptance record | [PR89 comment 7611182927](https://github.com/mhabiyaremye/Fleet-Master-Rwanda/pull/89#issuecomment-7611182927) |
+
+The assistant inspected the job logs separately from workflow status. The user has not independently inspected those logs and is accepting the reported results; do not imply independent owner or third-party sign-off. Reported backend summary: `MANDATORY_REGRESSION_SUMMARY {"suites":22,"tests":443,"pass":443,"fail":0,"cancelled":0,"skipped":0,"todo":0}`. Reported frontend summary: `MANDATORY_REGRESSION_SUMMARY {"suites":1,"tests":243,"pass":243,"fail":0,"cancelled":0,"skipped":0,"todo":0}`. Backend marker: `DBT_B09_FINAL_ACCEPTANCE_VERIFIED`. These are excerpts, not a substitute for raw job logs. All job steps succeeded. A rollback reference is not permission to reset master or restore an obsolete credential; use a separately reviewed revert or forward repair as appropriate.
+
+### Traceable B09 acceptance evidence
+
+All paths and tests below are present and ran on exact verified master 273442e8c62b8be1afa0cf483b07eda0908cc7a8 in Backend #360. Earlier PRs identify the increment that introduced each contract, not a substitute for the exact-master evidence.
+
+| Criterion | Exact test title and source at verified SHA | Evidence and boundary |
+| --- | --- | --- |
+| Atomic mutation/outcome rollback, exact request and actor binding | [PR87: dbt-g3-03a-outcomes-check.cjs](https://github.com/mhabiyaremye/Fleet-Master-Rwanda/blob/273442e8c62b8be1afa0cf483b07eda0908cc7a8/backend/scripts/dbt-g3-03a-outcomes-check.cjs): DBT-G3-03A mismatched payload cannot replay and rolled-back outcome is absent | Rollback leaves no committed outcome; wrong delta, actor, version and direct ledger access denied. |
+| Database-level duplicate serialization | Same PR87 test file: DBT-G3-03A concurrent duplicate serializes against real PostgreSQL unique reservation | Actual lock wait, one increment, peer isolation, no uncommitted readback. |
+| Committed outcome and exact replay | Same PR87 test file: DBT-G3-03A commit survives simulated lost acknowledgement; exact lookup and replay do not mutate | Actual commit with simulated response loss; exact result on fresh connection. |
+| Final authorization boundary | [PR88: dbt-g3-03b-runner-check.cjs](https://github.com/mhabiyaremye/Fleet-Master-Rwanda/blob/273442e8c62b8be1afa0cf483b07eda0908cc7a8/backend/scripts/dbt-g3-03b-runner-check.cjs): DBT-G3-03B final global authority recheck protects durable lookup | Revocation after lookup denies result; exact negative control below. |
+| Opaque grant, immutable operation and rollback after revocation | Same PR88 test file: DBT-G3-03B opaque durable grants, exact request snapshot and denied mutation rollback | Wrong proof/method and stale grant denied; exact snapshot; no automatic mutation on absence; revocation rolls back. |
+| Unknown commit and independent-process recovery | Same PR88 test file: DBT-G3-03B real runner unknown commit, separate process readback and exact replay | Actual COMMIT followed by injected acknowledgement error; new process lookup only; exact replay does not duplicate. Not real network loss. |
+| Concurrent runners and correct tenant results | [PR89: dbt-b09-final-check.cjs](https://github.com/mhabiyaremye/Fleet-Master-Rwanda/blob/273442e8c62b8be1afa0cf483b07eda0908cc7a8/backend/scripts/dbt-b09-final-check.cjs): B09 independent runners serialize concurrent durable grants without duplicate mutation | Two independent managers and physical sessions, observed blocker PID, matching results and exactly one mutation. |
+| Before/after commit ambiguity, changed authority and no blind retry | Same PR89 test file: B09 unknown outcomes fail closed across changed authority and pre-commit failure | Injected before-send error and after-real-COMMIT error; prior/new revoked grants denied, different approved actor denied, fresh authorized original-actor fixture reads exact result. No administrative override or reactivation. |
+
+The [final validation script](https://github.com/mhabiyaremye/Fleet-Master-Rwanda/blob/273442e8c62b8be1afa0cf483b07eda0908cc7a8/backend/scripts/dbt-b09-final-validation.sh) checks exact final counters A=12 and B=8, outcome counts A=5 and B=4, absence of the specific pre-COMMIT operation, unchanged primary/witness receipts and role state. The B09 mutation assertions are `DBT_OUTCOME_PAYLOAD_BINDING_VIOLATION` and `DBT_DURABLE_FINAL_AUTHORITY_VIOLATION`; the exact-master run reported their restored-baseline verification markers `DBT_OUTCOME_PAYLOAD_BINDING_NEGATIVE_CONTROL_VERIFIED` and `DBT_DURABLE_FINAL_AUTHORITY_NEGATIVE_CONTROL_VERIFIED`. The previous 15 controls also passed. The test database contains a synthetic counter, not real business records. Missing outcome is not proof of rollback in a real failure.
+
+### Open items — unchanged
+
+- Production backup recovery and a real production-representative/provider restore drill, with independently measured RPO/RTO and integrity reconciliation, are outstanding. The earlier disposable scratch archive restore/server restart is useful evidence of that fixture only; it is not production PITR or real operational data recovery. Simulated rollback or lost acknowledgement is not a backup restore.
+- Production witness must have independent backup lineage and independently controlled recovery/administrative boundaries. The current witness relies on trusted controller evidence; the primary writer can submit a correctly shaped synthetic receipt and the SQL does not independently authenticate remote evidence provenance. Separate CI witness container shares the runner host. Simultaneous rollback can evade agreement. Shared tenant cluster means logical isolation only.
+- First-client spending trigger unchanged: decide and separately approve funding for the independent production witness and real restore drill alongside the first client, before live customer data. No paid infrastructure needed for design or disposable G3-04 tests; no provisioning, billing or production authorization implied.
+- Real network outage/commit interruption, durable global authority, revoked-actor operational reconciliation, secret-manager withdrawal, aggregate connection budgets, provider TLS/connection behavior, retention and customer-facing workflows remain unproven or unimplemented.
+- B09 acceptance is a prerequisite, not authorization for G3-04. Active session termination remains explicitly unauthorized. The proposed design note must be approved separately before any implementation or signaling test. No production/staging change.
