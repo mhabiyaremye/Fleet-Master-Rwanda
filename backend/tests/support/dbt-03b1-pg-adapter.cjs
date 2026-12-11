@@ -113,13 +113,15 @@ async function createFixture(config,options={}){
   ...(options.durableOutcomes?{async runDurable(c,route,action,request,signal){
    if(bound.get(c)!==route.organizationId||!["apply","lookup"].includes(action))deny();
    const sql=action==="apply"?"SELECT dbt_b09.apply_operation($1::bigint,$2::uuid,$3::bigint,$4::integer,$5::bigint,$6::integer)::text AS result":"SELECT dbt_b09.lookup_operation($1::bigint,$2::uuid,$3::bigint,$4::integer,$5::bigint,$6::integer)::text AS result";
+   if(options.beforeDurable)await options.beforeDurable(route.organizationId,action,c.processID);
    const row=single(await query(c,sql,[route.organizationId,request.operationId,route.membershipId,route.userId,route.membershipVersion,request.delta],signal));
    events.push("durable-"+action+":"+route.organizationId+":"+c.processID);
+   if(options.afterDurable)await options.afterDurable(route.organizationId,action,c.processID);
    if(options.revokeAfterDurable===route.organizationId)authority.get(route.organizationId).sessionStatus="revoked";
    return row.result;
   }}:{}),
   async commit(c,signal){
-   active(signal);const r=await c.query("COMMIT");
+   active(signal);if(options.durableOutcomes&&options.failBeforeCommit===true)throw Error("synthetic failure before COMMIT send");const r=await c.query("COMMIT");
    if(options.durableOutcomes&&options.loseCommitAcknowledgement===true&&r.command==="COMMIT")throw Error("synthetic lost acknowledgement after actual COMMIT");
    return r.command;
   },
@@ -154,6 +156,14 @@ async function createFixture(config,options={}){
  async function prepareDurable(org,action,request,proof="proof-"+org){return runner.prepareDurable(proof,org,action,request);}
  async function executeDurable(org,grant,proof="proof-"+org){return runner.executeDurable(grant,proof);}
  async function durable(org,action,request){return executeDurable(org,await prepareDurable(org,action,request));}
- return {execute,prepare,executePrepared,prepareDurable,executeDurable,durable,rotate,close,events,poolManager,livePools};
+ // Test-only changes to the simulated global authority, never database roles.
+ function changeDurableAuthority(org,state){
+  if(!options.durableOutcomes||!authority.has(org))deny();
+  const current=authority.get(org);
+  if(state==="revoked")authority.set(org,{...current,sessionStatus:"revoked"});
+  else if(state==="second-actor")authority.set(org,{...current,sessionStatus:"active",membershipId:"8",userId:4,sessionVersion:"32345678-1234-1234-1234-123456789abc"});
+  else deny();
+ }
+ return {execute,prepare,executePrepared,prepareDurable,executeDurable,durable,changeDurableAuthority,rotate,close,events,poolManager,livePools};
 }
 module.exports={createFixture};
