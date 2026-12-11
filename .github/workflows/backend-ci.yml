@@ -307,6 +307,14 @@ jobs:
           LEGACY_PORT: ${{ job.services.postgres.ports[5432] }}
         run: bash scripts/dbt-g3-04b1-operation-validation.sh
 
+      - name: Verify G3-04B.2 controlled synthetic transaction lifecycle faults
+        env:
+          DBT_CONTAINER_ID: ${{ job.services.dbt-postgres.id }}
+          WITNESS_CONTAINER_ID: ${{ job.services.dbt-witness.id }}
+          WITNESS_PORT: ${{ job.services.dbt-witness.ports[5432] }}
+          LEGACY_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: bash scripts/dbt-g3-04b2-lifecycle-validation.sh
+
       - name: Generate temporary test environment
         env:
           POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
