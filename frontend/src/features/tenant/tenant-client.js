@@ -19,4 +19,3 @@ export function tripPayload(plan,vehicles){
 export function employeeDirectoryPath(search="",after="0"){
  return "/employees?"+new URLSearchParams({limit:"15",after,search}).toString();
 }
-
