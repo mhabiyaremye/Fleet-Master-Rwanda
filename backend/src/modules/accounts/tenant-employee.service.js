@@ -18,9 +18,12 @@ const fields="m.membership_id::text AS membership_id,m.employee_id,m.role,m.stat
 const join=" FROM public.organization_memberships m JOIN public.users u ON u.id=m.user_id ";
 async function listTenantEmployees(pool,access,options){
  const {after,limit}=pageOptions(options);
+ const raw=options?.search??"";
+ if(typeof raw!=="string"||raw.length>80||/[\u0000-\u001f\u007f]/.test(raw))throw new EmployeeInputError();
+ const search=raw.trim();
  return transaction(pool,access,["admin"],async(client,context)=>{
   const {rows}=await client.query("SELECT "+fields+",u.status AS account_status"+join+
-   "WHERE m.organization_id=$1 AND m.membership_id>$2 ORDER BY m.membership_id LIMIT $3",[context.organizationId,after,limit+1]);
+   "WHERE m.organization_id=$1 AND m.membership_id>$2 AND ($4='' OR strpos(lower(m.employee_id),lower($4))>0 OR strpos(lower(concat_ws(' ',u.firstname,u.lastname)),lower($4))>0) ORDER BY m.membership_id LIMIT $3",[context.organizationId,after,limit+1,search]);
   const employees=rows.slice(0,limit);return {employees,nextCursor:rows.length>limit?employees.at(-1).membership_id:null};
  });
 }

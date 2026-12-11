@@ -169,6 +169,36 @@ def run():
         assert not js("return document.body.innerText.includes(arguments[0])",fixture["purpose"])
         logout()
 
+        # Product-01: authenticated directory and server paging.
+        login("admin")
+        field("employeeSearch")
+        def register_has(value):
+            return js("return [...document.querySelectorAll('table[aria-label=Employees] tbody tr')].some(r=>r.innerText.includes(arguments[0]))",value)
+        wait(lambda:register_has("directory-01"),"first employee page")
+        assert not register_has("directory-16")
+        click("Next employees")
+        wait(lambda:register_has("directory-16"),"second server employee page")
+        assert not register_has("directory-01")
+        click("Previous employees")
+        wait(lambda:register_has("directory-01"),"previous server employee page")
+        fill("employeeSearch","DIRECTORY-16")
+        click("Search employees")
+        wait(lambda:register_has("directory-16") and not register_has("directory-01"),"literal case-insensitive remote search")
+        fill("employeeSearch","peer-admin")
+        click("Search employees")
+        text_present("No records returned.")
+        click("Clear search")
+        wait(lambda:register_has("directory-01"),"clear search restores first page")
+        logout()
+        login("foreignAdmin")
+        field("employeeSearch")
+        fill("employeeSearch","directory-16")
+        click("Search employees")
+        text_present("No records returned.")
+        assert not register_has("directory-16")
+        logout()
+        print("PRODUCT01_EMPLOYEE_BROWSER_PASSED",flush=True)
+
         # Real tenant-mode layout coverage, separate from the write workflow.
         # Only synthetic fixtures; no login screenshots or browser storage dumps.
         preview_dir=os.environ.get("FMR_TENANT_SCREENSHOT_DIR")
