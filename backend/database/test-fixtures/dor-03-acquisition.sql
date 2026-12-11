@@ -80,7 +80,9 @@ BEGIN
  AND e.event_id=v_event AND e.service_identity=v_owner AND e.transition_version=1 AND e.owner_epoch=1
  AND a.attempt_id=v_attempt AND h.current_attempt=v_attempt AND a.owner_instance=v_owner
  AND s.reservation_id=v_res AND s.state='unbound' AND c.state='retained'
- AND u.state='no-outcome-yet' AND w.state='pending' AND h.owner_epoch=1 AND h.transition_version=1);
+ AND u.state='no-outcome-yet' AND w.state='pending' AND h.owner_epoch=1 AND h.transition_version=1
+ AND h.state='reserved' AND a.state='reserved' AND a.owner_epoch=1 AND a.action='apply-intent'
+ AND c.connection_charge=1 AND c.release_event_id IS NULL AND w.authority_lineage=h.authority_lineage_id);
 END $$;
 REVOKE ALL ON FUNCTION dor.acquire_fixture(text,text,text,text,text,text),dor.observe_fixture(text,text,text,text,text,text) FROM PUBLIC;
 GRANT USAGE ON SCHEMA dor TO fmr_dor_writer_a1,fmr_dor_writer_a2,fmr_dor_writer_b1;
