@@ -1,6 +1,7 @@
 "use strict";
 const {withTenantTransaction}=require("../../middleware/tenant-transaction.js");
 const {validOrganizationId}=require("../../middleware/organization-context.js");
+const {positiveBigintIdSchema}=require("./account-contracts.cjs");
 class EmployeeInputError extends Error {
  constructor(){super("Invalid employee query");this.code="INVALID_EMPLOYEE_INPUT";}
 }
@@ -47,8 +48,10 @@ async function getEmployeeForRoles(pool,access,membershipId,allowedRoles){
 function getTenantEmployee(pool,access,membershipId){
  return getEmployeeForRoles(pool,access,membershipId,["admin","Fleet Manager"]);
 }
-function getAdminTenantEmployee(pool,access,membershipId){
- return getEmployeeForRoles(pool,access,membershipId,["admin"]);
+async function getAdminTenantEmployee(pool,access,membershipId){
+ const id=positiveBigintIdSchema.safeParse(membershipId);
+ if(!id.success)throw new EmployeeInputError();
+ return getEmployeeForRoles(pool,access,id.data,["admin"]);
 }
 async function getOwnTenantMembership(pool,access){
  return transaction(pool,access,allRoles,async(client,context)=>{
