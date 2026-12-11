@@ -30,6 +30,9 @@ async function createFixture(config,options={}){
    (reconciliationSource&&!["before-commit-send","lost-ack"].includes(fault))||
    (reconciliationTarget&&lifecycle))deny();
  }
+ const quarantineAttempt=options.quarantineAttempt;
+ const quarantine=quarantineAttempt!==undefined?require("./dbt-g3-04b4-quarantine-model.cjs"):null;
+ if(quarantine&&!reconciliationTarget)deny();
  let originalBinding,unknownTicket;
  const lifecycleNotes=[];
  function inject(point){if(lifecycle&&fault===point){lifecycleNotes.push("injected:"+point);throw Error("synthetic B2 fixture failure");}}
@@ -162,6 +165,7 @@ async function createFixture(config,options={}){
    if(reconciliationSource&&action!=="lookup")deny();
    // Compare actual freshly authorized runner route, not caller-provided authority.
    if(reconciliationTarget)reconciliation.verify(options.reconciliationTicket,route,action,request);
+   if(quarantine)quarantine.authorize(quarantineAttempt,options.reconciliationTicket,action);
    const sql=action==="apply"?"SELECT dbt_b09.apply_operation($1::bigint,$2::uuid,$3::bigint,$4::integer,$5::bigint,$6::integer)::text AS result":"SELECT dbt_b09.lookup_operation($1::bigint,$2::uuid,$3::bigint,$4::integer,$5::bigint,$6::integer)::text AS result";
    if(identityTracker){
     const checkout=checkoutIdentity.get(c);
@@ -257,7 +261,8 @@ async function createFixture(config,options={}){
  async function reconcile(org,request,proof="proof-"+org){
   if(!reconciliationTarget)deny();
   const grant=await prepareDurable(org,"lookup",request,proof);
-  return reconciliation.interpret(await executeDurable(org,grant,proof));
+  const result=reconciliation.interpret(await executeDurable(org,grant,proof));
+  return quarantine?quarantine.attest(quarantineAttempt,options.reconciliationTicket,result):result;
  }
  // Test-only changes to the simulated global authority, never database roles.
  function changeDurableAuthority(org,state){
