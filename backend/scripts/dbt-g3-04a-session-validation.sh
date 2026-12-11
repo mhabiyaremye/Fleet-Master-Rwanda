@@ -42,6 +42,16 @@ run_fixture(){
 }
 for kind in DATABASE BACKEND_START; do
  restore
+ if test "$kind" = DATABASE; then
+  pattern="database mismatch"
+ else
+  pattern="backend start mismatch"
+ fi
+ control="$RUNNER_TEMP/g3-04a-$kind-positive.tap"
+ run_fixture --test-name-pattern="$pattern" > "$control" 2>&1 || { cat "$control"; exit 1; }
+ grep -Fx '# tests 1' "$control"
+ grep -Fx '# pass 1' "$control"
+ grep -Fx '# fail 0' "$control"
  node - "$source_file" "$kind" <<'JS'
 const fs=require("node:fs"),assert=require("node:assert/strict");
 const [p,k]=process.argv.slice(2),src=fs.readFileSync(p,"utf8");
@@ -64,7 +74,8 @@ JS
  cat "$output"
  grep -Fx "  error: 'Missing expected rejection (denied): $expected'" "$output"
  grep -Fx "  code: 'ERR_ASSERTION'" "$output"
- grep -Fx "  operator: 'rejects'" "$output"
+ grep -Fx "  failureType: 'testCodeFailure'" "$output"
+ grep -Fx "  name: 'AssertionError'" "$output"
  grep -Fx '# tests 1' "$output"
  grep -Fx '# pass 0' "$output"
  grep -Fx '# fail 1' "$output"
@@ -72,6 +83,10 @@ JS
  grep -Fx '# skipped 0' "$output"
  grep -Fx '# todo 0' "$output"
  restore
+ run_fixture --test-name-pattern="$pattern" > "$control" 2>&1 || { cat "$control"; exit 1; }
+ grep -Fx '# tests 1' "$control"
+ grep -Fx '# pass 1' "$control"
+ grep -Fx '# fail 0' "$control"
  cmp "$backup" "$source_file"
  echo "DBT_G3_04_"$kind"_NEGATIVE_CONTROL_VERIFIED"
 done
