@@ -61,6 +61,7 @@ function samePhysical(a:Physical,b:Physical):void{
 }
 export class DisposableSessionIdentity {
   private readonly plans=new Map<object,Binding>();
+  private readonly secretBindings=new WeakMap<Binding,string>();
   private readonly pools=new Map<object,Binding>();
   private readonly seenPools=new WeakSet<object>();
   private readonly active=new Map<object,Lease>();
@@ -80,6 +81,7 @@ export class DisposableSessionIdentity {
       const b=Object.freeze({organizationId:route.organizationId,locatorId:route.locatorId,
         endpointId:route.endpointId,generation,database:name(r.database),login:name(r.login),
         epoch:positive(r.epoch),poolId,applicationName:"fmr:"+poolId+":g"+generation});
+      this.secretBindings.set(b,route.secretReference);
       this.plans.set(b,b);return b;
     }catch{deny();}
   }
@@ -98,14 +100,15 @@ export class DisposableSessionIdentity {
       assertSecretBinding(route,route);
       if(!b||route.environment!=="test"||this.active.size>=this.limit||this.clients.has(c)||
         route.organizationId!==b.organizationId||route.locatorId!==b.locatorId||
-        route.endpointId!==b.endpointId||route.credentialGeneration!==b.generation)deny();
+        route.endpointId!==b.endpointId||route.credentialGeneration!==b.generation||
+        route.secretReference!==this.secretBindings.get(b))deny();
       const m=fields(marker,["environment","organizationId","locatorId","endpointId","organizationStatus","schemaVersion"]);
       if(m.environment!=="test"||m.organizationId!==b.organizationId||m.locatorId!==b.locatorId||
         m.endpointId!==b.endpointId||m.organizationStatus!=="active"||m.schemaVersion!==1)deny();
       const actual=physical(observed);bound(b,actual);
-      // One active lease for an exact endpoint/epoch/PID; aliasing is denied.
+      // Conservative across logical endpoints: same epoch/PID cannot be tracked twice.
       for(const x of this.active.values()){
-        if(x.binding.endpointId===b.endpointId&&x.physical.epoch===actual.epoch&&x.physical.pid===actual.pid)deny();
+        if(x.physical.epoch===actual.epoch&&x.physical.pid===actual.pid)deny();
       }
       const handle=Object.freeze({});
       this.active.set(handle,Object.freeze({pool:p,client:c,binding:b,physical:actual,leaseId:randomUUID()}));
