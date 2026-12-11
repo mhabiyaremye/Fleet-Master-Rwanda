@@ -15,3 +15,7 @@ export function tripPayload(plan,vehicles){
  if(!vehicle||vehicle.status!=="in use"||!vehicle.assignment_id||!vehicle.assigned_membership_id)throw Error("Select a vehicle with an active driver assignment.");
  return {vehicle_id:vehicle.vehicle_id,assignment_id:vehicle.assignment_id,driver_membership_id:vehicle.assigned_membership_id,purpose:plan.purpose,origin:plan.origin,destination:plan.destination,departure_date:plan.departure,return_date:plan.returnDate,estimated_budget:plan.budget};
 }
+
+export function employeeDirectoryPath(search="",after="0"){
+ return "/employees?"+new URLSearchParams({limit:"15",after,search}).toString();
+}
