@@ -1,5 +1,5 @@
 import type { MembershipDecisionInput, OperationalRole } from "../../../../shared/contracts/identity.js";
-import {employeeDetailsPath} from "./employee-details.ts";
+import {employeeDetailsPath} from "./employee-reference.js";
 
 export const operationalRoles:readonly OperationalRole[]=Object.freeze(["Driver","Fleet Manager","Finance Manager"]);
 export function decisionInput(action:unknown,role:unknown):MembershipDecisionInput{
