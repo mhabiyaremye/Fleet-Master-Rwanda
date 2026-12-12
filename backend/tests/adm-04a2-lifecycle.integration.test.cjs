@@ -170,7 +170,21 @@ test("ADM04A2 preserves custody and historical records; blocks nonterminal trips
  const history=()=>rows("SELECT * FROM public.vehicle_assignment_history WHERE assignment_id=$1",[h]);
  const journey=()=>rows("SELECT * FROM public.trips WHERE trip_id=$1",[trip]);
  const initial=await history(),j=await journey();
- deny(await run(custody),"MEMBERSHIP_CUSTODY_CONFLICT");assert.deepEqual(await history(),initial);assert.deepEqual(await journey(),j);
+ // Even a caller-supplied foreign GUC cannot hide target custody; restore it.
+ const scoped=await executor.connect();
+ try{
+  await scoped.query("BEGIN");
+  await scoped.query("SELECT set_config('fmr.organization_id',$1,true)",[B]);
+  deny((await scoped.query(transition,args(custody))).rows[0].result,"MEMBERSHIP_CUSTODY_CONFLICT");
+  assert.equal((await scoped.query("SELECT current_setting('fmr.organization_id',true) AS scope")).rows[0].scope,B);
+  await scoped.query("ROLLBACK");
+  await scoped.query("BEGIN");
+  const beforeScope=(await scoped.query("SELECT NULLIF(current_setting('fmr.organization_id',true),'') AS scope")).rows[0].scope;
+  assert.equal(beforeScope,null);
+  deny((await scoped.query(transition,args(custody))).rows[0].result,"MEMBERSHIP_CUSTODY_CONFLICT");
+  assert.equal((await scoped.query("SELECT NULLIF(current_setting('fmr.organization_id',true),'') AS scope")).rows[0].scope,beforeScope);
+ }finally{try{await scoped.query("ROLLBACK");}finally{scoped.release();}}
+ assert.deepEqual(await history(),initial);assert.deepEqual(await journey(),j);
  // Synthetic owner fixture resolves custody, not the lifecycle function.
  await owner.query("UPDATE public.vehicle_assignment_history SET unassigned_at=clock_timestamp() WHERE assignment_id=$1",[h]);
  await owner.query("UPDATE public.vehicles SET assigned_driver_id=NULL,assigned_membership_id=NULL,status='available' WHERE vehicle_id=$1",[v]);
