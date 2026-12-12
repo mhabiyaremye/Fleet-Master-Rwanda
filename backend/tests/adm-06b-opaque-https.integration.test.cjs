@@ -31,6 +31,11 @@ const close=async s=>{if(s?.listening)await new Promise(ok=>s.close(ok));};
 before(async()=>{
  assert.deepEqual((await rows("SELECT current_database() AS db,session_user AS login"))[0],{db:"fleet_master_assignment_test",login:"fleet_master_ci"});
  await assertTenantRuntime(runtime);verified=true;
+ // Prior ADM06A suite ended with zero outstanding leases. Reset synthetic
+ // admission key only at this explicit fixture boundary, never on live paths.
+ assert.equal((await admission.pool.query("SELECT count(*)::int AS n FROM fmr_auth_admission.leases")).rows[0].n,0);
+ await admission.pool.query("DELETE FROM fmr_auth_admission.buckets");
+ await admission.pool.query("UPDATE fmr_auth_admission.guard SET key_fingerprint=NULL");
  user=(await rows("INSERT INTO public.users(email,password,role,status) VALUES($1,$2,'Driver','approved') RETURNING id",[email,await bcrypt.hash(password,10)]))[0].id;
  const org=async s=>(await rows("INSERT INTO public.organizations(display_name,slug,status) VALUES('Opaque CI fixture',$1,'active') RETURNING organization_id",[tag+"-"+s]))[0].organization_id;
  A=await org("a");B=await org("b");
@@ -117,14 +122,15 @@ test("ADM06B TLS admission, real credential verification and digest-only cookie 
  assert.equal(r.expires_at-r.created_at,28800000);assert.equal(r.created_at.getTime(),r.last_activity_at.getTime());
  assert.equal(s.body.profile.role,"Fleet Manager");
  assert.equal((await request(root+"/me",{headers:{Cookie:"__Host-fmr_session="+r.token_digest.toString("base64url")}})).status,401);
- await login(credentials(A,{password:"incorrect"}));
+ assert.equal((await login(credentials(A,{password:"incorrect"}))).status,401);
+ assert.equal((await login(credentials(A,{password:"incorrect"}))).status,401);
  const limited=await login();assert.equal(limited.status,429);assert.ok(Number(limited.headers["retry-after"])>=1);
- assert.equal(verifyCalls,5);assert.equal(await total(),1);
+ assert.equal(verifyCalls,6);assert.equal(await total(),1);
  console.log("ADM06B_TLS_ADMISSION_DIGEST_VERIFIED");
 });
 test("ADM06B CSRF, version, bearer rejection and real tenant transaction isolation",async()=>{
  const s=session(await login()),r=await record(s);
- await owner.query("UPDATE public.user_sessions SET created_at=clock_timestamp()-interval '1 hour',expires_at=clock_timestamp()+interval '7 hours',last_activity_at=clock_timestamp()-interval '9 minutes' WHERE id=$1",[r.id]);
+ await owner.query("WITH t AS (SELECT clock_timestamp() AS n) UPDATE public.user_sessions SET created_at=t.n-interval '1 hour',expires_at=t.n+interval '7 hours',last_activity_at=t.n-interval '9 minutes' FROM t WHERE id=$1",[r.id]);
  const baseline=await record(s);
  assert.equal((await me(s)).status,200);
  const get=await request(vehicles,{headers:proof(s)});assert.equal(get.status,200);assert.deepEqual(get.body.rows,[{vehicle_id:va,make:"Synthetic"}]);
@@ -149,7 +155,7 @@ test("ADM06B live membership, role, organization and idle/absolute expiration ov
  try{assert.equal((await me(s)).body.profile.role,"Driver");assert.equal((await request(vehicles,{headers:proof(s)})).status,403);}finally{await owner.query("UPDATE public.organization_memberships SET role='Fleet Manager' WHERE membership_id=$1",[memberA]);}
  await owner.query("UPDATE public.organization_memberships SET status='deactivated' WHERE membership_id=$1",[memberA]);
  try{assert.equal((await me(s)).status,401);assert.equal((await request(vehicles,{headers:proof(s)})).status,401);}finally{await owner.query("UPDATE public.organization_memberships SET status='approved' WHERE membership_id=$1",[memberA]);}
- await owner.query("UPDATE public.organizations SET status='inactive' WHERE organization_id=$1",[A]);
+ await owner.query("UPDATE public.organizations SET status='suspended' WHERE organization_id=$1",[A]);
  try{assert.equal((await me(s)).status,401);}finally{await owner.query("UPDATE public.organizations SET status='active' WHERE organization_id=$1",[A]);}
  await owner.query("WITH t AS (SELECT clock_timestamp() AS n) UPDATE public.user_sessions SET created_at=t.n-interval '1 hour',expires_at=t.n+interval '7 hours',last_activity_at=t.n-interval '10 minutes 1 second' FROM t WHERE id=$1",[r.id]);
  assert.equal((await me(s)).status,401);assert.equal((await request(vehicles,{method:"POST",headers:proof(s),body:{vehicleId:va}})).status,401);
