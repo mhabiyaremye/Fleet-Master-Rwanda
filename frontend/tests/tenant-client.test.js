@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {tenantRequest,tripPayload,employeeDirectoryPath} from "../src/features/tenant/tenant-client.js";
+import {tenantRequest,tripPayload,employeeDirectoryPath,parseEmployeeSummary} from "../src/features/tenant/tenant-client.js";
 import {employeeDetailsPath,parseEmployeeDetail} from "../src/features/tenant/employee-details.ts";
 test("tenant client scopes endpoint and sends authenticated JSON",async()=>{
  const result=await tenantRequest(async(path,options)=>{assert.equal(path,"/api/tenant/trips");assert.equal(options.headers.Authorization,"Bearer synthetic");assert.equal(JSON.parse(options.body).purpose,"Trip");return new Response(JSON.stringify({success:true,trip:{trip_id:"1"}}));},"synthetic","/trips",{method:"POST",body:{purpose:"Trip"}});
@@ -116,4 +116,18 @@ test("membership confirmation does not clear uncertainty on ambiguous HTTP respo
   assert.equal(await readDecision(bad,{action:"reject"},409),"unknown");
  }
  assert.equal(await readDecision({success:false,code:"MEMBERSHIP_STATE_CONFLICT"},{action:"reject"},409),"denied");
+});
+
+test("employee directory filters only exact membership statuses without changing literal search or bigint cursor",()=>{
+ for(const status of ["pending","approved","deactivated","rejected"]){
+  const url=new URL(employeeDirectoryPath("A&B","9007199254740993",status),"https://fixture.invalid");
+  assert.deepEqual(Object.fromEntries(url.searchParams),{limit:"15",after:"9007199254740993",search:"A&B",status});
+ }
+ for(const status of ["all","",null,["pending"],"Approved","approved&organizationId=2"])assert.throws(()=>employeeDirectoryPath("","0",status),/Invalid membership status/);
+});
+test("employee summary requires exact tenant identity and lossless internally consistent counts",()=>{
+ const valid={organizationId:"9007199254740993",total:"9007199254740995",pending:"1",approved:"9007199254740993",deactivated:"0",rejected:"1"};
+ assert.deepEqual(parseEmployeeSummary(valid,valid.organizationId),valid);
+ for(const bad of [null,{...valid,organizationId:"2"},{...valid,total:"1"},{...valid,total:Number(valid.total)},{...valid,pending:"01"},{...valid,approved:"9223372036854775808"},{...valid,rejected:undefined},{...valid,extra:"0"}])assert.throws(()=>parseEmployeeSummary(bad,valid.organizationId),/Invalid employee summary/);
+ assert.throws(()=>parseEmployeeSummary({...valid,organizationId:"01"},"01"),/Invalid employee summary/);
 });

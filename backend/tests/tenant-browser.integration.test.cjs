@@ -45,9 +45,47 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   fixture.pendingReject=await member(a,"pending-rejection",null,"Pending Rejection","pending");
   fixture.pendingUnknown=await member(a,"pending-unknown",null,"Pending Unknown","pending");
   fixture.pendingPeer=await member(b,"pending-peer",null,"Pending Peer","pending");
+  fixture.deactivated=await member(a,"inactive-employee","Driver","Inactive Employee","deactivated");
   // Actual HTTP boundary checks with independently obtained sessions.
   async function login(record){const response=await fetch(origin+"/api/tenant/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:record.email,password,organizationId:record.organizationId})});assert.equal(response.status,200);return (await response.json()).token;}
   const adminToken=await login(fixture.admin),fleetToken=await login(fixture.fleet),peerToken=await login(fixture.foreignAdmin);
+  async function get(path,token,expected=200){
+   const response=await fetch(origin+"/api/tenant"+path,{headers:token?{Authorization:"Bearer "+token}:{}});
+   assert.equal(response.status,expected,path);assert.equal(response.headers.get("cache-control"),"no-store");return response.json();
+  }
+  // Independent owner-side aggregate is the oracle, never the HTTP count.
+  async function expectedSummary(organizationId){
+   const {rows}=await pool.query("SELECT status,count(*)::text AS n FROM public.organization_memberships WHERE organization_id=$1 GROUP BY status",[organizationId]);
+   const counts={organizationId,total:"0",pending:"0",approved:"0",deactivated:"0",rejected:"0"};
+   for(const row of rows){assert.ok(Object.hasOwn(counts,row.status));counts[row.status]=row.n;counts.total=String(BigInt(counts.total)+BigInt(row.n));}
+   return counts;
+  }
+  async function checkSummary(token,organizationId,path="/employees/summary"){
+   assert.deepEqual(await get(path,token),{success:true,summary:await expectedSummary(organizationId)});
+  }
+  await checkSummary(adminToken,a);
+  await checkSummary(peerToken,b,"/employees/summary?organizationId="+a);
+  await get("/employees/summary",null,401);
+  await get("/employees/summary",fleetToken,403);
+  await get("/employees?status=pending",fleetToken,403);
+  for(const query of ["status=all","status=","status=approved&status=pending","status=Approved"]) {
+   await get("/employees?"+query,adminToken,400);
+  }
+  for(const status of ["pending","approved","deactivated","rejected"]){
+   let after="0",ids=[];
+   do{
+    const result=await get("/employees?limit=2&status="+status+"&after="+after,adminToken);
+    assert.ok(result.employees.length<=2);
+    assert.ok(result.employees.every(row=>row.status===status&&BigInt(row.membership_id)>BigInt(after)));
+    ids.push(...result.employees.map(row=>row.membership_id));after=result.nextCursor;
+   }while(after!==null);
+   const expected=(await pool.query("SELECT membership_id::text AS id FROM public.organization_memberships WHERE organization_id=$1 AND status=$2 ORDER BY membership_id",[a,status])).rows.map(row=>row.id);
+   assert.deepEqual(ids,expected);
+  }
+  assert.equal((await get("/employees?status=pending&search=directory-16",adminToken)).employees.length,0);
+  assert.equal((await get("/employees?status=approved&search=directory-16",adminToken)).employees[0].membership_id,fixture.directoryTarget.membershipId);
+  assert.equal((await get("/employees?status=pending&search=pending-approval&organizationId="+a,peerToken)).employees.length,0);
+  console.log("ADM03_EMPLOYEE_SUMMARY_HTTP_VERIFIED");
   async function post(id,body,token,expected){
    const response=await fetch(origin+"/api/tenant/employees/"+id+"/decision",{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify(body)});
    assert.equal(response.status,expected);assert.equal(response.headers.get("cache-control"),"no-store");return response.json();
@@ -66,11 +104,11 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   console.log("PRODUCT03D_MEMBERSHIP_HTTP_DENIALS_VERIFIED");
   await new Promise((resolve,reject)=>{
    const child=spawn("python3",[path.resolve(__dirname,"../../frontend/tests/browser/tenant_workflow.py")],{env:Object.fromEntries([...Object.entries(process.env).filter(([key])=>!["db_password","DB_PASSWORD","TEST_TENANT_RUNTIME_PASSWORD","TEST_MEMBERSHIP_EXECUTOR_PASSWORD","JWT_SECRET"].includes(key)),["FMR_BROWSER_FIXTURE",JSON.stringify(fixture)]]),stdio:["ignore","pipe","inherit"]});
-   let passed=false,responsive=false,directory=false,details=false,decisions=false,output="";
-   child.stdout.on("data",chunk=>{output+=chunk.toString();if(output.includes("TENANT_BROWSER_WORKFLOW_PASSED"))passed=true;if(output.includes("TENANT_RESPONSIVE_CHECKS_PASSED 36"))responsive=true;if(output.includes("PRODUCT01_EMPLOYEE_BROWSER_PASSED"))directory=true;if(output.includes("PRODUCT02_EMPLOYEE_BROWSER_PASSED"))details=true;if(output.includes("PRODUCT03D_MEMBERSHIP_BROWSER_PASSED"))decisions=true;});
+   let passed=false,responsive=false,directory=false,details=false,decisions=false,overview=false,output="";
+   child.stdout.on("data",chunk=>{output+=chunk.toString();if(output.includes("TENANT_BROWSER_WORKFLOW_PASSED"))passed=true;if(output.includes("TENANT_RESPONSIVE_CHECKS_PASSED 36"))responsive=true;if(output.includes("PRODUCT01_EMPLOYEE_BROWSER_PASSED"))directory=true;if(output.includes("PRODUCT02_EMPLOYEE_BROWSER_PASSED"))details=true;if(output.includes("PRODUCT03D_MEMBERSHIP_BROWSER_PASSED"))decisions=true;if(output.includes("ADM03_OVERVIEW_BROWSER_PASSED"))overview=true;});
    const timer=setTimeout(()=>child.kill("SIGKILL"),420000);
    child.once("error",e=>{clearTimeout(timer);reject(e);});
-   child.once("close",code=>{clearTimeout(timer);if(code===0&&passed&&responsive&&directory&&details&&decisions){console.log("PRODUCT02_EMPLOYEE_BROWSER_VERIFIED");console.log("PRODUCT01_EMPLOYEE_BROWSER_VERIFIED");console.log("TENANT_RESPONSIVE_CHECKS_VERIFIED 36");resolve();}else reject(Error("Real browser workflow failed (exit "+code+")"));});
+   child.once("close",code=>{clearTimeout(timer);if(code===0&&passed&&responsive&&directory&&details&&decisions&&overview){console.log("ADM03_OVERVIEW_BROWSER_VERIFIED");console.log("PRODUCT02_EMPLOYEE_BROWSER_VERIFIED");console.log("PRODUCT01_EMPLOYEE_BROWSER_VERIFIED");console.log("TENANT_RESPONSIVE_CHECKS_VERIFIED 36");resolve();}else reject(Error("Real browser workflow failed (exit "+code+")"));});
   });
   const {rows:[trip]}=await pool.query("SELECT trip_id,status,organization_id::text AS organization_id FROM public.trips WHERE organization_id=$1 AND purpose=$2",[a,fixture.purpose]);
   assert.equal(trip.status,"completed");assert.equal(trip.organization_id,a);
@@ -92,6 +130,8 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   assert.deepEqual((await pool.query("SELECT status,role FROM public.users WHERE id=ANY($1::int[]) ORDER BY id",[[fixture.pendingApprove.userId,fixture.pendingReject.userId,fixture.pendingUnknown.userId,fixture.pendingPeer.userId]])).rows,Array.from({length:4},()=>({status:"approved",role:"admin"})));
   await post(fixture.pendingApprove.membershipId,{action:"reject"},adminToken,409);
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM fmr_membership.decisions WHERE organization_id=ANY($1::bigint[])",[orgs])).rows[0].n,2);
+  await checkSummary(adminToken,a);await checkSummary(peerToken,b);
+  console.log("ADM03_EMPLOYEE_SUMMARY_DATABASE_VERIFIED");
   console.log("PRODUCT03D_MEMBERSHIP_BROWSER_DATABASE_VERIFIED");
   console.log("TENANT_BROWSER_DATABASE_VERIFIED");
  }finally{

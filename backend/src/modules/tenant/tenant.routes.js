@@ -53,7 +53,8 @@ router.get("/vehicles",endpoint((r,a)=>vehicles.listTenantVehicles(pool,a,page(r
 router.get("/vehicles/:vehicleId",endpoint((r,a)=>vehicles.getTenantVehicle(pool,a,r.params.vehicleId),{key:"vehicle"}));
 router.post("/vehicles",endpoint((r,a)=>vehicles.createTenantVehicle(pool,a,r.body),{status:201,key:"vehicle"}));
 router.get("/drivers",endpoint((r,a)=>employees.listTenantDrivers(pool,a,page(r))));
-router.get("/employees",endpoint((r,a)=>employees.listTenantEmployees(pool,a,{...page(r),search:r.query.search})));
+router.get("/employees",endpoint((r,a)=>employees.listTenantEmployees(pool,a,{...page(r),search:r.query.search,status:r.query.status})));
+router.get("/employees/summary",endpoint((r,a)=>employees.getTenantEmployeeSummary(pool,a),{key:"summary"}));
 router.get("/employees/:membershipId",endpoint(async(r,a)=>{
  const employee=await employees.getAdminTenantEmployee(pool,a,r.params.membershipId);
  return employee===null?null:{employee,...(r.app.locals.membershipExecutor?{membershipDecisionEnabled:true}:{})};

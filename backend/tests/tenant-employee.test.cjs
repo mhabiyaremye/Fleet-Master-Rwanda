@@ -15,3 +15,8 @@ test("employee search rejects non-string oversized and control input before acqu
  const pool={connect(){throw Error("Unexpected connection");}};
  for(const search of [42,["a"],{}, "a".repeat(81),"x\u0000","a\nb"])await assert.rejects(listTenantEmployees(pool,{}, {search}),EmployeeInputError);
 });
+
+ test("employee status filter rejects unknown, ambiguous and non-string values before acquiring clients",async()=>{
+ const pool={connect(){throw Error("Unexpected connection");}};
+ for(const status of ["", "all","Approved","approved OR true",42,null,["pending","approved"],{}])await assert.rejects(listTenantEmployees(pool,{}, {status}),EmployeeInputError);
+});

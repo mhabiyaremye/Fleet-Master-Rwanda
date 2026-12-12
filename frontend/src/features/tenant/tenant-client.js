@@ -16,6 +16,24 @@ export function tripPayload(plan,vehicles){
  return {vehicle_id:vehicle.vehicle_id,assignment_id:vehicle.assignment_id,driver_membership_id:vehicle.assigned_membership_id,purpose:plan.purpose,origin:plan.origin,destination:plan.destination,departure_date:plan.departure,return_date:plan.returnDate,estimated_budget:plan.budget};
 }
 
-export function employeeDirectoryPath(search="",after="0"){
- return "/employees?"+new URLSearchParams({limit:"15",after,search}).toString();
+export const membershipStatuses=Object.freeze(["pending","approved","deactivated","rejected"]);
+export function employeeDirectoryPath(search="",after="0",status){
+ const params=new URLSearchParams({limit:"15",after,search});
+ if(status!==undefined){
+  if(!membershipStatuses.includes(status))throw Error("Invalid membership status.");
+  params.set("status",status);
+ }
+ return "/employees?"+params.toString();
+}
+
+// PostgreSQL count(*) is bigint: preserve exact decimal strings through the UI.
+export function parseEmployeeSummary(value,organizationId){
+ const keys=["organizationId","total",...membershipStatuses];
+ if(!value||typeof value!=="object"||Array.isArray(value)||Object.keys(value).length!==keys.length||
+    !keys.every(k=>Object.hasOwn(value,k))||typeof organizationId!=="string"||
+    !/^[1-9]\d{0,18}$/.test(organizationId)||BigInt(organizationId)>9223372036854775807n||
+    value.organizationId!==organizationId||
+    !keys.slice(1).every(k=>typeof value[k]==="string"&&/^(0|[1-9]\d{0,18})$/.test(value[k])&&BigInt(value[k])<=9223372036854775807n)||
+    membershipStatuses.reduce((sum,k)=>sum+BigInt(value[k]),0n)!==BigInt(value.total))throw Error("Invalid employee summary.");
+ return Object.fromEntries(keys.map(k=>[k,value[k]]));
 }

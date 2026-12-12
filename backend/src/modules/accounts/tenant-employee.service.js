@@ -22,10 +22,24 @@ async function listTenantEmployees(pool,access,options){
  const raw=options?.search??"";
  if(typeof raw!=="string"||raw.length>80||/[\u0000-\u001f\u007f]/.test(raw))throw new EmployeeInputError();
  const search=raw.trim();
+ const status=options?.status===undefined?null:options.status;
+ if(status!==null&&!["pending","approved","rejected","deactivated"].includes(status)||options?.status===null)throw new EmployeeInputError();
  return transaction(pool,access,["admin"],async(client,context)=>{
   const {rows}=await client.query("SELECT "+fields+",u.status AS account_status"+join+
-   "WHERE m.organization_id=$1 AND m.membership_id>$2 AND ($4='' OR strpos(lower(m.employee_id),lower($4))>0 OR strpos(lower(concat_ws(' ',u.firstname,u.lastname)),lower($4))>0) ORDER BY m.membership_id LIMIT $3",[context.organizationId,after,limit+1,search]);
+   "WHERE m.organization_id=$1 AND m.membership_id>$2 AND ($4='' OR strpos(lower(m.employee_id),lower($4))>0 OR strpos(lower(concat_ws(' ',u.firstname,u.lastname)),lower($4))>0) AND ($5::text IS NULL OR m.status=$5) ORDER BY m.membership_id LIMIT $3",[context.organizationId,after,limit+1,search,status]);
   const employees=rows.slice(0,limit);return {employees,nextCursor:rows.length>limit?employees.at(-1).membership_id:null};
+ });
+}
+// Aggregate the full organization register, not a page or global account status.
+async function getTenantEmployeeSummary(pool,access){
+ return transaction(pool,access,["admin"],async(client,context)=>{
+  const {rows:[counts]}=await client.query(`SELECT count(*)::text AS total,
+   (count(*) FILTER (WHERE status='pending'))::text AS pending,
+   (count(*) FILTER (WHERE status='approved'))::text AS approved,
+   (count(*) FILTER (WHERE status='deactivated'))::text AS deactivated,
+   (count(*) FILTER (WHERE status='rejected'))::text AS rejected
+   FROM public.organization_memberships WHERE organization_id=$1`,[context.organizationId]);
+  return {organizationId:context.organizationId,...counts};
  });
 }
 async function listTenantDrivers(pool,access,options){
@@ -60,4 +74,4 @@ async function getOwnTenantMembership(pool,access){
   return rows[0]??null;
  });
 }
-module.exports={listTenantEmployees,listTenantDrivers,getTenantEmployee,getAdminTenantEmployee,getOwnTenantMembership,EmployeeInputError};
+module.exports={getTenantEmployeeSummary,listTenantEmployees,listTenantDrivers,getTenantEmployee,getAdminTenantEmployee,getOwnTenantMembership,EmployeeInputError};
