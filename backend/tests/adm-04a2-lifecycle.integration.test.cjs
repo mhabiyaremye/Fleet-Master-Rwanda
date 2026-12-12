@@ -18,7 +18,7 @@ const tag=randomUUID().replaceAll("-","").slice(0,16),orgs=[],users=[];
 const rows=async(q,p=[]) => (await owner.query(q,p)).rows;
 const transition="SELECT fmr_membership.transition_lifecycle($1,$2,$3,$4,$5,$6,$7) AS result";
 const read="SELECT fmr_membership.read_lifecycle($1,$2,$3,$4,$5) AS result";
-let A,B,admin,other,peer,target,shared,rollback,race,expiry,custody,legacy,pending,nonadmin,verified=false;
+let A,B,admin,other,peer,target,shared,rollback,race,expiry,custody,legacy,pending,nonadmin,loginRace,verified=false;
 async function org(suffix){
  const [{organization_id:id}]=await rows("INSERT INTO public.organizations(display_name,slug,status) VALUES('Lifecycle fixture',$1,'active') RETURNING organization_id",[tag+"-"+suffix]);orgs.push(id);return id;
 }
@@ -49,7 +49,7 @@ before(async()=>{
  nonadmin=await member(A,"nonadmin");target=await member(A,"target",{exactId:"9007199254741993"});
  shared=await member(B,"target",{user:target.user});rollback=await member(A,"rollback");race=await member(A,"race");
  expiry=await member(A,"expiry");custody=await member(A,"custody");legacy=await member(A,"legacy",{status:"deactivated"});
- pending=await member(A,"pending",{role:null,status:"pending"});
+ pending=await member(A,"pending",{role:null,status:"pending"});loginRace=await member(A,"login-race");
  for(const m of [admin,other,peer,nonadmin,target,shared,rollback,race,expiry,custody,legacy])m.sid=await session(m);
 });
 after(async()=>{try{
@@ -140,6 +140,27 @@ test("ADM04A2 expiry during observed target lock wait rolls back all effects",{t
   const [v]=await settled;assert.equal(v.status,"rejected");assert.equal(v.reason.code,"FM001");
   assert.deepEqual(await state(expiry),m);assert.deepEqual(await sessions(expiry),s);assert.deepEqual(await events(expiry),[]);
  }finally{try{await blocker.query("ROLLBACK");}finally{blocker.release();if(pending)await Promise.allSettled([pending]);}}
+});
+test("ADM04A2 concurrent login is revoked or denied across the membership lock",{timeout:15000},async()=>{
+ const issuer=await owner.connect();let pending;
+ try{
+  await issuer.query("BEGIN");
+  const issued=await createOrganizationSession(issuer,{verifiedUserId:loginRace.user,organizationId:A});assert.ok(issued);
+  const pid=(await executor.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+  pending=run(loginRace);const settled=Promise.allSettled([pending]);
+  await awaitBlocked([pid]);await issuer.query("COMMIT");
+  const [r]=await settled;assert.equal(r.status,"fulfilled");assert.equal(r.value.ok,true);assert.equal(r.value.revokedSessions,"1");assert.equal(await authority(loginRace,issued.sid),null);
+  assert.equal((await run(loginRace,admin,"reactivate","1")).ok,true);
+  const mutator=await executor.connect();
+  try{
+   await mutator.query("BEGIN");
+   const result=(await mutator.query(transition,args(loginRace,admin,"deactivate","2"))).rows[0].result;assert.equal(result.ok,true);
+   const issuerPid=(await issuer.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+   pending=createOrganizationSession(issuer,{verifiedUserId:loginRace.user,organizationId:A});const next=Promise.allSettled([pending]);
+   await awaitBlocked([issuerPid]);await mutator.query("COMMIT");
+   const [v]=await next;assert.equal(v.status,"fulfilled");assert.equal(v.value,null);
+  }finally{try{await mutator.query("ROLLBACK");}finally{mutator.release();if(pending)await Promise.allSettled([pending]);}}
+ }finally{try{await issuer.query("ROLLBACK");}finally{issuer.release();if(pending)await Promise.allSettled([pending]);}}
 });
 test("ADM04A2 preserves custody and historical records; blocks nonterminal trips",async()=>{
  const [u]=await rows("SELECT employee_id FROM public.users WHERE id=$1",[custody.user]);
