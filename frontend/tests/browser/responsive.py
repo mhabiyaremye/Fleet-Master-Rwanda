@@ -209,9 +209,15 @@ def assert_admin_mobile_scroll(js,cdp,label):
         sidebar:!!document.querySelector('.fmr-dashboard__sidebar')};
     """)
     assert state["range"]>80 and state["overflow"]=="visible" and not state["sidebar"],(label,state)
-    # Mobile emulation uses touch gestures; document remains the scroll surface.
-    cdp("Input.synthesizeScrollGesture",{"x":state["x"],"y":state["y"],"yDistance":-80,"speed":500,"gestureSourceType":"touch"})
-    until(lambda:js("return scrollY>0"),label+" mobile document scroll")
+    # Device metrics alone do not enable touch. Earlier legacy hover checks
+    # explicitly disable it, so configure and verify the input precondition.
+    cdp("Emulation.setTouchEmulationEnabled",{"enabled":True,"maxTouchPoints":1})
+    try:
+        assert js("return navigator.maxTouchPoints>0"),(label,"touch emulation inactive")
+        cdp("Input.synthesizeScrollGesture",{"x":state["x"],"y":state["y"],"yDistance":-80,"speed":500,"gestureSourceType":"touch"})
+        until(lambda:js("return scrollY>0"),label+" mobile document scroll")
+    finally:
+        cdp("Emulation.setTouchEmulationEnabled",{"enabled":False})
     assert js("return document.querySelector('#dashboard-main').scrollTop===0"),(label,"nested mobile scroll")
     js("window.scrollTo(0,document.scrollingElement.scrollHeight)")
     assert js("return document.querySelector('footer[aria-label=\"Product ownership\"]').getBoundingClientRect().bottom<=innerHeight+1"),(label,"mobile footer unreachable")
