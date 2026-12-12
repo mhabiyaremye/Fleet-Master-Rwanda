@@ -1,7 +1,7 @@
 "use strict";
 const {test}=require("node:test");
 const assert=require("node:assert/strict");
-const {randomBytes}=require("node:crypto");
+const {randomBytes,randomUUID}=require("node:crypto");
 const {spawn}=require("node:child_process");
 const path=require("node:path");
 test("real Chromium tenant workflow persists records and isolates organizations",async()=>{
@@ -13,7 +13,7 @@ test("real Chromium tenant workflow persists records and isolates organizations"
  assert.equal(process.env.db_name,"fleet_master_assignment_test");
  process.env.JWT_SECRET=randomBytes(48).toString("hex");
  process.env.TENANT_ONLY_MODE="true";process.env.SERVE_FRONTEND="true";
- process.env.PRODUCT03D_INTEGRATION="true";
+ process.env.PRODUCT03D_INTEGRATION="true";process.env.ADM04B_INTEGRATION="true";
  process.env.TEST_MEMBERSHIP_EXECUTOR_PASSWORD="ci_only_membership_executor";
  assert.ok(process.env.TEST_TENANT_RUNTIME_PASSWORD,"Dedicated test runtime password required");
  const {Pool}=require("pg");
@@ -102,13 +102,49 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   const untouched=(await pool.query("SELECT count(*)::int AS n FROM fmr_membership.decisions WHERE organization_id=ANY($1::bigint[])",[orgs])).rows[0].n;
   assert.equal(untouched,0);
   console.log("PRODUCT03D_MEMBERSHIP_HTTP_DENIALS_VERIFIED");
+  const lifePath=id=>"/employees/"+id+"/lifecycle";
+  const lifePost=async(id,body,token,status)=>{
+   const response=await fetch(origin+"/api/tenant"+lifePath(id),{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify(body)});
+   assert.equal(response.status,status);assert.equal(response.headers.get("cache-control"),"no-store");return response.json();
+  };
+  const lifeBody={action:"deactivate",expectedVersion:"0",operationId:randomUUID()};
+  const target=fixture.directoryTarget.membershipId;
+  const targetToken=await login(fixture.directoryTarget);
+  assert.equal((await get(lifePath(target),adminToken)).lifecycle.version,"0");
+  await get(lifePath(target),null,401);await get(lifePath(target),fleetToken,403);await get(lifePath(target),peerToken,404);
+  await lifePost(target,lifeBody,null,401);await lifePost(target,lifeBody,fleetToken,403);await lifePost(target,lifeBody,peerToken,404);
+  await lifePost(fixture.admin.membershipId,lifeBody,adminToken,403);
+  for(const body of [{...lifeBody,organizationId:b},{...lifeBody,expectedVersion:0},{...lifeBody,operationId:"not-a-uuid"},{...lifeBody,action:"delete"},{...lifeBody,expectedVersion:"01"}])await lifePost(target,body,adminToken,400);
+  const lifecycleSnapshot=async()=>({
+   memberships:(await pool.query("SELECT * FROM public.organization_memberships WHERE organization_id=ANY($1::bigint[]) ORDER BY membership_id",[orgs])).rows,
+   targetSessions:(await pool.query("SELECT * FROM public.user_sessions WHERE organization_id=$1 AND membership_id=$2 ORDER BY id",[a,target])).rows,
+   events:(await pool.query("SELECT * FROM fmr_membership.lifecycle_events WHERE organization_id=ANY($1::bigint[]) ORDER BY organization_id,target_membership_id,version",[orgs])).rows
+  });
+  const versionBefore=await lifecycleSnapshot();
+  for(const action of ["deactivate","reactivate"]){
+   for(const expectedVersion of ["abc","NaN",""," ","-1","-0","+1","01","00","1.0","1e3","0x10","0b1"," 1","1 ","1\n","\t1","١","9223372036854775807","9223372036854775808","9".repeat(1000),0,1,-1,null,undefined,{},["0"],true]){
+    assert.deepEqual(await lifePost(target,{...lifeBody,action,expectedVersion},adminToken,400),{success:false,code:"INVALID_MEMBERSHIP_LIFECYCLE"});
+   }
+  }
+  assert.deepEqual(await lifecycleSnapshot(),versionBefore);
+  console.log("ADM04B_VERSION_VALIDATION_HTTP_DATABASE_VERIFIED");
+  await lifePost(target,{...lifeBody,expectedVersion:"1"},adminToken,409);
+  await get(lifePath(target)+"?organizationId="+b,adminToken,400);
+  await get(lifePath(target)+"/operations/"+lifeBody.operationId,adminToken,404);
+  // Mounted route must fail closed when the extra integration flag is disabled.
+  process.env.ADM04B_INTEGRATION="false";
+  try{await get(lifePath(target),adminToken,404);await lifePost(target,lifeBody,adminToken,404);
+   assert.equal((await get("/employees/"+target,adminToken)).membershipLifecycleEnabled,undefined);
+  }finally{process.env.ADM04B_INTEGRATION="true";}
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM fmr_membership.lifecycle_events WHERE organization_id=ANY($1::bigint[])",[orgs])).rows[0].n,0);
+  console.log("ADM04B_LIFECYCLE_HTTP_DENIALS_VERIFIED");
   await new Promise((resolve,reject)=>{
    const child=spawn("python3",[path.resolve(__dirname,"../../frontend/tests/browser/tenant_workflow.py")],{env:Object.fromEntries([...Object.entries(process.env).filter(([key])=>!["db_password","DB_PASSWORD","TEST_TENANT_RUNTIME_PASSWORD","TEST_MEMBERSHIP_EXECUTOR_PASSWORD","JWT_SECRET"].includes(key)),["FMR_BROWSER_FIXTURE",JSON.stringify(fixture)]]),stdio:["ignore","pipe","inherit"]});
-   let passed=false,responsive=false,directory=false,details=false,decisions=false,overview=false,output="";
-   child.stdout.on("data",chunk=>{output+=chunk.toString();if(output.includes("TENANT_BROWSER_WORKFLOW_PASSED"))passed=true;if(output.includes("TENANT_RESPONSIVE_CHECKS_PASSED 36"))responsive=true;if(output.includes("PRODUCT01_EMPLOYEE_BROWSER_PASSED"))directory=true;if(output.includes("PRODUCT02_EMPLOYEE_BROWSER_PASSED"))details=true;if(output.includes("PRODUCT03D_MEMBERSHIP_BROWSER_PASSED"))decisions=true;if(output.includes("ADM03_OVERVIEW_BROWSER_PASSED"))overview=true;});
+   let passed=false,responsive=false,directory=false,details=false,decisions=false,overview=false,lifecycle=false,output="";
+   child.stdout.on("data",chunk=>{output+=chunk.toString();if(output.includes("TENANT_BROWSER_WORKFLOW_PASSED"))passed=true;if(output.includes("TENANT_RESPONSIVE_CHECKS_PASSED 36"))responsive=true;if(output.includes("PRODUCT01_EMPLOYEE_BROWSER_PASSED"))directory=true;if(output.includes("PRODUCT02_EMPLOYEE_BROWSER_PASSED"))details=true;if(output.includes("PRODUCT03D_MEMBERSHIP_BROWSER_PASSED"))decisions=true;if(output.includes("ADM03_OVERVIEW_BROWSER_PASSED"))overview=true;if(output.includes("ADM04B_LIFECYCLE_BROWSER_PASSED"))lifecycle=true;});
    const timer=setTimeout(()=>child.kill("SIGKILL"),420000);
    child.once("error",e=>{clearTimeout(timer);reject(e);});
-   child.once("close",code=>{clearTimeout(timer);if(code===0&&passed&&responsive&&directory&&details&&decisions&&overview){console.log("ADM03_OVERVIEW_BROWSER_VERIFIED");console.log("PRODUCT02_EMPLOYEE_BROWSER_VERIFIED");console.log("PRODUCT01_EMPLOYEE_BROWSER_VERIFIED");console.log("TENANT_RESPONSIVE_CHECKS_VERIFIED 36");resolve();}else reject(Error("Real browser workflow failed (exit "+code+")"));});
+   child.once("close",code=>{clearTimeout(timer);if(code===0&&passed&&responsive&&directory&&details&&decisions&&overview&&lifecycle){console.log("ADM04B_LIFECYCLE_BROWSER_VERIFIED");console.log("ADM03_OVERVIEW_BROWSER_VERIFIED");console.log("PRODUCT02_EMPLOYEE_BROWSER_VERIFIED");console.log("PRODUCT01_EMPLOYEE_BROWSER_VERIFIED");console.log("TENANT_RESPONSIVE_CHECKS_VERIFIED 36");resolve();}else reject(Error("Real browser workflow failed (exit "+code+")"));});
   });
   const {rows:[trip]}=await pool.query("SELECT trip_id,status,organization_id::text AS organization_id FROM public.trips WHERE organization_id=$1 AND purpose=$2",[a,fixture.purpose]);
   assert.equal(trip.status,"completed");assert.equal(trip.organization_id,a);
@@ -131,11 +167,28 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   await post(fixture.pendingApprove.membershipId,{action:"reject"},adminToken,409);
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM fmr_membership.decisions WHERE organization_id=ANY($1::bigint[])",[orgs])).rows[0].n,2);
   await checkSummary(adminToken,a);await checkSummary(peerToken,b);
+  const lifecycleEvents=(await pool.query("SELECT organization_id::text,target_membership_id::text,actor_membership_id::text,version::text,action,previous_status,next_status,role,revoked_sessions::text,operation_id::text FROM fmr_membership.lifecycle_events WHERE organization_id=ANY($1::bigint[]) ORDER BY version",[orgs])).rows;
+  assert.equal(lifecycleEvents.length,2);
+  assert.deepEqual(lifecycleEvents.map(({operation_id,...e})=>{assert.match(operation_id,/^[0-9a-f-]{36}$/);return e;}),[
+   {organization_id:a,target_membership_id:target,actor_membership_id:fixture.admin.membershipId,version:"1",action:"deactivate",previous_status:"approved",next_status:"deactivated",role:"Finance Manager",revoked_sessions:"1"},
+   {organization_id:a,target_membership_id:target,actor_membership_id:fixture.admin.membershipId,version:"2",action:"reactivate",previous_status:"deactivated",next_status:"approved",role:"Finance Manager",revoked_sessions:"0"}
+  ]);
+  assert.notEqual(lifecycleEvents[0].operation_id,lifecycleEvents[1].operation_id);
+  assert.equal((await get(lifePath(target),adminToken)).lifecycle.version,"2");
+  const recovered=(await get(lifePath(target)+"/operations/"+lifecycleEvents[0].operation_id,adminToken)).lifecycle;
+  assert.equal(recovered.version,"1");assert.equal(recovered.action,"deactivate");
+  await get(lifePath(target)+"/operations/"+lifecycleEvents[0].operation_id,peerToken,404);
+  await get("/auth/me",targetToken,401);
+  const fresh=await login(fixture.directoryTarget);await get("/auth/me",fresh);
+  await lifePost(target,{...lifeBody,operationId:lifecycleEvents[0].operation_id},adminToken,409);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM fmr_membership.lifecycle_events WHERE organization_id=ANY($1::bigint[])",[orgs])).rows[0].n,2);
+  console.log("ADM04B_LIFECYCLE_DATABASE_VERIFIED");
   console.log("ADM03_EMPLOYEE_SUMMARY_DATABASE_VERIFIED");
   console.log("PRODUCT03D_MEMBERSHIP_BROWSER_DATABASE_VERIFIED");
   console.log("TENANT_BROWSER_DATABASE_VERIFIED");
  }finally{
   try{if(server?.listening)await new Promise(resolve=>server.close(resolve));if(verified&&orgs.length){
+   await pool.query("DELETE FROM fmr_membership.lifecycle_events WHERE organization_id=ANY($1::bigint[])",[orgs]);
    await pool.query("DELETE FROM fmr_membership.decisions WHERE organization_id=ANY($1::bigint[])",[orgs]);
    for(const table of ["trip_expense_evidence_claims","trip_advance_settlements","trip_expense_payments","trip_expense_requests","trip_execution","trip_dispatches","trip_authorizations","trips","vehicle_assignment_history","vehicles","user_sessions","organization_memberships","organizations"])await pool.query("DELETE FROM public."+table+" WHERE organization_id=ANY($1::bigint[])",[orgs]);
    if(users.length)await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);
