@@ -39,7 +39,7 @@ function createHarness({pool,acquire,verify,csrfKey,expectedOrigin,vehicleIds}){
     if(effect==="write"){
      // Fixed synthetic record mutation, no caller-controlled SQL or identity.
      if(!req.body||Object.keys(req.body).length!==1||!vehicleIds.includes(req.body.vehicleId))throw new TenantAccessDenied();
-     const r=await client.query("UPDATE public.vehicles SET make='Opaque fixture updated' WHERE vehicle_id=$1 AND organization_id=$2",[req.body.vehicleId,ctx.organizationId]);
+     const r=await client.query("UPDATE public.vehicles SET make='Opaque fixture' WHERE vehicle_id=$1 AND organization_id=$2",[req.body.vehicleId,ctx.organizationId]);
      if(r.rowCount!==1)throw new TenantAccessDenied();
     }
     const r=await client.query("SELECT vehicle_id,make FROM public.vehicles WHERE vehicle_id=ANY($1::int[]) AND organization_id=$2 ORDER BY vehicle_id",[vehicleIds,ctx.organizationId]);
