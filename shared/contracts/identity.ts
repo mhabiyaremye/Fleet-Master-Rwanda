@@ -21,3 +21,9 @@ export type MembershipReference = Readonly<{
   employeeId: string;
   role: UserRole;
 }>;
+
+// Tenant membership decisions are separate from legacy global-account actions.
+export type MembershipStatus = "pending" | "approved" | "rejected" | "deactivated";
+export type MembershipDecisionInput =
+  | Readonly<{ action: "approve"; role: OperationalRole }>
+  | Readonly<{ action: "reject" }>;
