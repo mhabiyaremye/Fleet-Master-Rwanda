@@ -16,6 +16,7 @@ const reconciliation=require("../maintenance/maintenance-reconciliation.service.
 const fuel=require("../fuel-planning/tenant-fuel.service.js");
 const documents=require("../documents/tenant-document.service.js");
 const messages=require("../communications/tenant-message.service.js");
+const {lifecycleEnabled,lifecycleHttp}=require("../accounts/tenant-membership-lifecycle-http.cjs");
 const router=express.Router();
 router.use((req,res,next)=>{res.set("Cache-Control","no-store");next();});
 router.use(authenticateTenant);
@@ -57,10 +58,15 @@ router.get("/employees",endpoint((r,a)=>employees.listTenantEmployees(pool,a,{..
 router.get("/employees/summary",endpoint((r,a)=>employees.getTenantEmployeeSummary(pool,a),{key:"summary"}));
 router.get("/employees/:membershipId",endpoint(async(r,a)=>{
  const employee=await employees.getAdminTenantEmployee(pool,a,r.params.membershipId);
- return employee===null?null:{employee,...(r.app.locals.membershipExecutor?{membershipDecisionEnabled:true}:{})};
+ return employee===null?null:{employee,...(r.app.locals.membershipExecutor?{membershipDecisionEnabled:true}:{}),...(lifecycleEnabled(r)?{membershipLifecycleEnabled:true}:{})};
 }));
 if(process.env.PRODUCT03D_INTEGRATION==="true"){
  router.post("/employees/:membershipId/decision",require("../accounts/tenant-membership-decision-http.cjs").membershipDecisionHttp);
+}
+if(process.env.ADM04B_INTEGRATION==="true"){
+ router.get("/employees/:membershipId/lifecycle",lifecycleHttp("current"));
+ router.get("/employees/:membershipId/lifecycle/operations/:operationId",lifecycleHttp("operation"));
+ router.post("/employees/:membershipId/lifecycle",lifecycleHttp("transition"));
 }
 router.post("/vehicles/:vehicleId/assignment",endpoint((r,a)=>custody.assignTenantVehicle(pool,a,r.params.vehicleId,r.body?.membershipId),{status:201,key:"assignment"}));
 router.post("/vehicles/:vehicleId/unassignment",endpoint((r,a)=>custody.unassignTenantVehicle(pool,a,r.params.vehicleId,r.body?.assignmentId,r.body?.reason),{key:"vehicle"}));
