@@ -2,7 +2,7 @@ import type { MembershipId } from "../../../../shared/contracts/identity.js";
 
 export type EmployeeDetail = Readonly<{
  membership_id: MembershipId;
- employee_id: string;
+ employee_id: string | null;
  firstname: string | null;
  lastname: string | null;
  role: string | null;
@@ -21,7 +21,7 @@ export function parseEmployeeDetail(value: unknown, expectedId: MembershipId): E
  if(!value||typeof value!=="object"||Array.isArray(value))throw Error("Invalid employee record.");
  const row=value as Record<string, unknown>;
  const {membership_id,employee_id,firstname,lastname,role,status,account_status}=row;
- if(Object.keys(row).length!==7||membership_id!==expectedId||typeof employee_id!=="string"||
+ if(Object.keys(row).length!==7||membership_id!==expectedId||!nullableText(employee_id)||
  !nullableText(firstname)||!nullableText(lastname)||!nullableText(role)||
  typeof status!=="string"||typeof account_status!=="string")throw Error("Invalid employee record.");
  return {membership_id:expectedId,employee_id,firstname,lastname,role,status,account_status};
