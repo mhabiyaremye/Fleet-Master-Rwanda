@@ -253,9 +253,12 @@ def run():
         click("Cancel decision")
         membership_status("pending")
         click("Approve employee")
+        js("""window.__fmrOriginalFetch=window.fetch;window.__fmrDecisionPosts=0;window.fetch=(input,options)=>{if(String(input).endsWith('/decision')&&options?.method==='POST')window.__fmrDecisionPosts++;return window.__fmrOriginalFetch(input,options)};""")
         # Two synchronous click attempts must dispatch only one network request.
         assert js("""const b=[...document.querySelectorAll('dialog button')].find(e=>e.textContent.trim()==='Confirm approval');if(!b)return false;b.click();b.click();return true;""")
         membership_status("approved")
+        assert js("return window.__fmrDecisionPosts") == 1
+        js("window.fetch=window.__fmrOriginalFetch;delete window.__fmrOriginalFetch;delete window.__fmrDecisionPosts")
         text_present("Membership decision recorded.")
         assert not js("return [...document.querySelectorAll('button')].some(e=>e.textContent.trim()==='Approve employee')")
         click("Back to employees")
