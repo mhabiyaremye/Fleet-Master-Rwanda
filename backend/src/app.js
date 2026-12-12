@@ -33,6 +33,9 @@ const tenantIntegration=process.env.TENANT_INTEGRATION_ENABLED === "true";
 if(tenantOnly || tenantIntegration) {
   if(process.env.NODE_ENV === "production") throw Error("Tenant integration is not ready for production");
   app.use("/api/tenant/auth",require("./modules/auth/tenant-auth.routes.js"));
+  if(process.env.PRODUCT03D_INTEGRATION==="true"){
+    app.locals.membershipExecutor=require("./config/membership-integration-executor.js").createMembershipIntegrationExecutor();
+  }
   app.use("/api/tenant",require("./modules/tenant/tenant.routes.js"));
   app.use("/api/tenant",(req,res)=>res.status(404).json({success:false,code:"NOT_FOUND"}));
 }
