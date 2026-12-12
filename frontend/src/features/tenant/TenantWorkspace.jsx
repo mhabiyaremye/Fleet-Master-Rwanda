@@ -229,6 +229,9 @@ export default function TenantWorkspace({role}){
   const marker=lifecycleMarker(lifecycle.scope.organizationId,employee.membership_id);
   inFlight.current=true;setBusy(true);setNotice("");setError("");
   try{
+   if(!navigator.locks?.request)throw Error("Safe lifecycle submission unavailable in this browser.");
+   await navigator.locks.request(marker,{ifAvailable:true},async lock=>{
+   if(!lock)throw Error("Lifecycle operation already in progress. Refresh records.");
    let intent,raw=localStorage.getItem(marker);
    if(reconcile){
     if(raw===null)throw Error("Lifecycle operation unavailable. Refresh records.");
@@ -246,6 +249,7 @@ export default function TenantWorkspace({role}){
     if(outcome.kind==="confirmed")setNotice(reconcile?"Lifecycle operation reconciled.":"Membership lifecycle recorded.");
     else setError(outcome.message);
    }else setError(outcome.message);
+   });
    setData(null);setAttempt(x=>x+1);
   }catch(e){setError(e.message||"Lifecycle outcome unconfirmed. Do not submit again.");setData(null);setAttempt(x=>x+1);}
   finally{inFlight.current=false;setBusy(false);}
