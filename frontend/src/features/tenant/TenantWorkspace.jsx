@@ -10,6 +10,7 @@ import {apiFetch} from "../../services/api.js";
 import {tenantRequest,tripPayload,employeeDirectoryPath,membershipStatuses,parseEmployeeSummary} from "./tenant-client.js";
 import {employeeDetailsPath,parseEmployeeDetail} from "./employee-details.ts";
 import {decisionInput,decisionMarker,operationalRoles,submitMembershipDecision} from "./membership-decision.ts";
+import {lifecycleMarker,lifecycleIntent,lifecyclePath,parseLifecycleCurrent,parseLifecycleIntent,lifecycleRequest} from "./membership-lifecycle.ts";
 import Dialog from "../../shared/components/Dialog.jsx";
 import {tripExpenseCategories} from "../fleet/trips/trip-expenses.js";
 import {fleetNavigationGroups} from "../fleet/components/fleet-navigation.js";
@@ -75,6 +76,25 @@ function EmployeeDetails({employee,enabled,blocked,busy,onDecision}){
  <p>{confirmation==="approve"?"Approve membership as "+role:"Reject membership"} for {employee.employee_id??employee.membership_id}? This changes only this organization.</p>
  <Button variant="secondary" disabled={busy} onClick={()=>setConfirmation(null)}>Cancel decision</Button>
  <Button variant={confirmation==="approve"?"success":"danger"} disabled={busy} onClick={confirm}>{confirmation==="approve"?"Confirm approval":"Confirm rejection"}</Button>
+ </Dialog>}</Card>;
+}
+function LifecycleControls({employee,lifecycle,busy,onTransition,onReconcile}){
+ const [confirmation,setConfirmation]=useState(null);
+ const action=employee.status==="approved"?"deactivate":"reactivate";
+ const label=action==="deactivate"?"Deactivate employee":"Reactivate employee";
+ const disabled=busy||lifecycle.version===null||(action==="reactivate"&&employee.account_status!=="approved");
+ return <Card className="fmr-tenant-record"><h3>Membership lifecycle</h3>
+ <p>Only this organization membership changes. Historical records and other organization memberships remain intact.</p>
+ {lifecycle.blocked?<><Alert variant="warning">Lifecycle outcome unconfirmed. Do not submit again. Reconcile the recorded operation.</Alert>
+ {lifecycle.intent?<Button variant="secondary" disabled={busy} onClick={onReconcile}>Reconcile lifecycle operation</Button>:<p>Contact an administrator to reconcile this operation before any further changes.</p>}</>:<>
+ {lifecycle.version===null&&<Alert variant="warning">Lifecycle state unavailable. Refresh before proceeding.</Alert>}
+ {action==="reactivate"&&employee.account_status!=="approved"&&<p>Reactivation requires an approved global account.</p>}
+ <Button variant={action==="deactivate"?"danger":"success"} disabled={disabled} onClick={()=>setConfirmation(action)}>{label}</Button></>}
+ {confirmation&&!lifecycle.blocked&&<Dialog title={confirmation==="deactivate"?"Confirm employee deactivation":"Confirm employee reactivation"} busy={busy} onClose={()=>setConfirmation(null)}>
+ <p>{confirmation==="deactivate"?"Deactivate access for":"Reactivate access for"} {employee.employee_id??employee.membership_id} in this organization?</p>
+ <p>{confirmation==="deactivate"?"Existing organization credentials will be revoked. Unresolved custody or trips prevent deactivation.":"The employee must sign in again; previously revoked credentials will not be restored."}</p>
+ <Button variant="secondary" disabled={busy} onClick={()=>setConfirmation(null)}>Cancel lifecycle change</Button>
+ <Button variant={confirmation==="deactivate"?"danger":"success"} disabled={disabled} onClick={()=>onTransition(confirmation)}>{confirmation==="deactivate"?"Confirm deactivation":"Confirm reactivation"}</Button>
  </Dialog>}</Card>;
 }
 function TripCreate({vehicles,run,busy}){
@@ -146,6 +166,19 @@ export default function TenantWorkspace({role}){
      next.employeeDetail=parseEmployeeDetail(detail.employee,employeeId);
      next.membershipDecisionEnabled=detail.membershipDecisionEnabled===true;
      next.membershipDecisionBlocked=sessionStorage.getItem(decisionMarker(me.profile.organizationId,employeeId))!==null;
+     const employee=next.employeeDetail;
+     if(detail.membershipLifecycleEnabled===true&&["approved","deactivated"].includes(employee.status)&&operationalRoles.includes(employee.role)&&me.profile.membershipId!==employeeId){
+      const scope={organizationId:me.profile.organizationId,targetMembershipId:employeeId,actorMembershipId:me.profile.membershipId,role:employee.role};
+      const lifecycle={scope,version:null,blocked:false,intent:null};
+      try{
+       const raw=localStorage.getItem(lifecycleMarker(scope.organizationId,employeeId));
+       if(raw!==null){lifecycle.blocked=true;lifecycle.intent=parseLifecycleIntent(raw,scope);}
+      }catch{lifecycle.blocked=true;}
+      if(!lifecycle.blocked){
+       try{lifecycle.version=parseLifecycleCurrent((await call(lifecyclePath(employeeId),{signal})).lifecycle,scope.organizationId,employeeId,employee.status);}catch{/* No mutation on unavailable or inconsistent state. */}
+      }
+      next.lifecycle=lifecycle;
+     }
     }else if(role==="admin"&&employeeSection(section)){
      const page=await call(employeeDirectoryPath(employeeQuery.search,employeeCursor,statusFilter),{signal});
      if(!Array.isArray(page.employees)||page.employees.length>15||!(page.nextCursor===null||typeof page.nextCursor==="string"&&/^[1-9]\d{0,18}$/.test(page.nextCursor)&&BigInt(page.nextCursor)>BigInt(employeeCursor)))throw Error("Invalid employee register.");
@@ -190,6 +223,33 @@ export default function TenantWorkspace({role}){
   }catch{setError("Decision could not be confirmed. Do not submit again.");setData(null);setAttempt(x=>x+1);}
   finally{inFlight.current=false;setBusy(false);}
  }
+ async function changeLifecycle(action,reconcile=false){
+  const lifecycle=data?.lifecycle,employee=data?.employeeDetail;
+  if(inFlight.current||!lifecycle||!employee)return;
+  const marker=lifecycleMarker(lifecycle.scope.organizationId,employee.membership_id);
+  inFlight.current=true;setBusy(true);setNotice("");setError("");
+  try{
+   let intent,raw=localStorage.getItem(marker);
+   if(reconcile){
+    if(raw===null)throw Error("Lifecycle operation unavailable. Refresh records.");
+    intent=parseLifecycleIntent(raw,lifecycle.scope);
+   }else{
+    if(raw!==null||lifecycle.blocked||lifecycle.version===null||action!==(employee.status==="approved"?"deactivate":"reactivate"))throw Error("Lifecycle record changed. Refresh before proceeding.");
+    intent=lifecycleIntent(lifecycle.scope,action,lifecycle.version,crypto.randomUUID());
+    raw=JSON.stringify(intent);
+    localStorage.setItem(marker,raw); // persist before dispatch; storage failure prevents writes
+    if(localStorage.getItem(marker)!==raw)throw Error("Lifecycle operation could not be recorded.");
+   }
+   const outcome=await lifecycleRequest(apiFetch,sessionStorage.getItem("token")||"",intent,reconcile);
+   if(outcome.kind==="confirmed"||outcome.kind==="denied"&&!reconcile){
+    if(localStorage.getItem(marker)===raw)localStorage.removeItem(marker);
+    if(outcome.kind==="confirmed")setNotice(reconcile?"Lifecycle operation reconciled.":"Membership lifecycle recorded.");
+    else setError(outcome.message);
+   }else setError(outcome.message);
+   setData(null);setAttempt(x=>x+1);
+  }catch(e){setError(e.message||"Lifecycle outcome unconfirmed. Do not submit again.");setData(null);setAttempt(x=>x+1);}
+  finally{inFlight.current=false;setBusy(false);}
+ }
  function showExpense(trip){setSelected(trip);setData(null);setError("");setNotice("");}
  const heading=items.find(i=>i.id===section)?.label||"Workspace";
  return <DashboardLayout title={role==="admin"?"Administrator Dashboard":role+" Dashboard"} currentSection={heading} workspaceLabel="Organization operations" busy={busy} navigation={close=><DashboardNavigation items={items} active={section} disabled={busy} onChange={id=>{navigate(id);close();}}/>}>
@@ -204,7 +264,7 @@ export default function TenantWorkspace({role}){
  {["maintenance","financial-requests","fuel-planning","fuel"].includes(section)&&<MaintenanceFuelWorkspace key={section} section={section} role={role} vehicles={data.vehicles} call={call}/>}
  {section==="overview"&&(role==="admin"?<AdminOverview summary={data.employeeSummary} navigate={navigate} busy={busy}/>:<Card><h3>Organization workspace</h3><p>Open the trip register to manage recorded journeys.</p><Button onClick={()=>navigate("trips")}>Open trips</Button></Card>)}
  {section==="drivers"&&<EmployeeRegister key={section} rows={data.employees} label={heading}/>}
- {role==="admin"&&employeeSection(section)&&employeeId!==null&&data.employeeDetail&&<EmployeeDetails key={data.employeeDetail.membership_id} employee={data.employeeDetail} enabled={data.membershipDecisionEnabled} blocked={data.membershipDecisionBlocked} busy={busy} onDecision={decideEmployee}/>}
+ {role==="admin"&&employeeSection(section)&&employeeId!==null&&data.employeeDetail&&<><EmployeeDetails key={data.employeeDetail.membership_id} employee={data.employeeDetail} enabled={data.membershipDecisionEnabled} blocked={data.membershipDecisionBlocked} busy={busy} onDecision={decideEmployee}/>{data.lifecycle&&<LifecycleControls key={data.employeeDetail.membership_id+":"+data.employeeDetail.status} employee={data.employeeDetail} lifecycle={data.lifecycle} busy={busy} onTransition={action=>changeLifecycle(action)} onReconcile={()=>changeLifecycle(null,true)}/>}</>}
  {role==="admin"&&employeeSection(section)&&employeeId===null&&<><EmployeeRegister key={section+":"+employeeCursor+":"+employeeQuery.search} rows={data.employees} label={heading} serverPage onDetails={openEmployee}/><div className="fmr-data-table__pages" style={{flexWrap:"wrap"}}><Button variant="secondary" disabled={employeeQuery.cursors.length===1} onClick={()=>changeEmployeePage({...employeeQuery,cursors:employeeQuery.cursors.slice(0,-1)})}>Previous employees</Button><span role="status">Employee page {employeeQuery.cursors.length} · {data.employees.length} records</span><Button variant="secondary" disabled={!data.employeeNext} onClick={()=>changeEmployeePage({...employeeQuery,cursors:[...employeeQuery.cursors,data.employeeNext]})}>Next employees</Button></div></>}
  {section==="add-vehicle"&&<Card><h3>Register vehicle</h3><Action label="Register vehicle" busy={busy} onSubmit={x=>run(()=>call("/vehicles",{method:"POST",body:x}))}><Field label="Plate number" name="plate_number" maxLength={20}/><Field label="Make" name="make" maxLength={20}/><Field label="Model" name="model" maxLength={20}/><Field label="Year" name="year" type="number" min="1980"/><Field label="Current odometer" name="current_odometer" type="number" min="0"/></Action></Card>}
  {section==="vehicles"&&<RecordList records={data.vehicles} render={v=><Card key={v.vehicle_id} className="fmr-tenant-record"><h3>{v.plate_number}</h3><RecordFacts items={[["Make and model",[v.make,v.model].filter(Boolean).join(" ")],["Status",v.status],["Odometer",v.current_odometer==null?"Not recorded":v.current_odometer+" km"]]}/>{v.status==="available"&&<Action label="Assign vehicle" busy={busy} onSubmit={x=>run(()=>call("/vehicles/"+v.vehicle_id+"/assignment",{method:"POST",body:x}))}><label>Approved driver<select name="membershipId" required defaultValue=""><option value="">Select driver</option>{data.employees.map(e=><option key={e.membership_id} value={e.membership_id}>{e.employee_id} · {e.firstname} {e.lastname}</option>)}</select></label></Action>}{v.assignment_id&&<Button disabled={busy} onClick={()=>run(()=>call("/vehicles/"+v.vehicle_id+"/unassignment",{method:"POST",body:{assignmentId:v.assignment_id}}))}>Unassign vehicle</Button>}</Card>}/>}
