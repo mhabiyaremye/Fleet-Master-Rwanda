@@ -1,5 +1,5 @@
 import {employeeDetailsPath} from "./employee-reference.js";
-import {operationalRoles} from "./membership-decision.ts";
+import type {OperationalRole} from "../../../../shared/contracts/identity.js";
 export type LifecycleAction="deactivate"|"reactivate";
 type Status="approved"|"deactivated";
 type Scope=Readonly<{organizationId:string;targetMembershipId:string;actorMembershipId:string;role:string}>;
@@ -13,7 +13,7 @@ function exact(value:unknown,keys:readonly string[]):value is Record<string,unkn
 function id(v:unknown):v is string{try{employeeDetailsPath(v);return true;}catch{return false;}}
 function version(v:unknown):v is string{return typeof v==="string"&&/^(0|[1-9]\d{0,18})$/.test(v)&&BigInt(v)<=9223372036854775807n;}
 function uuid(v:unknown):v is string{return typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v);}
-function role(v:unknown):v is string{return operationalRoles.some(r=>r===v);}
+function role(v:unknown):v is OperationalRole{return v==="Driver"||v==="Fleet Manager"||v==="Finance Manager";}
 function timestamp(v:unknown):boolean{return typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(Date.parse(v)).toISOString().slice(0,19)===v.slice(0,19);}
 function action(v:unknown):v is LifecycleAction{return v==="deactivate"||v==="reactivate";}
 function scopeValid(s:Scope):boolean{return id(s.organizationId)&&id(s.targetMembershipId)&&id(s.actorMembershipId)&&s.actorMembershipId!==s.targetMembershipId&&role(s.role);}
