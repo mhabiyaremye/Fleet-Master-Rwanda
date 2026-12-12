@@ -146,7 +146,13 @@ test("ADM06B CSRF, version, bearer rejection and real tenant transaction isolati
  const updated=await request(vehicles,{method:"POST",headers:proof(s),body:{vehicleId:va}});assert.equal(updated.status,200);
  assert.ok((await record(s)).last_activity_at>baseline.last_activity_at);assert.equal((await record(s)).expires_at.getTime(),baseline.expires_at.getTime());
  assert.deepEqual(await rows("SELECT vehicle_id,make FROM public.vehicles WHERE vehicle_id=ANY($1::int[]) ORDER BY vehicle_id",[[va,vb]]),[{vehicle_id:va,make:"Opaque fixture updated"},{vehicle_id:vb,make:"Synthetic"}].sort((a,b)=>a.vehicle_id-b.vehicle_id));
- assert.equal((await request(root+"/me",{headers:{Authorization:"Bearer synthetic"}})).status,403);
+ const legacyId=randomUUID(),legacyExpiry=Math.floor(Date.now()/1000)+3600;
+ await owner.query("INSERT INTO public.user_sessions(id,user_id,organization_id,membership_id,expires_at) VALUES($1,$2,$3,$4,to_timestamp($5))",[legacyId,user,A,memberA,legacyExpiry]);
+ const {audience,issuer}=require("../src/middleware/tenant-authentication.js");
+ const legacyToken=require("jsonwebtoken").sign({userId:user,sid:legacyId,organizationId:A,exp:legacyExpiry},process.env.JWT_SECRET,{algorithm:"HS256",audience,issuer});
+ assert.equal((await request(root+"/me",{headers:{Authorization:"Bearer "+legacyToken}})).status,403);
+ assert.equal((await request(vehicles,{headers:{...proof(s),Authorization:"Bearer "+legacyToken}})).status,403);
+ assert.equal((await request(root+"/me",{headers:{Cookie:"__Host-fmr_session="+legacyToken}})).status,401);
  console.log("ADM06B_CSRF_RLS_ACTIVITY_VERIFIED");
 });
 test("ADM06B live membership, role, organization and idle/absolute expiration over HTTPS",async()=>{
