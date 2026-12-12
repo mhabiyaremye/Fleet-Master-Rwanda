@@ -181,6 +181,16 @@ def assert_admin_scroll(js,cdp,label,expect_nav_overflow):
     wheel(state["main"],100)
     until(lambda:js("return scrollY>0"),label+" actual main wheel")
     assert js("return document.querySelector('#dashboard-main').scrollTop===0"),(label,"nested main scroll")
+    # Verify sticky geometry after the page moves beyond the header, with
+    # the sidebar constrained to its own column near the document end.
+    sticky=js("""
+      const side=document.querySelector('.fmr-dashboard__sidebar'),rail=side.querySelector('.fmr-dashboard__sidebar-inner');
+      window.scrollTo(0,Math.min(document.scrollingElement.scrollHeight-innerHeight,scrollY+side.getBoundingClientRect().top+48));
+      const s=side.getBoundingClientRect(),r=rail.getBoundingClientRect();
+      const expected=Math.min(Math.max(s.top,12),s.bottom-r.height);
+      return getComputedStyle(rail).position==='sticky'&&Math.abs(r.top-expected)<=2;
+    """)
+    assert sticky,(label,"sticky rail not constrained to sidebar")
     js("window.scrollTo(0,document.scrollingElement.scrollHeight)")
     assert js("""
       const f=document.querySelector('footer[aria-label="Product ownership"]').getBoundingClientRect();
@@ -762,6 +772,7 @@ def run():
                 viewport(1920,540,False)
                 assert_admin_scroll(js,cdp,"legacy admin wide desktop",False)
                 viewport(390,568,True)
+                until(lambda:js("return !!document.querySelector('.fmr-dashboard__menu-toggle')"),"legacy compact scroll layout")
                 assert_admin_mobile_scroll(js,cdp,"legacy admin phone")
             js("sessionStorage.clear()")
         print("RESPONSIVE_BROWSER_CHECKS_PASSED",flush=True)
