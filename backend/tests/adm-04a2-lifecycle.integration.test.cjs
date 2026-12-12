@@ -221,3 +221,29 @@ test("ADM04B committed write with synthetic lost COMMIT acknowledgment reconcile
  assert.equal((await events(m)).length,1);
  console.log("ADM04B_COMMIT_ACK_RECONCILIATION_VERIFIED");
 });
+
+test("ADM04B version validation rejects malformed and exhausted counters before executor checkout",async()=>{
+ const {lifecycleInputSchema,membershipLifecycle}=require("../src/modules/accounts/tenant-membership-lifecycle.mts");
+ const jwt=require("jsonwebtoken"),secret=randomUUID()+randomUUID();
+ const token=jwt.sign({userId:admin.user,sid:admin.sid,organizationId:A},secret,{algorithm:"HS256",audience:"fleet-master-tenant",issuer:"fleet-master",expiresIn:300});
+ const m=await member(A,"invalid-version");m.sid=await session(m);
+ const body={action:"deactivate",expectedVersion:"0",operationId:randomUUID()};
+ const beforeState=await state(m),beforeSessions=await sessions(m),beforeEvents=await events(m);
+ let checkouts=0;
+ const noCheckout={connect:async()=>{checkouts++;throw Error("Invalid version reached executor");}};
+ const invalid=["abc","NaN","", " ","-1","-0","+1","01","00","1.0","1e3","0x10","0b1"," 1","1 ","1\n","\t1","١","9223372036854775807","9223372036854775808","9".repeat(1000),0,1,-1,null,undefined,{},["0"],true];
+ for(const action of ["deactivate","reactivate"]){
+  for(const expectedVersion of invalid){
+   const request={...body,action,expectedVersion};
+   assert.equal(lifecycleInputSchema.safeParse(request).success,false,"invalid version "+JSON.stringify(expectedVersion));
+   deny(await membershipLifecycle(noCheckout,secret,token,m.id,{kind:"transition",body:request}),"INVALID_MEMBERSHIP_LIFECYCLE");
+  }
+ }
+ for(const expectedVersion of ["0","1","9007199254740993","9223372036854775806"]){
+  const parsed=lifecycleInputSchema.safeParse({...body,expectedVersion});
+  assert.equal(parsed.success,true);assert.equal(parsed.data.expectedVersion,expectedVersion);
+ }
+ assert.equal(checkouts,0);
+ assert.deepEqual(await state(m),beforeState);assert.deepEqual(await sessions(m),beforeSessions);assert.deepEqual(await events(m),beforeEvents);
+ console.log("ADM04B_VERSION_VALIDATION_EXECUTOR_DENIAL_VERIFIED");
+});
