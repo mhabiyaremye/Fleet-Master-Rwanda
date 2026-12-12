@@ -20,11 +20,12 @@
     "test:integration:opaque-sessions": "node scripts/run-integration-tests.cjs opaque-sessions",
     "test:api:authentication": "node scripts/run-integration-tests.cjs authentication-api",
     "test:api:tenant": "node scripts/run-integration-tests.cjs tenant-api",
+    "test:integration:product-03b": "node scripts/run-integration-tests.cjs product-03b",
     "test:integration:rls": "node scripts/run-integration-tests.cjs operational-rls",
     "test:browser:tenant": "node scripts/run-integration-tests.cjs tenant-browser",
     "typecheck": "tsc --noEmit --project tsconfig.json",
     "test:integration:dbt-03a": "node scripts/run-integration-tests.cjs dbt-03a",
-    "test:legacy": "npm run test:unit && npm run test:integration && npm run test:api && npm run test:api:authentication && npm run test:api:tenant && npm run test:integration:rls && npm run test:browser:tenant"
+    "test:legacy": "npm run test:unit && npm run test:integration && npm run test:api && npm run test:api:authentication && npm run test:api:tenant && npm run test:integration:rls && npm run test:browser:tenant && npm run test:integration:product-03b"
   },
   "keywords": [],
   "author": "Habiyaremye Mustakim",
