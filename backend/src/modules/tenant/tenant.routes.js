@@ -54,7 +54,13 @@ router.get("/vehicles/:vehicleId",endpoint((r,a)=>vehicles.getTenantVehicle(pool
 router.post("/vehicles",endpoint((r,a)=>vehicles.createTenantVehicle(pool,a,r.body),{status:201,key:"vehicle"}));
 router.get("/drivers",endpoint((r,a)=>employees.listTenantDrivers(pool,a,page(r))));
 router.get("/employees",endpoint((r,a)=>employees.listTenantEmployees(pool,a,{...page(r),search:r.query.search})));
-router.get("/employees/:membershipId",endpoint((r,a)=>employees.getAdminTenantEmployee(pool,a,r.params.membershipId),{key:"employee"}));
+router.get("/employees/:membershipId",endpoint(async(r,a)=>{
+ const employee=await employees.getAdminTenantEmployee(pool,a,r.params.membershipId);
+ return employee===null?null:{employee,...(r.app.locals.membershipExecutor?{membershipDecisionEnabled:true}:{})};
+}));
+if(process.env.PRODUCT03D_INTEGRATION==="true"){
+ router.post("/employees/:membershipId/decision",require("../accounts/tenant-membership-decision-http.cjs").membershipDecisionHttp);
+}
 router.post("/vehicles/:vehicleId/assignment",endpoint((r,a)=>custody.assignTenantVehicle(pool,a,r.params.vehicleId,r.body?.membershipId),{status:201,key:"assignment"}));
 router.post("/vehicles/:vehicleId/unassignment",endpoint((r,a)=>custody.unassignTenantVehicle(pool,a,r.params.vehicleId,r.body?.assignmentId,r.body?.reason),{key:"vehicle"}));
 router.get("/trips",endpoint((r,a)=>trips.listTenantTrips(pool,a,page(r))));

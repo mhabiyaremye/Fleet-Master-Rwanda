@@ -29,3 +29,91 @@ test("employee details validates exact response identity and safe projection",()
  assert.deepEqual(parseEmployeeDetail(row,row.membership_id),row);
  for(const bad of [null,{...row,membership_id:"2"},{...row,account_status:undefined},{...row,email:"unexpected"},{...row,firstname:42}])assert.throws(()=>parseEmployeeDetail(bad,row.membership_id),/Invalid employee record/);
 });
+
+import {decisionInput,decisionMarker,submitMembershipDecision} from "../src/features/tenant/membership-decision.ts";
+test("membership decision request accepts only shared operational roles and canonical IDs",()=>{
+ assert.deepEqual(decisionInput("approve","Driver"),{action:"approve",role:"Driver"});
+ assert.deepEqual(decisionInput("reject",undefined),{action:"reject"});
+ for(const role of ["admin","driver",null])assert.throws(()=>decisionInput("approve",role));
+ assert.throws(()=>decisionInput("reject","Driver"));assert.throws(()=>decisionMarker("1","01"));
+ assert.equal(decisionMarker("2","9007199254740993"),"fmr.membership.unconfirmed:2:9007199254740993");
+});
+test("membership decision client requires exact confirmed server response and never retries",async()=>{
+ let calls=0;
+ const result=await submitMembershipDecision(async(path,options)=>{calls++;assert.equal(path,"/api/tenant/employees/9/decision");assert.equal(options.method,"POST");assert.deepEqual(JSON.parse(options.body),{action:"approve",role:"Driver"});return new Response(JSON.stringify({success:true,decision:{ok:true,proposal:{organizationId:"1",actorMembershipId:"2",targetMembershipId:"9",action:"approve",expectedStatus:"pending",nextStatus:"approved",previousRole:null,nextRole:"Driver"},decidedAt:"2026-12-12T00:00:00Z"}}));},"synthetic","1","9","2",{action:"approve",role:"Driver"});
+ assert.equal(result.kind,"confirmed");assert.equal(calls,1);
+ for(const response of [()=>new Response("",{status:503}),()=>new Response(JSON.stringify({success:true,decision:{ok:true,proposal:{organizationId:"2"}}})),()=>{throw Error("network");}]){
+  const outcome=await submitMembershipDecision(async()=>{calls++;return response();},"synthetic","1","9","2",{action:"reject"});assert.equal(outcome.kind,"unknown");
+ }
+ assert.equal(calls,4);
+ assert.equal((await submitMembershipDecision(async()=>new Response(JSON.stringify({success:false,code:"MEMBERSHIP_STATE_CONFLICT"}),{status:409}),"synthetic","1","9","2",{action:"reject"})).kind,"denied");
+});
+
+function confirmedDecision(action="reject",role=null){
+ return {success:true,decision:{ok:true,proposal:{
+  organizationId:"1",actorMembershipId:"2",targetMembershipId:"9",action,expectedStatus:"pending",
+  nextStatus:action==="approve"?"approved":"rejected",previousRole:role,nextRole:role
+ },decidedAt:"2026-12-12T09:42:00.123456Z"}};
+}
+async function readDecision(payload,input={action:"reject"},status=200,actor="2"){
+ let calls=0;
+ const outcome=await submitMembershipDecision(async()=>{calls++;return new Response(JSON.stringify(payload),{status});},"synthetic","1","9",actor,input);
+ assert.equal(calls,1);return outcome.kind;
+}
+test("membership confirmation requires every explicit envelope and proposal field",async()=>{
+ const valid=confirmedDecision();
+ assert.equal(await readDecision(valid),"confirmed");
+ for(const path of [[],["decision"],["decision","proposal"]]){
+  const source=path.reduce((v,k)=>v[k],valid);
+  for(const key of Object.keys(source)){
+   const missing=structuredClone(valid);delete path.reduce((v,k)=>v[k],missing)[key];
+   assert.equal(await readDecision(missing),"unknown",path.concat(key).join("."));
+  }
+  const extra=structuredClone(valid);path.reduce((v,k)=>v[k],extra).unexpected=true;
+  assert.equal(await readDecision(extra),"unknown","unexpected "+path.join("."));
+ }
+ const missingBoth=confirmedDecision();delete missingBoth.decision.proposal.previousRole;delete missingBoth.decision.proposal.nextRole;
+ assert.equal(await readDecision(missingBoth),"unknown","both missing roles");
+});
+test("membership confirmation binds canonical actor organization and target identifiers to authenticated context",async()=>{
+ for(const [field,values] of [
+  ["actorMembershipId",["3","9","02",2,null,"9223372036854775808"]],
+  ["organizationId",["2","01",1,null]],
+  ["targetMembershipId",["2","09",9,null,"9223372036854775808"]]
+ ]){
+  for(const value of values){const result=confirmedDecision();result.decision.proposal[field]=value;assert.equal(await readDecision(result),"unknown",field+":"+String(value));}
+ }
+ const exact=confirmedDecision();exact.decision.proposal.actorMembershipId="9007199254740993";
+ assert.equal(await readDecision(exact,{action:"reject"},200,"9007199254740993"),"confirmed");
+ let calls=0;for(const actor of ["9","02",2,null,"9223372036854775808"]){
+  const outcome=await submitMembershipDecision(async()=>{calls++;throw Error("must not dispatch");},"synthetic","1","9",actor,{action:"reject"});
+  assert.equal(outcome.kind,"unknown");
+ }
+ assert.equal(calls,0);
+});
+test("membership confirmation validates roles transition and database UTC timestamp",async()=>{
+ for(const role of [null,"Driver","Fleet Manager","Finance Manager"])assert.equal(await readDecision(confirmedDecision("reject",role)),"confirmed");
+ for(const role of ["admin","driver","",42,{},undefined]){
+  const invalid=confirmedDecision();
+  invalid.decision.proposal.previousRole=role;
+  invalid.decision.proposal.nextRole=role;
+  assert.equal(await readDecision(invalid),"unknown",String(role));
+ }
+ const approval=confirmedDecision("approve","Driver");approval.decision.proposal.previousRole=null;
+ assert.equal(await readDecision(approval,{action:"approve",role:"Driver"}),"confirmed");
+ for(const [field,value] of [["previousRole","admin"],["nextRole","Finance Manager"],["nextStatus","rejected"],["expectedStatus","approved"],["action","reject"]]){
+  const invalid=structuredClone(approval);invalid.decision.proposal[field]=value;assert.equal(await readDecision(invalid,{action:"approve",role:"Driver"}),"unknown",field);
+ }
+ const different=confirmedDecision("reject","Driver");different.decision.proposal.nextRole=null;
+ assert.equal(await readDecision(different),"unknown");
+ for(const stamp of ["2026-02-30T09:42:00Z","2026-12-12","2026-12-12T24:00:00Z","2026-12-12T09:42:00+02:00","not a date",null]){
+  const invalid=confirmedDecision();invalid.decision.decidedAt=stamp;assert.equal(await readDecision(invalid),"unknown",String(stamp));
+ }
+});
+test("membership confirmation does not clear uncertainty on ambiguous HTTP responses",async()=>{
+ assert.equal(await readDecision(confirmedDecision(),{action:"reject"},201),"unknown");
+ for(const bad of [{success:false,code:"MEMBERSHIP_STATE_CONFLICT",extra:true},{success:false,code:"OTHER"},{success:true,code:"MEMBERSHIP_STATE_CONFLICT"}]){
+  assert.equal(await readDecision(bad,{action:"reject"},409),"unknown");
+ }
+ assert.equal(await readDecision({success:false,code:"MEMBERSHIP_STATE_CONFLICT"},{action:"reject"},409),"denied");
+});

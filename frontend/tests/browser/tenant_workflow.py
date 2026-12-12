@@ -233,6 +233,64 @@ def run():
         logout()
         print("PRODUCT02_EMPLOYEE_BROWSER_PASSED",flush=True)
 
+        # PRODUCT-03D: real administrator confirmations -> HTTP -> actual schema.
+        login("admin")
+        def find_pending(employee_id):
+            field("employeeSearch")
+            fill("employeeSearch",employee_id)
+            click("Search employees")
+            wait(lambda:register_has(employee_id),"pending employee "+employee_id)
+            view_employee(employee_id)
+        def membership_status(expected):
+            wait(lambda:js("return [...document.querySelectorAll('.fmr-record-facts div')].some(e=>e.querySelector('dt').textContent==='Membership status'&&e.querySelector('dd').textContent===arguments[0])",expected),"membership status "+expected)
+        find_pending("pending-approval")
+        membership_status("pending")
+        assert js("return [...document.querySelectorAll('button')].find(e=>e.textContent.trim()==='Approve employee').disabled")
+        fill("membershipDecisionRole","Driver")
+        click("Approve employee")
+        text_present("Confirm employee approval")
+        assert js("return !!document.querySelector('dialog[open]')")
+        click("Cancel decision")
+        membership_status("pending")
+        click("Approve employee")
+        js("""window.__fmrOriginalFetch=window.fetch;window.__fmrDecisionPosts=0;window.fetch=(input,options)=>{if(String(input).endsWith('/decision')&&options?.method==='POST')window.__fmrDecisionPosts++;return window.__fmrOriginalFetch(input,options)};""")
+        # Two synchronous click attempts must dispatch only one network request.
+        assert js("""const b=[...document.querySelectorAll('dialog button')].find(e=>e.textContent.trim()==='Confirm approval');if(!b)return false;b.click();b.click();return true;""")
+        membership_status("approved")
+        assert js("return window.__fmrDecisionPosts") == 1
+        js("window.fetch=window.__fmrOriginalFetch;delete window.__fmrOriginalFetch;delete window.__fmrDecisionPosts")
+        text_present("Membership decision recorded.")
+        assert not js("return [...document.querySelectorAll('button')].some(e=>e.textContent.trim()==='Approve employee')")
+        click("Back to employees")
+        find_pending("pending-rejection")
+        click("Reject employee")
+        text_present("Confirm employee rejection")
+        click("Confirm rejection")
+        membership_status("rejected")
+        text_present("Membership decision recorded.")
+        click("Back to employees")
+        find_pending("pending-unknown")
+        # Browser-only simulated transport failure before dispatch: conservative replay block.
+        # No actual network interruption or unknown database commit is claimed.
+        js("""window.__fmrOriginalFetch=window.fetch;window.fetch=(input,options)=>{if(String(input).endsWith('/decision')&&options?.method==='POST')return Promise.reject(new Error('synthetic transport failure'));return window.__fmrOriginalFetch(input,options)};""")
+        click("Reject employee")
+        click("Confirm rejection")
+        text_present("Decision outcome unconfirmed.")
+        membership_status("pending")
+        js("window.fetch=window.__fmrOriginalFetch;delete window.__fmrOriginalFetch")
+        click("Refresh records")
+        membership_status("pending")
+        text_present("Decision outcome unconfirmed.")
+        assert not js("return [...document.querySelectorAll('button')].some(e=>e.textContent.trim()==='Reject employee')")
+        # Reload/reselect preserves the same-tab replay marker.
+        command("/url",{"url":origin+"/admin"})
+        find_pending("pending-unknown")
+        membership_status("pending")
+        text_present("Decision outcome unconfirmed.")
+        assert not js("return [...document.querySelectorAll('button')].some(e=>e.textContent.trim()==='Reject employee')")
+        logout()
+        print("PRODUCT03D_MEMBERSHIP_BROWSER_PASSED",flush=True)
+
         # Real tenant-mode layout coverage, separate from the write workflow.
         # Only synthetic fixtures; no login screenshots or browser storage dumps.
         preview_dir=os.environ.get("FMR_TENANT_SCREENSHOT_DIR")
