@@ -1,0 +1,165 @@
+"use strict";
+const {test,before,after}=require("node:test");
+const assert=require("node:assert/strict");
+const {randomUUID,randomBytes}=require("node:crypto");
+const {Pool}=require("pg");
+const jwt=require("jsonwebtoken");
+const {audience,issuer}=require("../src/middleware/tenant-authentication.js");
+const {decideTenantMembership}=require("../src/modules/accounts/tenant-membership-mutation.mts");
+const db="fleet_master_assignment_test";
+if(process.env.CI!=="true"||process.env.RUN_PRODUCT03C_INTEGRATION!=="1"||process.env.DATABASE_URL||
+ process.env.db_host!=="127.0.0.1"||(process.env.DB_HOST??process.env.db_host)!=="127.0.0.1"||
+ process.env.DB_NAME!==db||process.env.db_name!==db||process.env.db_user!=="fleet_master_ci"||
+ process.env.db_password!=="ci_only_app_password"||!/^\d+$/.test(process.env.db_port??""))throw Error("PRODUCT-03C disposable CI only");
+const config={host:"127.0.0.1",port:Number(process.env.db_port),database:db,connectionTimeoutMillis:5000};
+const owner=new Pool({...config,user:"fleet_master_ci",password:"ci_only_app_password"});
+const executor=new Pool({...config,user:"fleet_master_membership_executor",password:"ci_only_membership_executor",max:1});
+const rival=new Pool({...config,user:"fleet_master_membership_executor",password:"ci_only_membership_executor",max:1});
+const runtime=new Pool({...config,user:"fleet_master_runtime",password:"ci_only_runtime_password",max:1});
+const secret=randomBytes(48).toString("hex"),tag=randomUUID(),orgs=[],users=[];
+const rows=async(q,p=[])=> (await owner.query(q,p)).rows;
+let A,B,C,admin,other,peer,driver,suspended,globalBad,approveTarget,rejectTarget,raceTarget,rollbackTarget,expiryTarget,badTarget,nullTarget,adminTarget,peerTarget,peerShared,unicodeTarget,tooLongTarget,unchangedTarget,verified=false;
+const token=(m,sid=m.sid,org=m.org,user=m.user,key=secret,exp=Math.floor(Date.now()/1000)+3600)=>jwt.sign({sid,userId:user,organizationId:org,exp},key,{algorithm:"HS256",audience,issuer});
+const approve={action:"approve",role:"Driver"},reject={action:"reject"};
+const run=(target,body=approve,t=token(admin),p=executor)=>decideTenantMembership(p,secret,t,typeof target==="object"?target.id:target,body);
+const denied=(v,code)=>assert.deepEqual(v,{ok:false,code});
+const get=async(m)=>(await rows("SELECT status,role,employee_id,updated_at FROM public.organization_memberships WHERE organization_id=$1 AND membership_id=$2",[m.org,m.id]))[0];
+const audit=async(m)=>rows("SELECT organization_id::text,target_membership_id::text,actor_membership_id::text,action,previous_status,next_status,previous_role,next_role,decided_at FROM fmr_membership.decisions WHERE organization_id=$1 AND target_membership_id=$2",[m.org,m.id]);
+async function org(suffix,status="active"){
+ const [{organization_id:id}]=await rows("INSERT INTO public.organizations(display_name,slug,status) VALUES('PRODUCT03C fixture',$1,$2) RETURNING organization_id",[tag+"-"+suffix,status]);orgs.push(id);return id;
+}
+async function member(org,suffix,{role=null,status="pending",account="approved",employee=suffix,user,exactId}={}){
+ if(user===undefined){const [u]=await rows("INSERT INTO public.users(email,password,employee_id,role,status) VALUES($1,$2,$3,'Driver',$4) RETURNING id",[tag+"-"+suffix+"@example.invalid","synthetic-"+tag,tag+"-"+suffix,account]);user=u.id;users.push(user);}
+ const args=[org,user,employee,role,status];
+ const q=exactId===undefined?"INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status) VALUES($1,$2,$3,$4,$5) RETURNING membership_id":"INSERT INTO public.organization_memberships(organization_id,user_id,employee_id,role,status,membership_id) OVERRIDING SYSTEM VALUE VALUES($1,$2,$3,$4,$5,$6) RETURNING membership_id";
+ const [{membership_id:id}]=await rows(q,exactId===undefined?args:[...args,exactId]);return {org,user,id};
+}
+async function session(m,{expiry="1 hour",activity="0 seconds",revoked=false}={}){
+ const sid=randomUUID();
+ await owner.query("INSERT INTO public.user_sessions(id,user_id,organization_id,membership_id,expires_at,last_activity_at,revoked_at) VALUES($1,$2,$3,$4,clock_timestamp()+$5::interval,clock_timestamp()+$6::interval,CASE WHEN $7 THEN clock_timestamp() ELSE NULL END)",[sid,m.user,m.org,m.id,expiry,activity,revoked]);return sid;
+}
+before(async()=>{
+ assert.deepEqual((await rows("SELECT current_database() AS db,session_user AS login"))[0],{db,login:"fleet_master_ci"});
+ assert.equal((await rows("SELECT count(*)::int AS n FROM public.schema_migrations WHERE filename='0022_membership_decision_audit.sql'"))[0].n,1);
+ assert.deepEqual((await executor.query("SELECT current_database() AS db,session_user AS login")).rows[0],{db,login:"fleet_master_membership_executor"});verified=true;
+ A=await org("a");B=await org("b");C=await org("c","suspended");
+ admin=await member(A,"admin",{role:"admin",status:"approved"});other=await member(A,"other",{role:"admin",status:"approved"});
+ peer=await member(B,"peer",{role:"admin",status:"approved"});driver=await member(A,"driver",{role:"Driver",status:"approved"});
+ suspended=await member(C,"suspended",{role:"admin",status:"approved"});globalBad=await member(A,"globalbad",{role:"admin",status:"approved",account:"deactivated"});
+ for(const m of [admin,other,peer,driver,suspended,globalBad])m.sid=await session(m);
+ approveTarget=await member(A,"approve",{exactId:"9007199254740993"});
+ peerShared=await member(B,"shared",{user:approveTarget.user,role:"Fleet Manager",status:"approved"});
+ rejectTarget=await member(A,"reject",{role:"Finance Manager",account:"deactivated"});
+ raceTarget=await member(A,"race");rollbackTarget=await member(A,"rollback");expiryTarget=await member(A,"expiry");
+ badTarget=await member(A,"bad",{account:"deactivated"});nullTarget=await member(A,"null",{employee:null});
+ adminTarget=await member(A,"admin-target",{role:"admin"});peerTarget=await member(B,"peer-target");
+ unicodeTarget=await member(A,"unicode",{employee:"é-🚙"});
+ tooLongTarget=await member(A,"too-long",{employee:"🚙".repeat(65)});
+ unchangedTarget=await member(A,"unchanged");
+});
+after(async()=>{try{
+ await Promise.all([executor.end(),rival.end(),runtime.end()]);
+ if(verified&&orgs.length){
+  await owner.query("DELETE FROM fmr_membership.decisions WHERE organization_id=ANY($1::bigint[])",[orgs]);
+  await owner.query("DELETE FROM public.user_sessions WHERE organization_id=ANY($1::bigint[])",[orgs]);
+  await owner.query("DELETE FROM public.organization_memberships WHERE organization_id=ANY($1::bigint[])",[orgs]);
+  if(users.length)await owner.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);
+  await owner.query("DELETE FROM public.organizations WHERE organization_id=ANY($1::bigint[])",[orgs]);
+ }
+}finally{await owner.end();}});
+test("PRODUCT03C actual versioned capability has narrow ownership, execute-only caller and unchanged general runtime ACLs",async()=>{
+ const [f]=await rows("SELECT p.prosecdef,p.proconfig,pg_get_userbyid(p.proowner) AS owner,r.rolcanlogin,r.rolsuper,r.rolbypassrls,r.rolcreaterole,r.rolcreatedb FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner WHERE p.oid='fmr_membership.decide(uuid,integer,bigint,bigint,text,text)'::regprocedure");
+ assert.deepEqual(f,{prosecdef:true,proconfig:["search_path=pg_catalog, pg_temp"],owner:"fleet_master_membership_owner",rolcanlogin:false,rolsuper:false,rolbypassrls:false,rolcreaterole:false,rolcreatedb:false});
+ const acl=await rows("SELECT role,has_schema_privilege(role,'fmr_membership','USAGE') AS schema_access,has_function_privilege(role,'fmr_membership.decide(uuid,integer,bigint,bigint,text,text)','EXECUTE') AS execute,has_column_privilege(role,'public.organization_memberships','status','UPDATE') AS status_write,has_column_privilege(role,'public.organization_memberships','role','UPDATE') AS role_write,has_any_column_privilege(role,'fmr_membership.decisions','INSERT,UPDATE,SELECT') AS audit_access FROM unnest(ARRAY['fleet_master_runtime','fleet_master_operations','fleet_master_operations_read','fleet_master_membership_executor']) AS roles(role)");
+ assert.equal(acl.length,4);
+ for(const x of acl)assert.deepEqual(x,{role:x.role,schema_access:x.role==="fleet_master_membership_executor",execute:x.role==="fleet_master_membership_executor",status_write:false,role_write:false,audit_access:false});
+ for(const q of ["SELECT password FROM public.users","SELECT * FROM public.user_sessions","SELECT * FROM public.organization_memberships","UPDATE public.organization_memberships SET status='approved'","UPDATE public.users SET status='approved'","INSERT INTO fmr_membership.decisions(organization_id) VALUES(1)","DELETE FROM fmr_membership.decisions","UPDATE fmr_membership.decisions SET action='reject'","CREATE TABLE fmr_membership.probe(id int)","SET ROLE fleet_master_membership_owner"])await assert.rejects(executor.query(q),e=>e.code==="42501");
+ await assert.rejects(runtime.query("SELECT fmr_membership.decide($1,$2,$3,$4,$5,$6)",[admin.sid,admin.user,A,approveTarget.id,"approve","Driver"]),e=>e.code==="42501");
+ await assert.rejects(run(approveTarget,approve,token(admin),runtime),/Restricted membership executor required/);
+});
+test("PRODUCT03C approves exact bigint membership with audit and no global or peer changes",async()=>{
+ const beforePeer=await get(peerShared);
+ const globals=await rows("SELECT id,role,status FROM public.users WHERE id=ANY($1::int[]) ORDER BY id",[users]);
+ const sessions=await rows("SELECT id,user_id,organization_id,membership_id,revoked_at,last_activity_at,expires_at FROM public.user_sessions WHERE organization_id=ANY($1::bigint[]) ORDER BY id",[orgs]);
+ const result=await run(approveTarget);assert.equal(result.ok,true);assert.equal(result.proposal.targetMembershipId,"9007199254740993");
+ const m=await get(approveTarget);assert.equal(m.status,"approved");assert.equal(m.role,"Driver");
+ const [a]=await audit(approveTarget);assert.deepEqual({...a,decided_at:a.decided_at.toISOString()},{organization_id:A,target_membership_id:approveTarget.id,actor_membership_id:admin.id,action:"approve",previous_status:"pending",next_status:"approved",previous_role:null,next_role:"Driver",decided_at:new Date(result.decidedAt).toISOString()});
+ assert.deepEqual(await get(peerShared),beforePeer);assert.deepEqual(await audit(peerShared),[]);
+ assert.deepEqual(await rows("SELECT id,role,status FROM public.users WHERE id=ANY($1::int[]) ORDER BY id",[users]),globals);
+ assert.deepEqual(await rows("SELECT id,user_id,organization_id,membership_id,revoked_at,last_activity_at,expires_at FROM public.user_sessions WHERE organization_id=ANY($1::bigint[]) ORDER BY id",[orgs]),sessions);
+ denied(await run(approveTarget,reject),"MEMBERSHIP_STATE_CONFLICT");assert.equal((await audit(approveTarget)).length,1);
+});
+test("PRODUCT03C rejection preserves role and deactivated global identity",async()=>{
+ const before=await get(rejectTarget);
+ assert.equal((await run(rejectTarget,reject)).ok,true);
+ const after=await get(rejectTarget);assert.equal(after.status,"rejected");assert.equal(after.role,before.role);assert.equal(after.employee_id,before.employee_id);
+ const [a]=await audit(rejectTarget);assert.equal(a.action,"reject");assert.equal(a.previous_role,"Finance Manager");assert.equal(a.next_role,"Finance Manager");
+ assert.equal((await rows("SELECT status FROM public.users WHERE id=$1",[rejectTarget.user]))[0].status,"deactivated");
+});
+test("PRODUCT03C denies malformed body, foreign/missing, self/admin, and invalid approval state",async()=>{
+ for(const id of ["0","01","9223372036854775808",1])denied(await run(id),"INVALID_MEMBERSHIP_DECISION");
+ for(const body of [{action:"approve",role:"admin"},{action:"reject",role:"Driver"},{action:"reject",organizationId:B}])denied(await run(unchangedTarget,body),"INVALID_MEMBERSHIP_DECISION");
+ for(const m of [peerTarget,"9223372036854775807"])denied(await run(m),"MEMBERSHIP_NOT_FOUND");
+ denied(await run(unchangedTarget,approve,token(peer)),"MEMBERSHIP_NOT_FOUND");
+ for(const m of [admin,other,adminTarget])denied(await run(m),"MEMBERSHIP_ACCESS_DENIED");
+ for(const m of [badTarget,nullTarget,tooLongTarget])denied(await run(m),"MEMBERSHIP_STATE_CONFLICT");
+ assert.equal((await get(unchangedTarget)).status,"pending");assert.deepEqual(await audit(unchangedTarget),[]);
+ assert.equal((await run(unicodeTarget)).ok,true);
+});
+test("PRODUCT03C live authority and JWT deny revoked, expired, idle, wrong scope and nonadmin actors",async()=>{
+ const revoked=await session(admin,{revoked:true}),expired=await session(admin,{expiry:"-1 second"}),idle=await session(admin,{activity:"-11 minutes"});
+ for(const t of [null,"invalid",token(admin,admin.sid,A,admin.user,"wrong"),token(admin,admin.sid,A,admin.user,secret,1),token(admin,revoked),token(admin,expired),token(admin,idle),token(admin,randomUUID()),token(admin,admin.sid,B),token(admin,admin.sid,A,other.user),token(driver),token(suspended),token(globalBad)])denied(await run(unchangedTarget,approve,t),"MEMBERSHIP_ACCESS_DENIED");
+ assert.equal((await get(unchangedTarget)).status,"pending");assert.deepEqual(await audit(unchangedTarget),[]);
+});
+test("PRODUCT03C direct function validates live authority and input without relying on JS policy",async()=>{
+ const direct=async(sid,user,org,id,action,role)=>(await executor.query("SELECT fmr_membership.decide($1,$2,$3,$4,$5,$6) AS decision",[sid,user,org,id,action,role])).rows[0].decision;
+ denied(await direct(admin.sid,admin.user,A,unchangedTarget.id,"approve","admin"),"INVALID_MEMBERSHIP_DECISION");
+ denied(await direct(admin.sid,admin.user,A,unchangedTarget.id,"reject","Driver"),"INVALID_MEMBERSHIP_DECISION");
+ denied(await direct(admin.sid,admin.user,A,peerTarget.id,"reject",null),"MEMBERSHIP_NOT_FOUND");
+ denied(await direct(driver.sid,driver.user,A,unchangedTarget.id,"reject",null),"MEMBERSHIP_ACCESS_DENIED");
+ denied(await direct(admin.sid,other.user,A,unchangedTarget.id,"reject",null),"MEMBERSHIP_ACCESS_DENIED");
+ assert.deepEqual(await audit(unchangedTarget),[]);
+});
+async function awaitBlocked(pids){
+ for(let i=0;i<80;i++){const [r]=await rows("SELECT bool_and(cardinality(pg_blocking_pids(pid))>0) AS blocked FROM unnest($1::integer[]) AS p(pid)",[pids]);if(r.blocked)return;await new Promise(r=>setTimeout(r,25));}
+ throw Error("Expected physical lock contention not observed");
+}
+test("PRODUCT03C competing physical sessions produce exactly one persisted decision", {timeout:15000},async()=>{
+ const blocker=await owner.connect();let pending=[];
+ try{
+  await blocker.query("BEGIN");await blocker.query("SELECT 1 FROM public.organization_memberships WHERE organization_id=$1 AND membership_id=$2 FOR UPDATE",[A,raceTarget.id]);
+  const pa=(await executor.query("SELECT pg_backend_pid() AS pid")).rows[0].pid,pb=(await rival.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;assert.notEqual(pa,pb);
+  pending=[run(raceTarget,approve,token(admin),executor),run(raceTarget,reject,token(other),rival)];const settled=Promise.allSettled(pending);
+  await awaitBlocked([pa,pb]);await blocker.query("COMMIT");
+  const result=await settled;assert.ok(result.every(x=>x.status==="fulfilled"),JSON.stringify(result));
+  const values=result.map(x=>x.value);assert.equal(values.filter(x=>x.ok).length,1);assert.equal(values.filter(x=>!x.ok&&x.code==="MEMBERSHIP_STATE_CONFLICT").length,1);
+  const winner=values.find(x=>x.ok),a=await audit(raceTarget);assert.equal(a.length,1);assert.equal(a[0].actor_membership_id,winner.proposal.actorMembershipId);assert.equal(a[0].next_status,(await get(raceTarget)).status);
+ }finally{try{await blocker.query("ROLLBACK");}finally{blocker.release();await Promise.allSettled(pending);}}
+});
+test("PRODUCT03C real audit constraint failure rolls back status role and timestamp",async()=>{
+ const before=await get(rollbackTarget);
+ assert.match(rollbackTarget.id,/^[1-9]\d*$/);
+ await owner.query("ALTER TABLE fmr_membership.decisions ADD CONSTRAINT product03c_synthetic_failure CHECK(target_membership_id<>"+rollbackTarget.id+")");
+ try{await assert.rejects(run(rollbackTarget),e=>e.code==="23514"&&e.constraint==="product03c_synthetic_failure");assert.deepEqual(await get(rollbackTarget),before);assert.deepEqual(await audit(rollbackTarget),[]);}
+ finally{await owner.query("ALTER TABLE fmr_membership.decisions DROP CONSTRAINT product03c_synthetic_failure");}
+ assert.equal((await run(rollbackTarget,reject)).ok,true);
+});
+test("PRODUCT03C database session expiry during observed lock wait causes atomic rollback", {timeout:15000},async()=>{
+ const blocker=await owner.connect();let pending;
+ const before=await get(expiryTarget),sid=await session(admin,{expiry:"2 seconds"});
+ try{
+  await blocker.query("BEGIN");await blocker.query("SELECT 1 FROM public.organization_memberships WHERE organization_id=$1 AND membership_id=$2 FOR UPDATE",[A,expiryTarget.id]);
+  const pid=(await executor.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+  pending=run(expiryTarget,approve,token(admin,sid));const settled=Promise.allSettled([pending]);
+  await awaitBlocked([pid]);
+  await new Promise(r=>setTimeout(r,2200));await blocker.query("COMMIT");
+  const [v]=await settled;assert.equal(v.status,"fulfilled");denied(v.value,"MEMBERSHIP_ACCESS_DENIED");
+  assert.deepEqual(await get(expiryTarget),before);assert.deepEqual(await audit(expiryTarget),[]);
+ }finally{try{await blocker.query("ROLLBACK");}finally{blocker.release();if(pending)await Promise.allSettled([pending]);}}
+});
+test("PRODUCT03C unmounted interface preserves audit and denies duplicate decision",async()=>{
+ denied(await run(approveTarget,reject),"MEMBERSHIP_STATE_CONFLICT");
+ assert.equal((await audit(approveTarget)).length,1);
+ assert.deepEqual(await audit(unchangedTarget),[]);
+ console.log("PRODUCT03C_APPLICATION_MEMBERSHIP_MUTATION_VERIFIED");
+});
