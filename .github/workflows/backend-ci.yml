@@ -127,6 +127,11 @@ jobs:
           CREATE DATABASE fleet_master_runner_test OWNER fleet_master_ci;
           CREATE DATABASE fleet_master_assignment_test OWNER fleet_master_ci;
           CREATE DATABASE fleet_master_admin_test OWNER fleet_master_ci;
+          -- PRODUCT-03B scratch database and login only; no membership in application roles.
+          CREATE ROLE fmr_product03b_fixture LOGIN PASSWORD 'ci_only_product03b_fixture' NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
+          CREATE DATABASE fleet_master_product03b_test OWNER fleet_master_ci;
+          REVOKE ALL ON DATABASE fleet_master_product03b_test FROM PUBLIC;
+          GRANT CONNECT ON DATABASE fleet_master_product03b_test TO fmr_product03b_fixture;
           SQL
 
       - name: Provision dedicated DBT-03A disposable databases
