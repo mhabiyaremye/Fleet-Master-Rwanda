@@ -115,6 +115,19 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   await lifePost(target,lifeBody,null,401);await lifePost(target,lifeBody,fleetToken,403);await lifePost(target,lifeBody,peerToken,404);
   await lifePost(fixture.admin.membershipId,lifeBody,adminToken,403);
   for(const body of [{...lifeBody,organizationId:b},{...lifeBody,expectedVersion:0},{...lifeBody,operationId:"not-a-uuid"},{...lifeBody,action:"delete"},{...lifeBody,expectedVersion:"01"}])await lifePost(target,body,adminToken,400);
+  const lifecycleSnapshot=async()=>({
+   memberships:(await pool.query("SELECT * FROM public.organization_memberships WHERE organization_id=ANY($1::bigint[]) ORDER BY membership_id",[orgs])).rows,
+   targetSessions:(await pool.query("SELECT * FROM public.user_sessions WHERE organization_id=$1 AND membership_id=$2 ORDER BY id",[a,target])).rows,
+   events:(await pool.query("SELECT * FROM fmr_membership.lifecycle_events WHERE organization_id=ANY($1::bigint[]) ORDER BY organization_id,target_membership_id,version",[orgs])).rows
+  });
+  const versionBefore=await lifecycleSnapshot();
+  for(const action of ["deactivate","reactivate"]){
+   for(const expectedVersion of ["abc","NaN",""," ","-1","-0","+1","01","00","1.0","1e3","0x10","0b1"," 1","1 ","1\n","\t1","١","9223372036854775807","9223372036854775808","9".repeat(1000),0,1,-1,null,undefined,{},["0"],true]){
+    assert.deepEqual(await lifePost(target,{...lifeBody,action,expectedVersion},adminToken,400),{success:false,code:"INVALID_MEMBERSHIP_LIFECYCLE"});
+   }
+  }
+  assert.deepEqual(await lifecycleSnapshot(),versionBefore);
+  console.log("ADM04B_VERSION_VALIDATION_HTTP_DATABASE_VERIFIED");
   await lifePost(target,{...lifeBody,expectedVersion:"1"},adminToken,409);
   await get(lifePath(target)+"?organizationId="+b,adminToken,400);
   await get(lifePath(target)+"/operations/"+lifeBody.operationId,adminToken,404);
