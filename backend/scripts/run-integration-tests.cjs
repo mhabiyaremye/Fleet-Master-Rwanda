@@ -14,6 +14,7 @@ const integrationSuites = {
   "operational-rls": { file: "tests/operational-rls.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_OPERATIONAL_RLS_INTEGRATION: "1" } },
   "product-03c": { file: "tests/product-03c-membership.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_PRODUCT03C_INTEGRATION: "1" } },
   "adm-04a2": { file: "tests/adm-04a2-lifecycle.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_ADM04A2_INTEGRATION: "1" } },
+  "adm-05a": { file: "tests/adm-05a-audit-history.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_ADM05A_INTEGRATION: "1" } },
   "product-03b": { file: "tests/product-03b-membership.integration.test.cjs", database: "fleet_master_product03b_test", environment: { RUN_PRODUCT03B_INTEGRATION: "1" } },
   "tenant-api": { file: "tests/tenant-api.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_TENANT_API_INTEGRATION: "1" } },
   administration: {
