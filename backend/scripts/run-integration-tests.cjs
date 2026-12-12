@@ -12,6 +12,7 @@ const integrationSuites = {
   "opaque-sessions": { file: "tests/opaque-session.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_OPAQUE_SESSION_INTEGRATION: "1" } },
   "tenant-browser": { file: "tests/tenant-browser.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_TENANT_BROWSER_INTEGRATION: "1" } },
   "operational-rls": { file: "tests/operational-rls.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_OPERATIONAL_RLS_INTEGRATION: "1" } },
+  "product-03c": { file: "tests/product-03c-membership.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_PRODUCT03C_INTEGRATION: "1" } },
   "product-03b": { file: "tests/product-03b-membership.integration.test.cjs", database: "fleet_master_product03b_test", environment: { RUN_PRODUCT03B_INTEGRATION: "1" } },
   "tenant-api": { file: "tests/tenant-api.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_TENANT_API_INTEGRATION: "1" } },
   administration: {
