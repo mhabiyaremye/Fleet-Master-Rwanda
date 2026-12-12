@@ -169,9 +169,40 @@ def run():
         assert not js("return document.body.innerText.includes(arguments[0])",fixture["purpose"])
         logout()
 
-        # Product-01: authenticated directory and server paging.
+        # ADM-03: overview is the initial tenant admin section, with actual
+        # counts across the full register (including more than one page).
+        def expect_counts(total,pending,approved,deactivated,rejected):
+            expected={"total":str(total),"pending":str(pending),"approved":str(approved),"deactivated":str(deactivated),"rejected":str(rejected)}
+            wait(lambda:js("return Object.fromEntries([...document.querySelectorAll('[data-membership-count]')].map(e=>[e.dataset.membershipCount,e.textContent]))")==expected,"fresh membership counts "+str(expected))
+        def category_has(label,value):
+            return js("return [...document.querySelectorAll('table[aria-label=\\\"'+arguments[0]+'\\\"] tbody tr')].some(r=>r.innerText.includes(arguments[1]))",label,value)
         login("admin")
+        expect_counts(24,3,20,1,0)
+        click("View approved memberships")
+        wait(lambda:category_has("Approved memberships","directory-01"),"approved first page")
+        assert not category_has("Approved memberships","pending-approval")
+        click("Next employees")
+        wait(lambda:category_has("Approved memberships","directory-16"),"approved second page")
+        fill("employeeSearch","directory-16")
+        click("Search employees")
+        wait(lambda:category_has("Approved memberships","directory-16") and not category_has("Approved memberships","directory-15"),"approved literal search")
+        text_present("Employee page 1")
+        nav("Pending applications")
+        wait(lambda:category_has("Pending applications","pending-approval"),"pending category resets search and cursor")
+        assert not category_has("Pending applications","directory-16")
+        assert js("return document.querySelector('[name=employeeSearch]').value")==""
+        nav("Deactivated memberships")
+        wait(lambda:category_has("Deactivated memberships","inactive-employee"),"deactivated category")
+        nav("Rejected applications")
+        text_present("No records returned.")
+        nav("Overview")
+        expect_counts(24,3,20,1,0)
+        click("Refresh records")
+        expect_counts(24,3,20,1,0)
+        click("View employees")
         field("employeeSearch")
+
+        # Product-01: authenticated directory and server paging.
         def register_has(value):
             return js("return [...document.querySelectorAll('table[aria-label=Employees] tbody tr')].some(r=>r.innerText.includes(arguments[0]))",value)
         wait(lambda:register_has("directory-01"),"first employee page")
@@ -217,6 +248,8 @@ def run():
         wait(lambda:register_has("directory-01"),"clear search restores first page")
         logout()
         login("foreignAdmin")
+        expect_counts(3,1,2,0,0)
+        nav("Employees")
         field("employeeSearch")
         fill("employeeSearch","directory-16")
         click("Search employees")
@@ -235,6 +268,8 @@ def run():
 
         # PRODUCT-03D: real administrator confirmations -> HTTP -> actual schema.
         login("admin")
+        expect_counts(24,3,20,1,0)
+        nav("Employees")
         def find_pending(employee_id):
             field("employeeSearch")
             fill("employeeSearch",employee_id)
@@ -284,11 +319,18 @@ def run():
         assert not js("return [...document.querySelectorAll('button')].some(e=>e.textContent.trim()==='Reject employee')")
         # Reload/reselect preserves the same-tab replay marker.
         command("/url",{"url":origin+"/admin"})
+        expect_counts(24,1,21,1,1)
+        nav("Employees")
         find_pending("pending-unknown")
         membership_status("pending")
         text_present("Decision outcome unconfirmed.")
         assert not js("return [...document.querySelectorAll('button')].some(e=>e.textContent.trim()==='Reject employee')")
+        nav("Overview")
+        expect_counts(24,1,21,1,1)
+        click("View rejected applications")
+        wait(lambda:category_has("Rejected applications","pending-rejection"),"rejected category after decision")
         logout()
+        print("ADM03_OVERVIEW_BROWSER_PASSED",flush=True)
         print("PRODUCT03D_MEMBERSHIP_BROWSER_PASSED",flush=True)
 
         # Real tenant-mode layout coverage, separate from the write workflow.
@@ -318,6 +360,9 @@ def run():
         for who,route,section in [("admin","/admin","Employees"),("fleet","/fleet-manager","Overview"),("driver","/driver","Overview"),("finance","/finance-manager","Overview")]:
             viewport(1440,900,False)
             login(who)
+            if who=="admin":
+                expect_counts(24,1,21,1,1)
+                nav("Employees")
             wait(lambda:js("return location.pathname===arguments[0] && document.querySelector('.fmr-dashboard__profile-name')?.textContent.includes('Synthetic Browser Employee')",route),"tenant role and profile")
             for w,h,mobile in [(320,568,True),(390,844,True),(430,932,True),(844,390,True),(768,1024,False),(1023,768,False),(1024,768,False),(1280,800,False),(1440,900,False)]:
                 viewport(w,h,mobile)
