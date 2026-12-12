@@ -399,7 +399,8 @@ def run():
             if who=="admin":
                 # The tenant directory uses real 15-record server pages, not DOM fillers.
                 viewport(1157,500,False)
-                assert_admin_scroll(js,cdp,"tenant admin laptop",False)
+                # ADM-03 adds status navigation; the short laptop rail now overflows.
+                assert_admin_scroll(js,cdp,"tenant admin laptop",True)
                 viewport(1920,540,False)
                 assert_admin_scroll(js,cdp,"tenant admin wide desktop",False)
                 viewport(390,568,True)
