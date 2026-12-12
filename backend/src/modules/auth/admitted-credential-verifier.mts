@@ -1,5 +1,7 @@
-import {Pool} from "pg";
+import {createRequire} from "node:module";
 import {admissionIntegrationAllowed,createAdmission,trustedDirectSourceIp,type Admission} from "./shared-auth-admission.mts";
+type IntegrationPool=Parameters<typeof createAdmission>[0]["pool"]&{on:(event:string,handler:()=>void)=>void;end:()=>Promise<void>};
+const {Pool}=createRequire(import.meta.url)("pg") as {Pool:new(config:Record<string,unknown>)=>IntegrationPool};
 type VerifyResult={status:number;body:unknown}|{user:unknown};
 type Verify=(input:{email:string;password:string})=>Promise<VerifyResult>;
 const denied=()=>({status:401,body:{success:false,code:"INVALID_CREDENTIALS",message:"Invalid email or password"}});
