@@ -94,7 +94,10 @@ test("membership confirmation binds canonical actor organization and target iden
 test("membership confirmation validates roles transition and database UTC timestamp",async()=>{
  for(const role of [null,"Driver","Fleet Manager","Finance Manager"])assert.equal(await readDecision(confirmedDecision("reject",role)),"confirmed");
  for(const role of ["admin","driver","",42,{},undefined]){
-  const invalid=confirmedDecision("reject",role);assert.equal(await readDecision(invalid),"unknown");
+  const invalid=confirmedDecision();
+  invalid.decision.proposal.previousRole=role;
+  invalid.decision.proposal.nextRole=role;
+  assert.equal(await readDecision(invalid),"unknown",String(role));
  }
  const approval=confirmedDecision("approve","Driver");approval.decision.proposal.previousRole=null;
  assert.equal(await readDecision(approval,{action:"approve",role:"Driver"}),"confirmed");
