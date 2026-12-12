@@ -69,6 +69,24 @@ test("tenant-only HTTP workflow: company isolation, trip authorization, driver e
   await call(target,{method:"POST",token:admin.token,body:{status:"deactivated"},status:404});
   assert.deepEqual((await call(target,{token:admin.token})).employee,detail);
   console.log("PRODUCT02_EMPLOYEE_HTTP_VERIFIED");
+  // PRODUCT-03A is a policy-only increment. Check actual effective ACLs
+  // without executing a mutation or changing any grant.
+  const {rows:acl}=await pool.query(`
+   SELECT role,
+     has_column_privilege(role,'public.organization_memberships','status','UPDATE') AS membership_status,
+     has_column_privilege(role,'public.organization_memberships','role','UPDATE') AS membership_role,
+     has_any_column_privilege(role,'public.organization_memberships','INSERT') AS membership_insert,
+     has_table_privilege(role,'public.organization_memberships','DELETE') AS membership_delete,
+     has_column_privilege(role,'public.users','status','UPDATE') AS account_status,
+     has_column_privilege(role,'public.users','role','UPDATE') AS account_role
+   FROM unnest(ARRAY['fleet_master_runtime','fleet_master_operations','fleet_master_operations_read']) AS roles(role)
+   ORDER BY role
+  `);
+  assert.equal(acl.length,3);
+  for(const {role,...permissions} of acl)assert.deepEqual(permissions,{membership_status:false,membership_role:false,membership_insert:false,membership_delete:false,account_status:false,account_role:false},role);
+  await call(target+"/decision",{method:"POST",token:admin.token,body:{action:"reject"},status:404});
+  assert.deepEqual((await call(target,{token:admin.token})).employee,detail);
+  console.log("PRODUCT03A_MEMBERSHIP_WRITE_BOUNDARY_VERIFIED");
   await call("/login",{method:"POST",body:{email:"invalid",password:"invalid"},status:404});
   await call("/vehicles",{token:fleet.token,status:404});
   await call("/get-all-users",{token:fleet.token,status:404});
