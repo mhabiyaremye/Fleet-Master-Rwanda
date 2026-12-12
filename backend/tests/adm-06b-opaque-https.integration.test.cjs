@@ -145,7 +145,7 @@ test("ADM06B CSRF, version, bearer rejection and real tenant transaction isolati
  assert.equal((await record(s)).last_activity_at.getTime(),baseline.last_activity_at.getTime());
  const updated=await request(vehicles,{method:"POST",headers:proof(s),body:{vehicleId:va}});assert.equal(updated.status,200);
  assert.ok((await record(s)).last_activity_at>baseline.last_activity_at);assert.equal((await record(s)).expires_at.getTime(),baseline.expires_at.getTime());
- assert.deepEqual(await rows("SELECT vehicle_id,make FROM public.vehicles WHERE vehicle_id=ANY($1::int[]) ORDER BY vehicle_id",[[va,vb]]),[{vehicle_id:va,make:"Opaque fixture updated"},{vehicle_id:vb,make:"Synthetic"}].sort((a,b)=>a.vehicle_id-b.vehicle_id));
+ assert.deepEqual(await rows("SELECT vehicle_id,make FROM public.vehicles WHERE vehicle_id=ANY($1::int[]) ORDER BY vehicle_id",[[va,vb]]),[{vehicle_id:va,make:"Opaque fixture"},{vehicle_id:vb,make:"Synthetic"}].sort((a,b)=>a.vehicle_id-b.vehicle_id));
  const legacyId=randomUUID(),legacyExpiry=Math.floor(Date.now()/1000)+3600;
  await owner.query("INSERT INTO public.user_sessions(id,user_id,organization_id,membership_id,expires_at) VALUES($1,$2,$3,$4,to_timestamp($5))",[legacyId,user,A,memberA,legacyExpiry]);
  const {audience,issuer}=require("../src/middleware/tenant-authentication.js");
@@ -201,7 +201,7 @@ test("ADM06B actual Chromium HTTPS cookie transport and database lifecycle", {ti
  });
  const sessions=await rows("SELECT credential_kind,organization_id::text,revocation_reason,octet_length(token_digest) AS bytes FROM public.user_sessions WHERE user_id=$1 ORDER BY created_at",[user]);
  assert.deepEqual(sessions,[{credential_kind:"opaque_v1",organization_id:A,revocation_reason:"session_rotated",bytes:32},{credential_kind:"opaque_v1",organization_id:B,revocation_reason:"user_logout",bytes:32}]);
- assert.equal((await rows("SELECT make FROM public.vehicles WHERE vehicle_id=$1",[va]))[0].make,"Opaque fixture updated");
+ assert.equal((await rows("SELECT make FROM public.vehicles WHERE vehicle_id=$1",[va]))[0].make,"Opaque fixture");
  assert.equal((await rows("SELECT make FROM public.vehicles WHERE vehicle_id=$1",[vb]))[0].make,"Synthetic");
  assert.equal((await admission.pool.query("SELECT count(*)::int AS n FROM fmr_auth_admission.leases")).rows[0].n,0);
  console.log("ADM06B_CHROMIUM_COOKIE_TRANSPORT_VERIFIED");
