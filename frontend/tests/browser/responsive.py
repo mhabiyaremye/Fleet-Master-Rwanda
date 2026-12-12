@@ -139,6 +139,108 @@ def assert_action_breakpoint(js,label,width):
     assert result["policy"]==("1" if width<=1157 else "0") and result["fits"] and result["flex"] and result["list"],(label,width,"action breakpoint",result)
     print("ACTION_BREAKPOINT_PASS",label,width,result["count"],flush=True)
 
+
+def assert_admin_scroll(js,cdp,label,expect_nav_overflow):
+    """Use real wheel input and focus against an authenticated Administrator shell."""
+    js("window.scrollTo(0,0)")
+    state=js("""
+      const main=document.querySelector('#dashboard-main'),side=document.querySelector('.fmr-dashboard__sidebar'),rail=side.querySelector('.fmr-dashboard__sidebar-inner'),nav=rail.querySelector('.fmr-dashboard__sidebar-nav'),toggle=rail.querySelector('.fmr-dashboard__sidebar-toggle');
+      nav.scrollTop=0;
+      const m=main.getBoundingClientRect(),s=side.getBoundingClientRect(),n=nav.getBoundingClientRect(),r=rail.getBoundingClientRect(),t=toggle.getBoundingClientRect();
+      const point=(x,y)=>({x:Math.round(x),y:Math.round(y)});
+      return {main:point(m.left+m.width/2,Math.max(m.top+8,Math.min(innerHeight-20,m.top+80))),
+        nav:point(n.left+n.width/2,Math.min(n.bottom-5,innerHeight-12)),
+        navRange:nav.scrollHeight-nav.clientHeight,pageRange:document.scrollingElement.scrollHeight-innerHeight,
+        gap:m.left-s.right,mainOverflow:getComputedStyle(main).overflowY,railOverflow:getComputedStyle(rail).overflowY,
+        navOverflow:getComputedStyle(nav).overflowY,toggleVisible:t.top>=0&&t.bottom<=innerHeight&&t.bottom<=n.top+1,
+        railFits:r.height<=innerHeight-23,navWidthFits:nav.scrollWidth<=nav.clientWidth+1};
+    """)
+    assert state["mainOverflow"]=="visible" and state["railOverflow"]=="visible" and state["navOverflow"]=="auto",(label,state)
+    assert abs(state["gap"])<=1 and state["toggleVisible"] and state["railFits"] and state["navWidthFits"],(label,state)
+    assert state["pageRange"]>80 and (state["navRange"]>2)==expect_nav_overflow,(label,state)
+    def wheel(point,dy):
+        cdp("Input.dispatchMouseEvent",{"type":"mouseWheel","x":point["x"],"y":point["y"],"deltaX":0,"deltaY":dy})
+    if expect_nav_overflow:
+        assert js("const e=document.elementFromPoint(arguments[0],arguments[1]);return !!e?.closest('.fmr-dashboard__sidebar-nav')",state["nav"]["x"],state["nav"]["y"]),(label,"nav hit target")
+        wheel(state["nav"],max(1,min(30,state["navRange"]//2)))
+        until(lambda:js("return document.querySelector('.fmr-dashboard__sidebar-nav').scrollTop>0"),label+" actual navigation wheel")
+        assert js("return scrollY<=1"),(label,"navigation wheel moved the document")
+        focused=js("""
+          const n=document.querySelector('.fmr-dashboard__sidebar-nav'),b=[...n.querySelectorAll('button')].at(-1);
+          b.focus();const r=b.getBoundingClientRect(),a=n.getBoundingClientRect(),t=document.querySelector('.fmr-dashboard__sidebar-toggle').getBoundingClientRect();
+          return document.activeElement===b&&r.bottom<=a.bottom+1&&r.top>=a.top-1&&t.top>=0&&t.bottom<=innerHeight;
+        """)
+        assert focused,(label,"last navigation control and collapse button reachable")
+        js("document.querySelector('.fmr-dashboard__sidebar-toggle').focus();window.scrollTo(0,0)")
+    else:
+        assert js("const e=document.elementFromPoint(arguments[0],arguments[1]);return !!e?.closest('.fmr-dashboard__sidebar-nav')",state["nav"]["x"],state["nav"]["y"]),(label,"nav hit target")
+        wheel(state["nav"],80)
+        until(lambda:js("return scrollY>0"),label+" nonoverflowing sidebar wheel reaches document")
+        js("window.scrollTo(0,0)")
+    assert js("const e=document.elementFromPoint(arguments[0],arguments[1]);return !!e?.closest('#dashboard-main')",state["main"]["x"],state["main"]["y"]),(label,"main hit target")
+    wheel(state["main"],100)
+    until(lambda:js("return scrollY>0"),label+" actual main wheel")
+    assert js("return document.querySelector('#dashboard-main').scrollTop===0"),(label,"nested main scroll")
+    # Verify sticky geometry after the page moves beyond the header, with
+    # the sidebar constrained to its own column near the document end.
+    sticky=js("""
+      const side=document.querySelector('.fmr-dashboard__sidebar'),rail=side.querySelector('.fmr-dashboard__sidebar-inner');
+      window.scrollTo(0,Math.min(document.scrollingElement.scrollHeight-innerHeight,scrollY+side.getBoundingClientRect().top+48));
+      const s=side.getBoundingClientRect(),r=rail.getBoundingClientRect();
+      const expected=Math.min(Math.max(s.top,12),s.bottom-r.height);
+      return getComputedStyle(rail).position==='sticky'&&Math.abs(r.top-expected)<=2;
+    """)
+    assert sticky,(label,"sticky rail not constrained to sidebar")
+    js("window.scrollTo(0,document.scrollingElement.scrollHeight)")
+    assert js("""
+      const f=document.querySelector('footer[aria-label="Product ownership"]').getBoundingClientRect();
+      return f.top>=0&&f.bottom<=innerHeight+1;
+    """),(label,"footer unreachable")
+    js("window.scrollTo(0,0);document.querySelector('.fmr-dashboard__sidebar-nav').scrollTop=0")
+    print("ADM02_ADMIN_SCROLL_PASS",label,flush=True)
+
+
+def assert_admin_mobile_scroll(js,cdp,label):
+    js("window.scrollTo(0,0)")
+    state=js("""
+      const m=document.querySelector('#dashboard-main'),r=m.getBoundingClientRect();
+      return {range:document.scrollingElement.scrollHeight-innerHeight,overflow:getComputedStyle(m).overflowY,
+        x:Math.round(r.left+Math.max(6,parseFloat(getComputedStyle(m).paddingLeft)/2)),
+        y:Math.round(Math.min(innerHeight-24,r.bottom-12)),mainTop:Math.max(0,r.top),
+        sidebar:!!document.querySelector('.fmr-dashboard__sidebar')};
+    """)
+    assert state["range"]>80 and state["overflow"]=="visible" and not state["sidebar"],(label,state)
+    # Device metrics alone do not enable touch. Earlier legacy hover checks
+    # explicitly disable it, so configure and verify the input precondition.
+    cdp("Emulation.setTouchEmulationEnabled",{"enabled":True,"maxTouchPoints":1})
+    try:
+        assert js("return navigator.maxTouchPoints>0"),(label,"touch emulation inactive")
+        distance=min(160,int(state["y"]-state["mainTop"]-12))
+        assert distance>=70,(label,"insufficient visible swipe region",state)
+        assert js("return !!document.elementFromPoint(arguments[0],arguments[1])?.closest('#dashboard-main')",state["x"],state["y"]),(label,"touch hit target",state)
+        # Send an actual upward finger swipe rather than the synthetic
+        # gesture helper, which timed out with touch emulation enabled.
+        def touch(kind,y=None):
+            points=[] if y is None else [{"x":state["x"],"y":y,"id":0}]
+            cdp("Input.dispatchTouchEvent",{"type":kind,"touchPoints":points})
+        touch("touchStart",state["y"])
+        try:
+            for step in range(1,9):
+                touch("touchMove",state["y"]-round(distance*step/8))
+                time.sleep(.04)
+            time.sleep(.15)  # End the finger motion without a fling.
+        finally:
+            touch("touchEnd")
+        until(lambda:js("return scrollY>0"),label+" mobile document scroll")
+    finally:
+        cdp("Emulation.setTouchEmulationEnabled",{"enabled":False})
+    assert js("return document.querySelector('#dashboard-main').scrollTop===0"),(label,"nested mobile scroll")
+    js("window.scrollTo(0,document.scrollingElement.scrollHeight)")
+    assert js("return document.querySelector('footer[aria-label=\"Product ownership\"]').getBoundingClientRect().bottom<=innerHeight+1"),(label,"mobile footer unreachable")
+    js("window.scrollTo(0,0)")
+    print("ADM02_ADMIN_MOBILE_SCROLL_PASS",label,flush=True)
+
+
 def capture_record_preview(js,cdp,directory,name,selector):
     """Capture the complete selected synthetic record/register, not just viewport top."""
     if not directory:
@@ -686,6 +788,14 @@ def run():
                 viewport(boundary,800,False)
                 measure(path+" / action boundary",boundary)
                 assert_action_breakpoint(js,path,boundary)
+            if role=="admin":
+                viewport(1157,340,False)
+                assert_admin_scroll(js,cdp,"legacy admin short laptop",True)
+                viewport(1920,540,False)
+                assert_admin_scroll(js,cdp,"legacy admin wide desktop",False)
+                viewport(390,568,True)
+                until(lambda:js("return !!document.querySelector('.fmr-dashboard__menu-toggle')"),"legacy compact scroll layout")
+                assert_admin_mobile_scroll(js,cdp,"legacy admin phone")
             js("sessionStorage.clear()")
         print("RESPONSIVE_BROWSER_CHECKS_PASSED",flush=True)
     finally:

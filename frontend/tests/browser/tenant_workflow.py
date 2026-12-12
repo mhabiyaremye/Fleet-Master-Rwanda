@@ -7,7 +7,7 @@ import shutil
 import socket
 import subprocess
 import urllib.request
-from responsive import until, assert_workspace_design, capture_record_preview, assert_action_breakpoint
+from responsive import until, assert_workspace_design, capture_record_preview, assert_action_breakpoint, assert_admin_scroll, assert_admin_mobile_scroll
 
 def run():
     fixture=json.loads(os.environ["FMR_BROWSER_FIXTURE"])
@@ -351,6 +351,15 @@ def run():
                 viewport(boundary,800,False)
                 geometry(boundary,who+" action boundary")
                 assert_action_breakpoint(js,who,boundary)
+            if who=="admin":
+                # The tenant directory uses real 15-record server pages, not DOM fillers.
+                viewport(1157,500,False)
+                assert_admin_scroll(js,cdp,"tenant admin laptop",False)
+                viewport(1920,540,False)
+                assert_admin_scroll(js,cdp,"tenant admin wide desktop",False)
+                viewport(390,568,True)
+                wait(lambda:js("return !!document.querySelector('.fmr-dashboard__menu-toggle')"),"tenant compact scroll layout")
+                assert_admin_mobile_scroll(js,cdp,"tenant admin phone")
             # Representative connected screens on a narrow phone. Navigation only.
             viewport(390,844,True)
             wait(lambda:js("return !!document.querySelector('.fmr-dashboard__menu-toggle') && !document.querySelector('.fmr-dashboard__sidebar-toggle')"),"mobile navigation settled")
