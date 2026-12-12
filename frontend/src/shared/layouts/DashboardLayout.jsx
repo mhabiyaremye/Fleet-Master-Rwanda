@@ -38,7 +38,7 @@ function WorkspaceNavigation({ navigation, currentSection, collapsed, onToggle }
       <Button variant="secondary" icon="menu" className="fmr-dashboard__sidebar-toggle"
         aria-label={collapsed ? "Expand navigation" : "Collapse navigation"} title={collapsed ? "Expand navigation" : "Collapse navigation"}
         aria-expanded={!collapsed} aria-controls={navId} onClick={onToggle}>{collapsed ? "Expand" : "Collapse"}</Button>
-      <div id={navId}>{navigation(() => {})}</div>
+      <div id={navId} className="fmr-dashboard__sidebar-nav">{navigation(() => {})}</div>
     </div>
   </aside>;
 }
