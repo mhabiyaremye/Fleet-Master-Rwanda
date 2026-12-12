@@ -6,9 +6,13 @@ import {positiveBigintIdSchema,operationalRoleSchema,accountStatusSchema} from "
 type QueryResult={rows:unknown[];command?:string};
 type Client={query:(sql:string,values?:unknown[])=>Promise<QueryResult>;release:(destroy?:boolean)=>void};
 type Pool={connect:()=>Promise<Client>};
-const counter=z.string().refine(v=>/^(0|[1-9]\d{0,18})$/.test(v)&&BigInt(v)<=9223372036854775807n);
+// Guard lexical form before conversion in each independent validator.
+// Expected versions reserve one increment; stored counters may reach INT8_MAX.
+const canonicalCounter=(value:string,max:bigint):boolean=>/^(0|[1-9]\d{0,18})$/.test(value)&&BigInt(value)<=max;
+const counter=z.string().refine(v=>canonicalCounter(v,9223372036854775807n));
+const expectedVersion=z.string().refine(v=>canonicalCounter(v,9223372036854775806n));
 const operation=z.uuid().refine(v=>v===v.toLowerCase());
-export const lifecycleInputSchema=z.strictObject({action:z.enum(["deactivate","reactivate"]),expectedVersion:counter.refine(v=>BigInt(v)<9223372036854775807n),operationId:operation});
+export const lifecycleInputSchema=z.strictObject({action:z.enum(["deactivate","reactivate"]),expectedVersion,operationId:operation});
 const accessSchema=z.strictObject({identity:z.strictObject({userId:z.number().int().min(1).max(2147483647),sid:z.uuid()}),organizationId:positiveBigintIdSchema});
 const denialSchema=z.strictObject({ok:z.literal(false),code:z.enum(["INVALID_MEMBERSHIP_LIFECYCLE","MEMBERSHIP_ACCESS_DENIED","MEMBERSHIP_NOT_FOUND","MEMBERSHIP_STATE_CONFLICT","MEMBERSHIP_CUSTODY_CONFLICT"])});
 const currentSchema=z.strictObject({ok:z.literal(true),organizationId:positiveBigintIdSchema,targetMembershipId:positiveBigintIdSchema,version:counter,status:accountStatusSchema});
