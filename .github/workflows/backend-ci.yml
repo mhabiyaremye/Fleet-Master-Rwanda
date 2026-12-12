@@ -127,6 +127,8 @@ jobs:
           CREATE DATABASE fleet_master_runner_test OWNER fleet_master_ci;
           CREATE DATABASE fleet_master_assignment_test OWNER fleet_master_ci;
           CREATE DATABASE fleet_master_admin_test OWNER fleet_master_ci;
+          CREATE ROLE fleet_master_membership_owner NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
+          CREATE ROLE fleet_master_membership_executor LOGIN PASSWORD 'ci_only_membership_executor' NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
           -- PRODUCT-03B scratch database and login only; no membership in application roles.
           CREATE ROLE fmr_product03b_fixture LOGIN PASSWORD 'ci_only_product03b_fixture' NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
           CREATE DATABASE fleet_master_product03b_test OWNER fleet_master_ci;
@@ -384,6 +386,12 @@ jobs:
           PGPASSWORD=ci_only_app_password psql -h 127.0.0.1 -p "$POSTGRES_PORT" -U fleet_master_ci -d fleet_master_assignment_test -v ON_ERROR_STOP=1 -f database/privileges/tenant-operations-read.sql
           PGPASSWORD=ci_only_app_password psql -h 127.0.0.1 -p "$POSTGRES_PORT" -U fleet_master_ci -d fleet_master_assignment_test -v ON_ERROR_STOP=1 -f database/privileges/tenant-runtime.sql
           PGPASSWORD=ci_only_app_password psql -h 127.0.0.1 -p "$POSTGRES_PORT" -U fleet_master_ci -d fleet_master_assignment_test -v ON_ERROR_STOP=1 -f database/privileges/legacy-profile-probe.sql
+
+      - name: Install isolated membership decision capability
+        env:
+          POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
+        run: |
+          docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 < database/test-fixtures/product-03c-install.sql
 
       - name: Install locked frontend dependencies for browser integration
         working-directory: frontend
