@@ -25,7 +25,6 @@ REVOKE ALL ON fmr_membership.lifecycle_events FROM PUBLIC;
 CREATE FUNCTION fmr_membership.transition_lifecycle(p_sid uuid,p_user integer,p_org bigint,p_target bigint,p_action text,p_expected_version bigint,p_operation uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER
 SET search_path = pg_catalog, pg_temp
-SET fmr.organization_id = ''
 AS $lifecycle$
 DECLARE
  a record;
@@ -35,6 +34,8 @@ DECLARE
  v_count bigint;
  v_revoked bigint:=0;
  v_time timestamptz;
+ v_previous_scope text;
+ v_custody boolean;
 BEGIN
  IF session_user<>'fleet_master_membership_executor' OR current_user<>'fleet_master_lifecycle_owner' THEN
   RAISE EXCEPTION 'Membership lifecycle capability unavailable' USING ERRCODE='42501';
@@ -88,14 +89,27 @@ BEGIN
  END IF;
  -- Conservative custody policy: never suspend a driver with unresolved
  -- custody or nonterminal journeys. Explicit tenant predicates plus existing
- -- operational RLS; function SET restores the caller's original GUC on exit.
- PERFORM set_config('fmr.organization_id',p_org::text,true);
- IF p_action='deactivate' AND (
-  EXISTS(SELECT 1 FROM public.vehicles WHERE organization_id=p_org AND assigned_membership_id=p_target)
-  OR EXISTS(SELECT 1 FROM public.vehicle_assignment_history WHERE organization_id=p_org AND driver_membership_id=p_target AND unassigned_at IS NULL)
-  OR EXISTS(SELECT 1 FROM public.trips WHERE organization_id=p_org AND driver_membership_id=p_target
-    AND status NOT IN ('completed','cancelled','rejected'))) THEN
-  RETURN jsonb_build_object('ok',false,'code','MEMBERSHIP_CUSTODY_CONFLICT');
+ -- operational RLS. Scope is transaction-local, installed only after
+ -- live authorization. Restore it before any normal return or write.
+ -- An exception aborts the calling statement/subtransaction, rolling back GUC changes.
+ IF p_action='deactivate' THEN
+  v_previous_scope:=current_setting('fmr.organization_id',true);
+  PERFORM set_config('fmr.organization_id',p_org::text,true);
+  IF current_setting('fmr.organization_id',true) IS DISTINCT FROM p_org::text THEN
+   RAISE EXCEPTION 'Lifecycle tenant context mismatch';
+  END IF;
+  SELECT (
+   EXISTS(SELECT 1 FROM public.vehicles WHERE organization_id=p_org AND assigned_membership_id=p_target)
+   OR EXISTS(SELECT 1 FROM public.vehicle_assignment_history WHERE organization_id=p_org AND driver_membership_id=p_target AND unassigned_at IS NULL)
+   OR EXISTS(SELECT 1 FROM public.trips WHERE organization_id=p_org AND driver_membership_id=p_target
+     AND status NOT IN ('completed','cancelled','rejected'))) INTO v_custody;
+  PERFORM set_config('fmr.organization_id',COALESCE(v_previous_scope,''),true);
+  IF NULLIF(current_setting('fmr.organization_id',true),'') IS DISTINCT FROM NULLIF(v_previous_scope,'') THEN
+   RAISE EXCEPTION 'Lifecycle tenant context restoration mismatch';
+  END IF;
+  IF v_custody THEN
+   RETURN jsonb_build_object('ok',false,'code','MEMBERSHIP_CUSTODY_CONFLICT');
+  END IF;
  END IF;
  v_next:=CASE WHEN p_action='deactivate' THEN 'deactivated' ELSE 'approved' END;
  -- Refuse reactivation of any pre-existing suspended membership with live
