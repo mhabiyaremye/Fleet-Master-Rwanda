@@ -17,6 +17,7 @@ const fuel=require("../fuel-planning/tenant-fuel.service.js");
 const documents=require("../documents/tenant-document.service.js");
 const messages=require("../communications/tenant-message.service.js");
 const {lifecycleEnabled,lifecycleHttp}=require("../accounts/tenant-membership-lifecycle-http.cjs");
+const {historyEnabled,historyHttp}=require("../accounts/tenant-employee-history-http.cjs");
 const router=express.Router();
 router.use((req,res,next)=>{res.set("Cache-Control","no-store");next();});
 router.use(authenticateTenant);
@@ -58,7 +59,7 @@ router.get("/employees",endpoint((r,a)=>employees.listTenantEmployees(pool,a,{..
 router.get("/employees/summary",endpoint((r,a)=>employees.getTenantEmployeeSummary(pool,a),{key:"summary"}));
 router.get("/employees/:membershipId",endpoint(async(r,a)=>{
  const employee=await employees.getAdminTenantEmployee(pool,a,r.params.membershipId);
- return employee===null?null:{employee,...(r.app.locals.membershipExecutor?{membershipDecisionEnabled:true}:{}),...(lifecycleEnabled(r)?{membershipLifecycleEnabled:true}:{})};
+ return employee===null?null:{employee,...(r.app.locals.membershipExecutor?{membershipDecisionEnabled:true}:{}),...(lifecycleEnabled(r)?{membershipLifecycleEnabled:true}:{}),...(historyEnabled(r)?{employeeHistoryEnabled:true}:{})};
 }));
 if(process.env.PRODUCT03D_INTEGRATION==="true"){
  router.post("/employees/:membershipId/decision",require("../accounts/tenant-membership-decision-http.cjs").membershipDecisionHttp);
@@ -68,6 +69,7 @@ if(process.env.ADM04B_INTEGRATION==="true"){
  router.get("/employees/:membershipId/lifecycle/operations/:operationId",lifecycleHttp("operation"));
  router.post("/employees/:membershipId/lifecycle",lifecycleHttp("transition"));
 }
+if(process.env.ADM05B_INTEGRATION==="true")router.get("/employees/:membershipId/history/:kind",historyHttp);
 router.post("/vehicles/:vehicleId/assignment",endpoint((r,a)=>custody.assignTenantVehicle(pool,a,r.params.vehicleId,r.body?.membershipId),{status:201,key:"assignment"}));
 router.post("/vehicles/:vehicleId/unassignment",endpoint((r,a)=>custody.unassignTenantVehicle(pool,a,r.params.vehicleId,r.body?.assignmentId,r.body?.reason),{key:"vehicle"}));
 router.get("/trips",endpoint((r,a)=>trips.listTenantTrips(pool,a,page(r))));
