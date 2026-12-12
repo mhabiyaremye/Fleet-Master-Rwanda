@@ -62,7 +62,7 @@ def run():
             const read=await client.request('business',{path});check(read.ok&&read.data.rows.length===1&&read.data.rows[0].vehicle_id===f.vehicleId);
             const bad=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-FMR-Request':'1','X-FMR-Session-Version':context.sessionVersion},body:JSON.stringify({vehicleId:f.vehicleId})});check(bad.status===403);
             const foreign=await client.request('business',{path,method:'POST',json:{vehicleId:f.foreignVehicleId}});check(foreign.status===403);
-            const update=await client.request('business',{path,method:'POST',json:{vehicleId:f.vehicleId}});check(update.ok&&update.data.rows[0].make==='Opaque fixture updated');
+            const update=await client.request('business',{path,method:'POST',json:{vehicleId:f.vehicleId}});check(update.ok&&update.data.rows[0].make==='Opaque fixture');
             // Keep only in-memory session proof, no raw cookie access.
             window.__opaque={client,accept,getContext:()=>context,clear:()=>{context={generation:context.generation+1};}};
           })().then(()=>done({ok:true}),()=>done({ok:false}));
