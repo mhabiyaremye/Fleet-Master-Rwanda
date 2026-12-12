@@ -124,8 +124,7 @@ BEGIN
 
  RETURN jsonb_build_object('ok',true,'organizationId',p_org::text,'targetMembershipId',p_target::text,'actorMembershipId',a.membership_id::text,
   'operationId',p_operation::text,'version',(v_version+1)::text,'action',p_action,'previousStatus',t.status,'nextStatus',v_next,
-  'role',t.role,'revokedSessions',v_revoked::text,'occurredAt',to_char(v_time AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'));
-END; $lifecycle$;
+  'role',t.role,'revokedSessions',v_revoked::text,'occurredAt',to_char(v_time AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')); END; $lifecycle$;
 REVOKE ALL ON FUNCTION fmr_membership.transition_lifecycle(uuid,integer,bigint,bigint,text,bigint,uuid) FROM PUBLIC;
 
 -- Explicit read-only reconciliation, never replay a write. Null operation
@@ -195,6 +194,5 @@ BEGIN
 
  RETURN jsonb_build_object('ok',true,'organizationId',p_org::text,'targetMembershipId',p_target::text,'actorMembershipId',a.membership_id::text,
   'operationId',e.operation_id::text,'version',e.version::text,'action',e.action,'previousStatus',e.previous_status,'nextStatus',e.next_status,
-  'role',e.role,'revokedSessions',e.revoked_sessions::text,'occurredAt',to_char(e.occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'));
-END; $read_lifecycle$;
+  'role',e.role,'revokedSessions',e.revoked_sessions::text,'occurredAt',to_char(e.occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')); END; $read_lifecycle$;
 REVOKE ALL ON FUNCTION fmr_membership.read_lifecycle(uuid,integer,bigint,bigint,uuid) FROM PUBLIC;
