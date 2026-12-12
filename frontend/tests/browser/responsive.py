@@ -205,7 +205,8 @@ def assert_admin_mobile_scroll(js,cdp,label):
     state=js("""
       const m=document.querySelector('#dashboard-main'),r=m.getBoundingClientRect();
       return {range:document.scrollingElement.scrollHeight-innerHeight,overflow:getComputedStyle(m).overflowY,
-        x:Math.round(r.left+r.width/2),y:Math.round(Math.min(innerHeight-20,Math.max(r.top+8,r.top+50))),
+        x:Math.round(r.left+Math.max(6,parseFloat(getComputedStyle(m).paddingLeft)/2)),
+        y:Math.round(Math.min(innerHeight-24,r.bottom-12)),mainTop:Math.max(0,r.top),
         sidebar:!!document.querySelector('.fmr-dashboard__sidebar')};
     """)
     assert state["range"]>80 and state["overflow"]=="visible" and not state["sidebar"],(label,state)
@@ -214,7 +215,22 @@ def assert_admin_mobile_scroll(js,cdp,label):
     cdp("Emulation.setTouchEmulationEnabled",{"enabled":True,"maxTouchPoints":1})
     try:
         assert js("return navigator.maxTouchPoints>0"),(label,"touch emulation inactive")
-        cdp("Input.synthesizeScrollGesture",{"x":state["x"],"y":state["y"],"yDistance":-80,"speed":500,"gestureSourceType":"touch"})
+        distance=min(160,int(state["y"]-state["mainTop"]-12))
+        assert distance>=70,(label,"insufficient visible swipe region",state)
+        assert js("return !!document.elementFromPoint(arguments[0],arguments[1])?.closest('#dashboard-main')",state["x"],state["y"]),(label,"touch hit target",state)
+        # Send an actual upward finger swipe rather than the synthetic
+        # gesture helper, which timed out with touch emulation enabled.
+        def touch(kind,y=None):
+            points=[] if y is None else [{"x":state["x"],"y":y,"id":0}]
+            cdp("Input.dispatchTouchEvent",{"type":kind,"touchPoints":points})
+        touch("touchStart",state["y"])
+        try:
+            for step in range(1,9):
+                touch("touchMove",state["y"]-round(distance*step/8))
+                time.sleep(.04)
+            time.sleep(.15)  # End the finger motion without a fling.
+        finally:
+            touch("touchEnd")
         until(lambda:js("return scrollY>0"),label+" mobile document scroll")
     finally:
         cdp("Emulation.setTouchEmulationEnabled",{"enabled":False})
