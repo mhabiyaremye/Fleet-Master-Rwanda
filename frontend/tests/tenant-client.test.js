@@ -29,3 +29,22 @@ test("employee details validates exact response identity and safe projection",()
  assert.deepEqual(parseEmployeeDetail(row,row.membership_id),row);
  for(const bad of [null,{...row,membership_id:"2"},{...row,account_status:undefined},{...row,email:"unexpected"},{...row,firstname:42}])assert.throws(()=>parseEmployeeDetail(bad,row.membership_id),/Invalid employee record/);
 });
+
+import {decisionInput,decisionMarker,submitMembershipDecision} from "../src/features/tenant/membership-decision.ts";
+test("membership decision request accepts only shared operational roles and canonical IDs",()=>{
+ assert.deepEqual(decisionInput("approve","Driver"),{action:"approve",role:"Driver"});
+ assert.deepEqual(decisionInput("reject",undefined),{action:"reject"});
+ for(const role of ["admin","driver",null])assert.throws(()=>decisionInput("approve",role));
+ assert.throws(()=>decisionInput("reject","Driver"));assert.throws(()=>decisionMarker("1","01"));
+ assert.equal(decisionMarker("2","9007199254740993"),"fmr.membership.unconfirmed:2:9007199254740993");
+});
+test("membership decision client requires exact confirmed server response and never retries",async()=>{
+ let calls=0;
+ const result=await submitMembershipDecision(async(path,options)=>{calls++;assert.equal(path,"/api/tenant/employees/9/decision");assert.equal(options.method,"POST");assert.deepEqual(JSON.parse(options.body),{action:"approve",role:"Driver"});return new Response(JSON.stringify({success:true,decision:{ok:true,proposal:{organizationId:"1",targetMembershipId:"9",action:"approve",expectedStatus:"pending",nextStatus:"approved",nextRole:"Driver"},decidedAt:"2026-12-12T00:00:00Z"}}));},"synthetic","1","9",{action:"approve",role:"Driver"});
+ assert.equal(result.kind,"confirmed");assert.equal(calls,1);
+ for(const response of [()=>new Response("",{status:503}),()=>new Response(JSON.stringify({success:true,decision:{ok:true,proposal:{organizationId:"2"}}})),()=>{throw Error("network");}]){
+  const outcome=await submitMembershipDecision(async()=>{calls++;return response();},"synthetic","1","9",{action:"reject"});assert.equal(outcome.kind,"unknown");
+ }
+ assert.equal(calls,4);
+ assert.equal((await submitMembershipDecision(async()=>new Response("",{status:409}),"synthetic","1","9",{action:"reject"})).kind,"denied");
+});
