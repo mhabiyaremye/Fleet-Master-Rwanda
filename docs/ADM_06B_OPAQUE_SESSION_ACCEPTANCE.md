@@ -15,3 +15,7 @@ Five mandatory tests (expected backend 590 + frontend 260 = 850; prior 845 prese
 ## Remaining gates
 
 All evidence and exact-head CI pending. This is acceptance of isolated composition, not a production-ready dashboard or actual live login cutover. The test controller is not cross-tab serialization or a full account/session lifecycle UI. Fixture time updates are not real-time endurance evidence. Role-change/password-change rotation, privileged MFA/step-up, session-wide revocation, recovery, trusted proxy policy, production TLS/HSTS/CSP, admission orphan recovery, statistical timing, Safari/Firefox, complete opaque business-route authorization and paired frontend migration remain unresolved. No claim that AUTH-01–19 or B5 release gates are closed. Actual production password policy and credentials not changed.
+
+## CI correction — 2026-12-12
+
+Original head 179c7662dcbe4cc8fd65680290ccd32c3a377e75: frontend run 48981582767 passed 260/260, backend run 48981582769 failed two new tests after ADM06A and existing tenant browser checks passed. PostgreSQL logs show SQLSTATE 22001 (value too long for character varying(20)) for the fixed synthetic vehicle make in both HTTP and Chromium paths. Replace the 22-character fixture value with the 14-character value "Opaque fixture" in the harness and both acceptance assertions. Keep the exact foreign-target denial, successful same-tenant write, durable owner verification and browser requirements. No schema, grant, runtime or security policy change. Corrected-head CI and review pending; no merge authorization.
