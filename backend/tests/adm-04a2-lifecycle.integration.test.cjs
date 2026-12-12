@@ -194,3 +194,30 @@ test("ADM04A2 preserves custody and historical records; blocks nonterminal trips
  assert.equal((await run(custody)).ok,true);assert.deepEqual(await history(),closed);assert.deepEqual(await journey(),cancelled);
  console.log("ADM04A2_LIFECYCLE_DATABASE_VERIFIED");
 });
+
+test("ADM04B committed write with synthetic lost COMMIT acknowledgment reconciles without replay",async()=>{
+ const {membershipLifecycle}=require("../src/modules/accounts/tenant-membership-lifecycle.mts");
+ const jwt=require("jsonwebtoken");
+ const secret=randomUUID()+randomUUID();
+ const token=jwt.sign({userId:admin.user,sid:admin.sid,organizationId:A},secret,{algorithm:"HS256",audience:"fleet-master-tenant",issuer:"fleet-master",expiresIn:300});
+ const m=await member(A,"commit-ack");m.sid=await session(m);
+ const body={action:"deactivate",expectedVersion:"0",operationId:randomUUID()};
+ let commits=0,destroyed=false;
+ const wrapped={connect:async()=>{
+  const c=await executor.connect();
+  return {query:async(sql,values)=>{
+   const result=await c.query(sql,values);
+   if(sql==="COMMIT"){commits++;throw Error("Synthetic loss after real committed transaction");}
+   return result;
+  },release:destroy=>{destroyed=destroy===true;c.release(destroy);}};
+ }};
+ await assert.rejects(membershipLifecycle(wrapped,secret,token,m.id,{kind:"transition",body}),/outcome unconfirmed/);
+ assert.equal(commits,1);assert.equal(destroyed,true);
+ const event=await membershipLifecycle(executor,secret,token,m.id,{kind:"operation",operationId:body.operationId});
+ assert.equal(event.ok,true);assert.equal(event.operationId,body.operationId);assert.equal(event.version,"1");assert.equal(event.revokedSessions,"1");
+ assert.equal((await state(m)).status,"deactivated");assert.equal(await authority(m),null);
+ assert.equal((await events(m)).length,1);
+ deny(await membershipLifecycle(executor,secret,token,m.id,{kind:"operation",operationId:randomUUID()}),"MEMBERSHIP_NOT_FOUND");
+ assert.equal((await events(m)).length,1);
+ console.log("ADM04B_COMMIT_ACK_RECONCILIATION_VERIFIED");
+});
