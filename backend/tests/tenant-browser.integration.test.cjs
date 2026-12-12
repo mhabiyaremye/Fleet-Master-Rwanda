@@ -13,7 +13,7 @@ test("real Chromium tenant workflow persists records and isolates organizations"
  assert.equal(process.env.db_name,"fleet_master_assignment_test");
  process.env.JWT_SECRET=randomBytes(48).toString("hex");
  process.env.TENANT_ONLY_MODE="true";process.env.SERVE_FRONTEND="true";
- process.env.PRODUCT03D_INTEGRATION="true";process.env.ADM04B_INTEGRATION="true";
+ process.env.PRODUCT03D_INTEGRATION="true";process.env.ADM04B_INTEGRATION="true";process.env.ADM05B_INTEGRATION="true";
  process.env.TEST_MEMBERSHIP_EXECUTOR_PASSWORD="ci_only_membership_executor";
  assert.ok(process.env.TEST_TENANT_RUNTIME_PASSWORD,"Dedicated test runtime password required");
  const {Pool}=require("pg");
@@ -138,13 +138,31 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   }finally{process.env.ADM04B_INTEGRATION="true";}
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM fmr_membership.lifecycle_events WHERE organization_id=ANY($1::bigint[])",[orgs])).rows[0].n,0);
   console.log("ADM04B_LIFECYCLE_HTTP_DENIALS_VERIFIED");
+  const historyPath=(id,kind,query="")=>"/employees/"+id+"/history/"+kind+query;
+  for(const kind of ["assignments","trips","audit"]){
+   const p=historyPath(fixture.driver.membershipId,kind);
+   await get(p,null,401);await get(p,fleetToken,403);
+   assert.deepEqual(await get(p,peerToken,404),await get(historyPath("9223372036854775807",kind),peerToken,404));
+   await get(p+"?organizationId="+b,adminToken,400);
+   await get(p+"?after=abc",adminToken,400);await get(p+"?after=01",adminToken,400);
+   await get(p+"?after=9223372036854775808",adminToken,400);await get(p+"?limit=0",adminToken,400);
+   await get(p+"?limit=101",adminToken,400);await get(p+"?limit=1&limit=2",adminToken,400);
+   const r=await get(historyPath(fixture.deactivated.membershipId,kind),adminToken);
+   assert.deepEqual(r,{success:true,history:{ok:true,organizationId:a,targetMembershipId:fixture.deactivated.membershipId,kind,rows:[],nextCursor:null}});
+  }
+  await get(historyPath(target,"unknown"),adminToken,400);
+  process.env.ADM05B_INTEGRATION="false";
+  try{await get(historyPath(target,"audit"),adminToken,404);assert.equal((await get("/employees/"+target,adminToken)).employeeHistoryEnabled,undefined);}
+  finally{process.env.ADM05B_INTEGRATION="true";}
+  assert.equal((await get("/employees/"+target,adminToken)).employeeHistoryEnabled,true);
+  console.log("ADM05B_HISTORY_HTTP_DENIALS_VERIFIED");
   await new Promise((resolve,reject)=>{
    const child=spawn("python3",[path.resolve(__dirname,"../../frontend/tests/browser/tenant_workflow.py")],{env:Object.fromEntries([...Object.entries(process.env).filter(([key])=>!["db_password","DB_PASSWORD","TEST_TENANT_RUNTIME_PASSWORD","TEST_MEMBERSHIP_EXECUTOR_PASSWORD","JWT_SECRET"].includes(key)),["FMR_BROWSER_FIXTURE",JSON.stringify(fixture)]]),stdio:["ignore","pipe","inherit"]});
-   let passed=false,responsive=false,directory=false,details=false,decisions=false,overview=false,lifecycle=false,output="";
-   child.stdout.on("data",chunk=>{output+=chunk.toString();if(output.includes("TENANT_BROWSER_WORKFLOW_PASSED"))passed=true;if(output.includes("TENANT_RESPONSIVE_CHECKS_PASSED 36"))responsive=true;if(output.includes("PRODUCT01_EMPLOYEE_BROWSER_PASSED"))directory=true;if(output.includes("PRODUCT02_EMPLOYEE_BROWSER_PASSED"))details=true;if(output.includes("PRODUCT03D_MEMBERSHIP_BROWSER_PASSED"))decisions=true;if(output.includes("ADM03_OVERVIEW_BROWSER_PASSED"))overview=true;if(output.includes("ADM04B_LIFECYCLE_BROWSER_PASSED"))lifecycle=true;});
+   let passed=false,responsive=false,directory=false,details=false,decisions=false,overview=false,lifecycle=false,history=false,output="";
+   child.stdout.on("data",chunk=>{output+=chunk.toString();if(output.includes("TENANT_BROWSER_WORKFLOW_PASSED"))passed=true;if(output.includes("TENANT_RESPONSIVE_CHECKS_PASSED 36"))responsive=true;if(output.includes("PRODUCT01_EMPLOYEE_BROWSER_PASSED"))directory=true;if(output.includes("PRODUCT02_EMPLOYEE_BROWSER_PASSED"))details=true;if(output.includes("PRODUCT03D_MEMBERSHIP_BROWSER_PASSED"))decisions=true;if(output.includes("ADM03_OVERVIEW_BROWSER_PASSED"))overview=true;if(output.includes("ADM04B_LIFECYCLE_BROWSER_PASSED"))lifecycle=true;if(output.includes("ADM05B_HISTORY_BROWSER_PASSED"))history=true;});
    const timer=setTimeout(()=>child.kill("SIGKILL"),420000);
    child.once("error",e=>{clearTimeout(timer);reject(e);});
-   child.once("close",code=>{clearTimeout(timer);if(code===0&&passed&&responsive&&directory&&details&&decisions&&overview&&lifecycle){console.log("ADM04B_LIFECYCLE_BROWSER_VERIFIED");console.log("ADM03_OVERVIEW_BROWSER_VERIFIED");console.log("PRODUCT02_EMPLOYEE_BROWSER_VERIFIED");console.log("PRODUCT01_EMPLOYEE_BROWSER_VERIFIED");console.log("TENANT_RESPONSIVE_CHECKS_VERIFIED 36");resolve();}else reject(Error("Real browser workflow failed (exit "+code+")"));});
+   child.once("close",code=>{clearTimeout(timer);if(code===0&&passed&&responsive&&directory&&details&&decisions&&overview&&lifecycle&&history){console.log("ADM05B_HISTORY_BROWSER_VERIFIED");console.log("ADM04B_LIFECYCLE_BROWSER_VERIFIED");console.log("ADM03_OVERVIEW_BROWSER_VERIFIED");console.log("PRODUCT02_EMPLOYEE_BROWSER_VERIFIED");console.log("PRODUCT01_EMPLOYEE_BROWSER_VERIFIED");console.log("TENANT_RESPONSIVE_CHECKS_VERIFIED 36");resolve();}else reject(Error("Real browser workflow failed (exit "+code+")"));});
   });
   const {rows:[trip]}=await pool.query("SELECT trip_id,status,organization_id::text AS organization_id FROM public.trips WHERE organization_id=$1 AND purpose=$2",[a,fixture.purpose]);
   assert.equal(trip.status,"completed");assert.equal(trip.organization_id,a);
@@ -167,21 +185,45 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   await post(fixture.pendingApprove.membershipId,{action:"reject"},adminToken,409);
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM fmr_membership.decisions WHERE organization_id=ANY($1::bigint[])",[orgs])).rows[0].n,2);
   await checkSummary(adminToken,a);await checkSummary(peerToken,b);
-  const lifecycleEvents=(await pool.query("SELECT organization_id::text,target_membership_id::text,actor_membership_id::text,version::text,action,previous_status,next_status,role,revoked_sessions::text,operation_id::text FROM fmr_membership.lifecycle_events WHERE organization_id=ANY($1::bigint[]) ORDER BY version",[orgs])).rows;
-  assert.equal(lifecycleEvents.length,2);
-  assert.deepEqual(lifecycleEvents.map(({operation_id,...e})=>{assert.match(operation_id,/^[0-9a-f-]{36}$/);return e;}),[
+  const lifecycleEvents=(await pool.query("SELECT organization_id::text,target_membership_id::text,actor_membership_id::text,version::text,action,previous_status,next_status,role,revoked_sessions::text,operation_id::text FROM fmr_membership.lifecycle_events WHERE organization_id=ANY($1::bigint[]) ORDER BY target_membership_id,version",[orgs])).rows;
+  const directoryEvents=lifecycleEvents.filter(e=>e.target_membership_id===target);
+  const driverEvents=lifecycleEvents.filter(e=>e.target_membership_id===fixture.driver.membershipId);
+  assert.equal(lifecycleEvents.length,4);assert.equal(directoryEvents.length,2);assert.equal(driverEvents.length,2);
+  assert.deepEqual(driverEvents.map(e=>[e.action,e.version,e.role]),[["deactivate","1","Driver"],["reactivate","2","Driver"]]);
+  assert.deepEqual(directoryEvents.map(({operation_id,...e})=>{assert.match(operation_id,/^[0-9a-f-]{36}$/);return e;}),[
    {organization_id:a,target_membership_id:target,actor_membership_id:fixture.admin.membershipId,version:"1",action:"deactivate",previous_status:"approved",next_status:"deactivated",role:"Finance Manager",revoked_sessions:"1"},
    {organization_id:a,target_membership_id:target,actor_membership_id:fixture.admin.membershipId,version:"2",action:"reactivate",previous_status:"deactivated",next_status:"approved",role:"Finance Manager",revoked_sessions:"0"}
   ]);
-  assert.notEqual(lifecycleEvents[0].operation_id,lifecycleEvents[1].operation_id);
+  assert.notEqual(directoryEvents[0].operation_id,directoryEvents[1].operation_id);
   assert.equal((await get(lifePath(target),adminToken)).lifecycle.version,"2");
-  const recovered=(await get(lifePath(target)+"/operations/"+lifecycleEvents[0].operation_id,adminToken)).lifecycle;
+  const recovered=(await get(lifePath(target)+"/operations/"+directoryEvents[0].operation_id,adminToken)).lifecycle;
   assert.equal(recovered.version,"1");assert.equal(recovered.action,"deactivate");
-  await get(lifePath(target)+"/operations/"+lifecycleEvents[0].operation_id,peerToken,404);
+  await get(lifePath(target)+"/operations/"+directoryEvents[0].operation_id,peerToken,404);
   await get("/auth/me",targetToken,401);
   const fresh=await login(fixture.directoryTarget);await get("/auth/me",fresh);
-  await lifePost(target,{...lifeBody,operationId:lifecycleEvents[0].operation_id},adminToken,409);
-  assert.equal((await pool.query("SELECT count(*)::int AS n FROM fmr_membership.lifecycle_events WHERE organization_id=ANY($1::bigint[])",[orgs])).rows[0].n,2);
+  await lifePost(target,{...lifeBody,operationId:directoryEvents[0].operation_id},adminToken,409);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM fmr_membership.lifecycle_events WHERE organization_id=ANY($1::bigint[])",[orgs])).rows[0].n,4);
+
+  const driverId=fixture.driver.membershipId;
+  const beforeHistory=async()=>Object.fromEntries(await Promise.all(["public.vehicle_assignment_history","public.trips","fmr_membership.decisions","fmr_membership.lifecycle_events","public.organization_memberships"].map(async table=>[table,(await pool.query("SELECT to_jsonb(t) AS row FROM "+table+" t WHERE organization_id=ANY($1::bigint[]) ORDER BY to_jsonb(t)::text",[orgs])).rows])));
+  const historyBefore=await beforeHistory();
+  const assignments=(await get(historyPath(driverId,"assignments","?limit=1"),adminToken)).history;
+  const expectedAssignments=(await pool.query('SELECT assignment_id::text AS cursor,vehicle_id AS "vehicleId",assigned_at::text AS "assignedAt",unassigned_at::text AS "unassignedAt",unassignment_reason AS reason FROM public.vehicle_assignment_history WHERE organization_id=$1 AND driver_membership_id=$2 ORDER BY assignment_id',[a,driverId])).rows;
+  assert.equal(expectedAssignments.length,1);assert.ok(expectedAssignments[0].unassignedAt);
+  assert.deepEqual(assignments.rows,expectedAssignments);assert.equal(assignments.nextCursor,null);
+  const trips=(await get(historyPath(driverId,"trips"),adminToken)).history;
+  assert.equal(trips.rows.length,1);assert.equal(trips.rows[0].cursor,trip.trip_id);assert.equal(trips.rows[0].purpose,fixture.purpose);assert.equal(trips.rows[0].status,"completed");
+  const page1=(await get(historyPath(driverId,"audit","?limit=1"),adminToken)).history;
+  assert.equal(page1.nextCursor,"1");assert.equal(page1.rows[0].action,"deactivate");
+  const page2=(await get(historyPath(driverId,"audit","?limit=1&after="+page1.nextCursor),adminToken)).history;
+  assert.equal(page2.nextCursor,null);assert.equal(page2.rows[0].action,"reactivate");
+  assert.deepEqual([...page1.rows,...page2.rows].map(e=>[e.cursor,e.action,e.actorMembershipId]),driverEvents.map(e=>[e.version,e.action,e.actor_membership_id]));
+  const approval=(await get(historyPath(fixture.pendingApprove.membershipId,"audit"),adminToken)).history;
+  const rejection=(await get(historyPath(fixture.pendingReject.membershipId,"audit"),adminToken)).history;
+  assert.equal(approval.rows[0].action,"approve");assert.equal(rejection.rows[0].action,"reject");
+  for(const kind of ["assignments","trips","audit"])await get(historyPath(driverId,kind),peerToken,404);
+  assert.deepEqual(await beforeHistory(),historyBefore);
+  console.log("ADM05B_HISTORY_DATABASE_VERIFIED");
   console.log("ADM04B_LIFECYCLE_DATABASE_VERIFIED");
   console.log("ADM03_EMPLOYEE_SUMMARY_DATABASE_VERIFIED");
   console.log("PRODUCT03D_MEMBERSHIP_BROWSER_DATABASE_VERIFIED");
@@ -192,6 +234,6 @@ test("real Chromium tenant workflow persists records and isolates organizations"
    await pool.query("DELETE FROM fmr_membership.decisions WHERE organization_id=ANY($1::bigint[])",[orgs]);
    for(const table of ["trip_expense_evidence_claims","trip_advance_settlements","trip_expense_payments","trip_expense_requests","trip_execution","trip_dispatches","trip_authorizations","trips","vehicle_assignment_history","vehicles","user_sessions","organization_memberships","organizations"])await pool.query("DELETE FROM public."+table+" WHERE organization_id=ANY($1::bigint[])",[orgs]);
    if(users.length)await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);
-  }}finally{await Promise.all([runtimePool.end(),pool.end(),app?.locals.membershipExecutor?.end()]);}
+  }}finally{await Promise.all([runtimePool.end(),pool.end(),app?.locals.membershipExecutor?.end(),app?.locals.auditReader?.end()]);}
  }
 });
