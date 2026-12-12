@@ -38,14 +38,13 @@ function createHarness({pool,acquire,verify,csrfKey,expectedOrigin,vehicleIds}){
    const value=await withOpaqueTenantTransaction(pool,req.opaqueAccess,{allowedRoles:roles,effect,touch:effect==="write"},async(client,ctx)=>{
     if(effect==="write"){
      // Fixed synthetic record mutation, no caller-controlled SQL or identity.
-     if(!req.body||Object.keys(req.body).length!==1||!vehicleIds.includes(req.body.vehicleId))return {denied:true};
+     if(!req.body||Object.keys(req.body).length!==1||!vehicleIds.includes(req.body.vehicleId))throw new TenantAccessDenied();
      const r=await client.query("UPDATE public.vehicles SET make='Opaque fixture updated' WHERE vehicle_id=$1 AND organization_id=$2",[req.body.vehicleId,ctx.organizationId]);
      if(r.rowCount!==1)throw new TenantAccessDenied();
     }
     const r=await client.query("SELECT vehicle_id,make FROM public.vehicles WHERE vehicle_id=ANY($1::int[]) AND organization_id=$2 ORDER BY vehicle_id",[vehicleIds,ctx.organizationId]);
     return {organizationId:ctx.organizationId,rows:r.rows};
    });
-   if(value.denied)return res.status(400).json({success:false,code:"INVALID_INPUT"});
    return res.json({success:true,...value});
   }catch(error){return res.status(error instanceof TenantAccessDenied?403:503).json({success:false,code:error instanceof TenantAccessDenied?"ACCESS_DENIED":"AUTH_UNAVAILABLE"});}
  };}
