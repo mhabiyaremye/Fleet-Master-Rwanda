@@ -134,6 +134,17 @@ test("ADM05A live administrator authority, invalid input and cross-tenant concea
   await assert.rejects(c.query(query,args(target)),e=>e.code==="25000");
  }finally{await c.query("ROLLBACK");c.release();}
  assert.deepEqual(await snapshot(),preRead);
+ // Synthetic actor authority changes must not grant history access or mutate audit.
+ for(const [update,restore,values] of [
+  ["UPDATE public.organization_memberships SET status='deactivated' WHERE organization_id=$1 AND membership_id=$2","UPDATE public.organization_memberships SET status='approved' WHERE organization_id=$1 AND membership_id=$2",[A,other.id]],
+  ["UPDATE public.users SET status='deactivated' WHERE id=$1","UPDATE public.users SET status='approved' WHERE id=$1",[other.user]],
+  ["UPDATE public.organizations SET status='suspended' WHERE organization_id=$1","UPDATE public.organizations SET status='active' WHERE organization_id=$1",[A]]
+ ]){
+  await owner.query(update,values);
+  try{const deniedBefore=await snapshot();deny(await read(target,other),"AUDIT_ACCESS_DENIED");assert.deepEqual(await snapshot(),deniedBefore);}
+  finally{await owner.query(restore,values);}
+ }
+ assert.equal((await read(target,other)).ok,true);
  console.log("ADM05A_AUDIT_AUTHORITY_DENIALS_VERIFIED");
 });
 test("ADM05A authorization is rechecked after blocking read and committed session revocation",async()=>{
