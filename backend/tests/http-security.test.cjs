@@ -150,3 +150,14 @@ test("approved origin supports authorization preflight",
     });
   }
 );
+
+test("PRODUCT03D integration executor fails closed outside explicitly isolated CI",()=>{
+ const {integrationAllowed,createMembershipIntegrationExecutor}=require("../src/config/membership-integration-executor.js");
+ const env={CI:"true",RUN_TENANT_BROWSER_INTEGRATION:"1",PRODUCT03D_INTEGRATION:"true",TENANT_ONLY_MODE:"true",NODE_ENV:"test",
+ db_host:"127.0.0.1",db_name:"fleet_master_assignment_test",DB_NAME:"fleet_master_assignment_test",DB_USER:"fleet_master_runtime",
+ db_user:"fleet_master_ci",db_password:"ci_only_app_password",TEST_MEMBERSHIP_EXECUTOR_PASSWORD:"ci_only_membership_executor",db_port:"15432"};
+ assert.equal(integrationAllowed(env),true);
+ for(const override of [{CI:"false"},{RUN_TENANT_BROWSER_INTEGRATION:undefined},{PRODUCT03D_INTEGRATION:"false"},{TENANT_ONLY_MODE:"false"},{NODE_ENV:"production"},{DATABASE_URL:"postgres://fixture.invalid/db"},{db_host:"fixture.invalid"},{DB_HOST:"fixture.invalid"},{DB_NAME:"production"},{db_name:"staging"},{DB_USER:"postgres"},{TEST_MEMBERSHIP_EXECUTOR_PASSWORD:"wrong"},{DB_PORT:"5432"},{DB_SSL_MODE:"verify-full"}]){
+  const rejected={...env,...override};assert.equal(integrationAllowed(rejected),false);assert.throws(()=>createMembershipIntegrationExecutor(rejected),/isolated CI/);
+ }
+});
