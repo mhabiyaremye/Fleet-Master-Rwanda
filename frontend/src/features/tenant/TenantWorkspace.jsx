@@ -159,7 +159,7 @@ export default function TenantWorkspace({role}){
   inFlight.current=true;setBusy(true);setNotice("");setError("");
   try{
    sessionStorage.setItem(marker,"pending");
-   const outcome=await submitMembershipDecision(apiFetch,sessionStorage.getItem("token")||"",org,id,input);
+   const outcome=await submitMembershipDecision(apiFetch,sessionStorage.getItem("token")||"",org,id,data.profile.membershipId,input);
    if(outcome.kind==="confirmed"){sessionStorage.removeItem(marker);setNotice("Membership decision recorded.");refresh();}
    else if(outcome.kind==="denied"){sessionStorage.removeItem(marker);setError(outcome.message);setData(null);setAttempt(x=>x+1);}
    else {setData(null);setAttempt(x=>x+1);setError(outcome.message);}
