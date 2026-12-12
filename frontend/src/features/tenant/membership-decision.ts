@@ -20,7 +20,11 @@ export async function submitMembershipDecision(request:(path:string,options:Requ
  const body=decisionInput(input.action,input.action==="approve"?input.role:undefined);
  try{
   const response=await request(path,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(body),cache:"no-store",signal:AbortSignal.timeout(20000)});
-  if(!response.ok){const message=denials[response.status];return message?{kind:"denied",message}:unknown;}
+  if(!response.ok){
+   const message=denials[response.status],error:unknown=await response.json().catch(()=>null);
+   const expected:Readonly<Record<number,readonly string[]>>={400:["INVALID_MEMBERSHIP_DECISION"],401:["INVALID_TENANT_SESSION"],403:["MEMBERSHIP_ACCESS_DENIED"],404:["MEMBERSHIP_NOT_FOUND","NOT_FOUND"],409:["MEMBERSHIP_STATE_CONFLICT"]};
+   return message&&record(error)&&error.success===false&&typeof error.code==="string"&&expected[response.status]?.includes(error.code)?{kind:"denied",message}:unknown;
+  }
   const result:unknown=await response.json();
   if(!record(result)||result.success!==true||!record(result.decision)||result.decision.ok!==true||!record(result.decision.proposal))return unknown;
   const p=result.decision.proposal;
