@@ -334,7 +334,7 @@ def run():
 
         # Real lifecycle POST commits, but the browser deliberately discards its
         # successful response. Durable event readback, never a second POST.
-        nav("Approved memberships")
+        nav("Employees")
         find_pending("directory-16")
         membership_status("approved")
         click("Deactivate employee")
@@ -354,7 +354,8 @@ def run():
         command("/url",{"url":origin+"/admin"})
         expect_counts(24,1,20,2,1)
         nav("Deactivated memberships")
-        find_pending("directory-16")
+        wait(lambda:category_has("Deactivated memberships","directory-16"),"deactivated membership category")
+        view_employee("directory-16")
         membership_status("deactivated")
         text_present("Lifecycle outcome unconfirmed.")
         js("""window.__fmrOriginalFetch=window.fetch;window.__fmrLifecyclePosts=0;window.fetch=(input,options)=>{if(String(input).endsWith('/lifecycle')&&options?.method==='POST')window.__fmrLifecyclePosts++;return window.__fmrOriginalFetch(input,options)};""")
@@ -372,7 +373,9 @@ def run():
         nav("Overview")
         expect_counts(24,1,21,1,1)
         click("View approved memberships")
-        find_pending("directory-16")
+        field("employeeSearch");fill("employeeSearch","directory-16");click("Search employees")
+        wait(lambda:category_has("Approved memberships","directory-16"),"reactivated membership category")
+        view_employee("directory-16")
         membership_status("approved")
         logout()
         print("ADM04B_LIFECYCLE_BROWSER_PASSED",flush=True)
