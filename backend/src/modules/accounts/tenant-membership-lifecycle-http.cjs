@@ -1,5 +1,4 @@
 "use strict";
-const {membershipLifecycle}=require("./tenant-membership-lifecycle.mts");
 const {integrationAllowed}=require("../../config/membership-integration-executor.js");
 const statuses=Object.freeze({INVALID_MEMBERSHIP_LIFECYCLE:400,MEMBERSHIP_ACCESS_DENIED:403,MEMBERSHIP_NOT_FOUND:404,MEMBERSHIP_STATE_CONFLICT:409,MEMBERSHIP_CUSTODY_CONFLICT:409});
 function lifecycleEnabled(req){
@@ -11,6 +10,7 @@ function lifecycleHttp(kind){
   if(Object.keys(req.query).length||(kind==="transition"&&!req.is("application/json")))return res.status(400).json({success:false,code:"INVALID_MEMBERSHIP_LIFECYCLE"});
   const token=req.get("authorization")?.match(/^Bearer ([^\s]+)$/)?.[1];
   try{
+   const {membershipLifecycle}=require("./tenant-membership-lifecycle.mts");
    const work=kind==="transition"?{kind,body:req.body}:kind==="operation"?{kind,operationId:req.params.operationId}:{kind};
    const result=await membershipLifecycle(req.app.locals.membershipExecutor,process.env.JWT_SECRET,token,req.params.membershipId,work);
    if(!result.ok)return res.status(statuses[result.code]??500).json({success:false,code:result.code});
