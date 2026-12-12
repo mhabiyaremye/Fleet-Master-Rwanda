@@ -46,5 +46,5 @@ test("membership decision client requires exact confirmed server response and ne
   const outcome=await submitMembershipDecision(async()=>{calls++;return response();},"synthetic","1","9",{action:"reject"});assert.equal(outcome.kind,"unknown");
  }
  assert.equal(calls,4);
- assert.equal((await submitMembershipDecision(async()=>new Response("",{status:409}),"synthetic","1","9",{action:"reject"})).kind,"denied");
+ assert.equal((await submitMembershipDecision(async()=>new Response(JSON.stringify({success:false,code:"MEMBERSHIP_STATE_CONFLICT"}),{status:409}),"synthetic","1","9",{action:"reject"})).kind,"denied");
 });
