@@ -10,10 +10,7 @@ export type EmployeeDetail = Readonly<{
  account_status: string;
 }>;
 
-export function employeeDetailsPath(id: unknown): string {
- if(typeof id!=="string"||!/^[1-9]\d{0,18}$/.test(id)||BigInt(id)>9223372036854775807n)throw Error("Invalid employee record.");
- return "/employees/"+id;
-}
+export {employeeDetailsPath} from "./employee-reference.js";
 function nullableText(value: unknown): value is string | null {
  return value===null||typeof value==="string";
 }
