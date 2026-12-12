@@ -7,7 +7,7 @@ import StatusBadge from "../../shared/components/StatusBadge.jsx";
 import Button from "../../shared/components/Button.jsx";
 import Alert from "../../shared/components/Alert.jsx";
 import {apiFetch} from "../../services/api.js";
-import {tenantRequest,tripPayload,employeeDirectoryPath} from "./tenant-client.js";
+import {tenantRequest,tripPayload,employeeDirectoryPath,membershipStatuses,parseEmployeeSummary} from "./tenant-client.js";
 import {employeeDetailsPath,parseEmployeeDetail} from "./employee-details.ts";
 import {decisionInput,decisionMarker,operationalRoles,submitMembershipDecision} from "./membership-decision.ts";
 import Dialog from "../../shared/components/Dialog.jsx";
@@ -23,9 +23,22 @@ import "../driver/driver-dashboard.css";
 import "../finance/finance-dashboard.css";
 
 const fleetItems=fleetNavigationGroups.flatMap(g=>g.items);
-const adminItems=[{id:"employees",label:"Employees",icon:"users"}];
+const adminItems=[{id:"overview",label:"Overview",icon:"overview"},{id:"employees",label:"Employees",icon:"users"},
+ {id:"pending",label:"Pending applications",icon:"clock"},{id:"approved",label:"Approved memberships",icon:"approved"},
+ {id:"deactivated",label:"Deactivated memberships",icon:"deactivated"},{id:"rejected",label:"Rejected applications",icon:"close"}];
+const employeeSection=id=>id==="employees"||membershipStatuses.includes(id);
+function AdminOverview({summary,navigate,busy}){
+ return <><p>Membership statistics for this organization, independent of global account status.</p>
+ <div className="fmr-driver-own-grid" aria-label="Membership statistics">
+ {adminItems.filter(item=>employeeSection(item.id)).map(item=>{
+ const key=item.id==="employees"?"total":item.id;
+ return <Card key={key} className="fmr-tenant-record"><h3>{key==="total"?"Total memberships":item.label}</h3>
+ <p style={{fontSize:"1.75rem",fontWeight:650,margin:"0",overflowWrap:"anywhere"}} data-membership-count={key}>{BigInt(summary[key]).toLocaleString("en-US")}</p>
+ <Button variant="secondary" icon={item.icon} disabled={busy} onClick={()=>navigate(item.id)}>View {item.label.toLowerCase()}</Button></Card>;
+ })}</div><Card><h3>Account administration</h3><p>Search the employee directory or select a membership category to review records. Membership decisions are only available when the server enables them.</p></Card></>;
+}
 const initialPlan={vehicleId:"",purpose:"",origin:"",destination:"",departure:"",returnDate:"",budget:""};
-const supported={admin:["employees"],"Fleet Manager":["overview","vehicles","drivers","add-vehicle","trips","maintenance","financial-requests","fuel-planning","documents","communications"],Driver:["overview","trips","expenses","documents","messages"],"Finance Manager":["overview","trips","maintenance","fuel","messages"]};
+const supported={admin:adminItems.map(item=>item.id),"Fleet Manager":["overview","vehicles","drivers","add-vehicle","trips","maintenance","financial-requests","fuel-planning","documents","communications"],Driver:["overview","trips","expenses","documents","messages"],"Finance Manager":["overview","trips","maintenance","fuel","messages"]};
 const call=(path,options)=>tenantRequest(apiFetch,sessionStorage.getItem("token"),path,options);
 function Field({label,name,type="text",required=true,...props}){return <label style={{display:"grid",gap:4}}>{label}<input name={name} type={type} required={required} {...props}/></label>;}
 function Action({label,onSubmit,children,busy}){
@@ -105,7 +118,7 @@ function Expenses({trip,records,balance,role,run,busy}){
 }
 export default function TenantWorkspace({role}){
  const items=role==="Fleet Manager"?fleetItems:role==="Driver"?driverSections:role==="Finance Manager"?financeSections:adminItems;
- const [section,setSection]=useState(role==="admin"?"employees":"overview"),[data,setData]=useState(null),[attempt,setAttempt]=useState(0),[error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[selected,setSelected]=useState(null);
+ const [section,setSection]=useState("overview"),[data,setData]=useState(null),[attempt,setAttempt]=useState(0),[error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[selected,setSelected]=useState(null);
  const inFlight=useRef(false);
  const [employeeQuery,setEmployeeQuery]=useState({search:"",cursors:["0"]});
  const [employeeDraft,setEmployeeDraft]=useState("");
@@ -113,6 +126,7 @@ export default function TenantWorkspace({role}){
  function openEmployee(id){setData(null);setError("");setEmployeeId(id);}
  function closeEmployee(){if(inFlight.current)return;setData(null);setError("");setNotice("");setEmployeeId(null);}
  const employeeCursor=employeeQuery.cursors.at(-1);
+ const statusFilter=membershipStatuses.includes(section)?section:undefined;
  function changeEmployeePage(next){setData(null);setError("");setEmployeeQuery(next);}
  function searchEmployees(e){
   e.preventDefault();const search=employeeDraft.trim();
@@ -126,28 +140,38 @@ export default function TenantWorkspace({role}){
    const next={profile:me.profile,vehicles:[],employees:[],trips:[],expenses:[],balance:null};
    const loadPage=async(path,key)=>{const page=await call(path+"?limit=100",{signal});if(!Array.isArray(page[key]))throw Error("Invalid record register.");next[key]=page[key];if(page.nextCursor!==null)next.truncated=true;};
    if(role==="Fleet Manager"&&["overview","vehicles","drivers","add-vehicle","trips","maintenance","financial-requests","fuel-planning","documents"].includes(section)){await loadPage("/vehicles","vehicles");await loadPage("/drivers","employees");}
-   if(role==="admin"&&section==="employees"&&employeeId!==null){
+   if(role==="admin"&&section==="overview")next.employeeSummary=parseEmployeeSummary((await call("/employees/summary",{signal})).summary,me.profile.organizationId);
+   if(role==="admin"&&employeeSection(section)&&employeeId!==null){
      const detail=await call(employeeDetailsPath(employeeId),{signal});
      next.employeeDetail=parseEmployeeDetail(detail.employee,employeeId);
      next.membershipDecisionEnabled=detail.membershipDecisionEnabled===true;
      next.membershipDecisionBlocked=sessionStorage.getItem(decisionMarker(me.profile.organizationId,employeeId))!==null;
-    }else if(role==="admin"&&section==="employees"){
-     const page=await call(employeeDirectoryPath(employeeQuery.search,employeeCursor),{signal});
+    }else if(role==="admin"&&employeeSection(section)){
+     const page=await call(employeeDirectoryPath(employeeQuery.search,employeeCursor,statusFilter),{signal});
      if(!Array.isArray(page.employees)||page.employees.length>15||!(page.nextCursor===null||typeof page.nextCursor==="string"&&/^[1-9]\d{0,18}$/.test(page.nextCursor)&&BigInt(page.nextCursor)>BigInt(employeeCursor)))throw Error("Invalid employee register.");
-     next.employees=page.employees;next.employeeNext=page.nextCursor;
+     let previous=BigInt(employeeCursor);
+     next.employees=page.employees.map(row=>{
+      employeeDetailsPath(row?.membership_id);
+      const record=parseEmployeeDetail(row,row.membership_id),id=BigInt(record.membership_id);
+      if(id<=previous||!membershipStatuses.includes(record.status)||(statusFilter!==undefined&&record.status!==statusFilter))throw Error("Invalid employee register.");
+      previous=id;return record;
+     });
+     if(page.nextCursor!==null&&(next.employees.length!==15||page.nextCursor!==next.employees.at(-1).membership_id))throw Error("Invalid employee register.");
+     next.employeeNext=page.nextCursor;
     }
    if(["Fleet Manager","Driver","Finance Manager"].includes(role)&&["overview","trips","expenses"].includes(section))await loadPage("/trips","trips");
    if(selected){await loadPage("/trips/"+selected.trip_id+"/expenses","expenses");next.balance=(await call("/trips/"+selected.trip_id+"/balance",{signal})).balance;}
    if(active)setData(next);
   }catch(e){if(active)setError(e.message);}}
   load();return()=>{active=false;controller.abort();};
- },[role,section,attempt,selected,employeeQuery,employeeCursor,employeeId]);
+ },[role,section,attempt,selected,employeeQuery,employeeCursor,employeeId,statusFilter]);
  function navigate(id){
   if(inFlight.current)return;
   // Reselecting the current root section must not discard its data: the
   // retrieval effect would not rerun because its dependencies are unchanged.
   // When a record detail is open, the same section still returns to its list.
   if(id===section&&selected===null&&employeeId===null)return;
+  if(role==="admin"&&id!==section){setEmployeeQuery({search:"",cursors:["0"]});setEmployeeDraft("");}
   setSection(id);setSelected(null);setEmployeeId(null);setData(null);setError("");setNotice("");
  }
  function refresh(){setData(null);setError("");setAttempt(x=>x+1);}
@@ -170,18 +194,18 @@ export default function TenantWorkspace({role}){
  const heading=items.find(i=>i.id===section)?.label||"Workspace";
  return <DashboardLayout title={role==="admin"?"Administrator Dashboard":role+" Dashboard"} currentSection={heading} workspaceLabel="Organization operations" busy={busy} navigation={close=><DashboardNavigation items={items} active={section} disabled={busy} onChange={id=>{navigate(id);close();}}/>}>
  <section className="fmr-trip-workspace" aria-label={heading}><h2>{heading}</h2><Alert variant="info">Tenant integration environment. Only connected operations are enabled.</Alert>{error&&<Alert variant="error">{error}</Alert>}{notice&&<Alert variant="success">{notice}</Alert>}<Button variant="secondary" disabled={busy} onClick={refresh}>Refresh records</Button>
- {role==="admin"&&section==="employees"&&employeeId!==null&&<Button variant="secondary" disabled={busy} onClick={closeEmployee}>Back to employees</Button>}
- {role==="admin"&&section==="employees"&&employeeId===null&&<Card><form className="fmr-driver-form" onSubmit={searchEmployees}><Field label="Search employees by name or employee ID" name="employeeSearch" type="search" required={false} maxLength={80} value={employeeDraft} onChange={e=>setEmployeeDraft(e.target.value)}/><Button type="submit">Search employees</Button><Button type="button" variant="secondary" onClick={()=>{setEmployeeDraft("");if(employeeQuery.search||employeeQuery.cursors.length>1)changeEmployeePage({search:"",cursors:["0"]});else refresh();}}>Clear search</Button></form></Card>}
+ {role==="admin"&&employeeSection(section)&&employeeId!==null&&<Button variant="secondary" disabled={busy} onClick={closeEmployee}>Back to employees</Button>}
+ {role==="admin"&&employeeSection(section)&&employeeId===null&&<Card><form className="fmr-driver-form" onSubmit={searchEmployees}><Field label="Search employees by name or employee ID" name="employeeSearch" type="search" required={false} maxLength={80} value={employeeDraft} onChange={e=>setEmployeeDraft(e.target.value)}/><Button type="submit">Search employees</Button><Button type="button" variant="secondary" onClick={()=>{setEmployeeDraft("");if(employeeQuery.search||employeeQuery.cursors.length>1)changeEmployeePage({search:"",cursors:["0"]});else refresh();}}>Clear search</Button></form></Card>}
  {!data&&!error&&<p role="status">Loading organization records…</p>}
  {data&&<><p>Organization {data.profile.organizationId} · {data.profile.employeeId}</p>{data.truncated&&<Alert variant="warning">First 100 records shown. Further pagination is not yet connected.</Alert>}
  {!supported[role]?.includes(section)?<Card><p>This workspace is not connected in tenant-only mode.</p></Card>:selected?<><Button variant="secondary" disabled={busy} onClick={()=>{setSelected(null);refresh();}}>Back to trips</Button><Expenses trip={selected} records={data.expenses} balance={data.balance} role={role} run={run} busy={busy}/></>:<>
  {["communications","messages"].includes(section)&&<TenantMessages profile={data.profile} call={call}/>}
  {section==="documents"&&<TenantDocuments role={role} profile={data.profile} vehicles={data.vehicles} drivers={data.employees} call={call}/>}
  {["maintenance","financial-requests","fuel-planning","fuel"].includes(section)&&<MaintenanceFuelWorkspace key={section} section={section} role={role} vehicles={data.vehicles} call={call}/>}
- {section==="overview"&&<Card><h3>Organization workspace</h3><p>Open the trip register to manage recorded journeys.</p><Button onClick={()=>navigate("trips")}>Open trips</Button></Card>}
+ {section==="overview"&&(role==="admin"?<AdminOverview summary={data.employeeSummary} navigate={navigate} busy={busy}/>:<Card><h3>Organization workspace</h3><p>Open the trip register to manage recorded journeys.</p><Button onClick={()=>navigate("trips")}>Open trips</Button></Card>)}
  {section==="drivers"&&<EmployeeRegister key={section} rows={data.employees} label={heading}/>}
- {section==="employees"&&employeeId!==null&&data.employeeDetail&&<EmployeeDetails key={data.employeeDetail.membership_id} employee={data.employeeDetail} enabled={data.membershipDecisionEnabled} blocked={data.membershipDecisionBlocked} busy={busy} onDecision={decideEmployee}/>}
- {section==="employees"&&employeeId===null&&<><EmployeeRegister key={employeeCursor+":"+employeeQuery.search} rows={data.employees} label={heading} serverPage onDetails={openEmployee}/><div className="fmr-data-table__pages" style={{flexWrap:"wrap"}}><Button variant="secondary" disabled={employeeQuery.cursors.length===1} onClick={()=>changeEmployeePage({...employeeQuery,cursors:employeeQuery.cursors.slice(0,-1)})}>Previous employees</Button><span role="status">Employee page {employeeQuery.cursors.length} · {data.employees.length} records</span><Button variant="secondary" disabled={!data.employeeNext} onClick={()=>changeEmployeePage({...employeeQuery,cursors:[...employeeQuery.cursors,data.employeeNext]})}>Next employees</Button></div></>}
+ {role==="admin"&&employeeSection(section)&&employeeId!==null&&data.employeeDetail&&<EmployeeDetails key={data.employeeDetail.membership_id} employee={data.employeeDetail} enabled={data.membershipDecisionEnabled} blocked={data.membershipDecisionBlocked} busy={busy} onDecision={decideEmployee}/>}
+ {role==="admin"&&employeeSection(section)&&employeeId===null&&<><EmployeeRegister key={section+":"+employeeCursor+":"+employeeQuery.search} rows={data.employees} label={heading} serverPage onDetails={openEmployee}/><div className="fmr-data-table__pages" style={{flexWrap:"wrap"}}><Button variant="secondary" disabled={employeeQuery.cursors.length===1} onClick={()=>changeEmployeePage({...employeeQuery,cursors:employeeQuery.cursors.slice(0,-1)})}>Previous employees</Button><span role="status">Employee page {employeeQuery.cursors.length} · {data.employees.length} records</span><Button variant="secondary" disabled={!data.employeeNext} onClick={()=>changeEmployeePage({...employeeQuery,cursors:[...employeeQuery.cursors,data.employeeNext]})}>Next employees</Button></div></>}
  {section==="add-vehicle"&&<Card><h3>Register vehicle</h3><Action label="Register vehicle" busy={busy} onSubmit={x=>run(()=>call("/vehicles",{method:"POST",body:x}))}><Field label="Plate number" name="plate_number" maxLength={20}/><Field label="Make" name="make" maxLength={20}/><Field label="Model" name="model" maxLength={20}/><Field label="Year" name="year" type="number" min="1980"/><Field label="Current odometer" name="current_odometer" type="number" min="0"/></Action></Card>}
  {section==="vehicles"&&<RecordList records={data.vehicles} render={v=><Card key={v.vehicle_id} className="fmr-tenant-record"><h3>{v.plate_number}</h3><RecordFacts items={[["Make and model",[v.make,v.model].filter(Boolean).join(" ")],["Status",v.status],["Odometer",v.current_odometer==null?"Not recorded":v.current_odometer+" km"]]}/>{v.status==="available"&&<Action label="Assign vehicle" busy={busy} onSubmit={x=>run(()=>call("/vehicles/"+v.vehicle_id+"/assignment",{method:"POST",body:x}))}><label>Approved driver<select name="membershipId" required defaultValue=""><option value="">Select driver</option>{data.employees.map(e=><option key={e.membership_id} value={e.membership_id}>{e.employee_id} · {e.firstname} {e.lastname}</option>)}</select></label></Action>}{v.assignment_id&&<Button disabled={busy} onClick={()=>run(()=>call("/vehicles/"+v.vehicle_id+"/unassignment",{method:"POST",body:{assignmentId:v.assignment_id}}))}>Unassign vehicle</Button>}</Card>}/>}
  {["trips","expenses"].includes(section)&&<>{role==="Fleet Manager"&&<TripCreate vehicles={data.vehicles} run={run} busy={busy}/>}<RecordList records={data.trips} render={t=><TripCard key={t.trip_id} trip={t} role={role} run={run} busy={busy} showExpense={showExpense}/>}/></>}
