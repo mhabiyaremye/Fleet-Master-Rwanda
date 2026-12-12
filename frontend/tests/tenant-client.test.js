@@ -128,6 +128,6 @@ test("employee directory filters only exact membership statuses without changing
 test("employee summary requires exact tenant identity and lossless internally consistent counts",()=>{
  const valid={organizationId:"9007199254740993",total:"9007199254740995",pending:"1",approved:"9007199254740993",deactivated:"0",rejected:"1"};
  assert.deepEqual(parseEmployeeSummary(valid,valid.organizationId),valid);
- for(const bad of [null,{...valid,organizationId:"2"},{...valid,total:"1"},{...valid,total:9007199254740995},{...valid,pending:"01"},{...valid,approved:"9223372036854775808"},{...valid,rejected:undefined},{...valid,extra:"0"}])assert.throws(()=>parseEmployeeSummary(bad,valid.organizationId),/Invalid employee summary/);
+ for(const bad of [null,{...valid,organizationId:"2"},{...valid,total:"1"},{...valid,total:Number(valid.total)},{...valid,pending:"01"},{...valid,approved:"9223372036854775808"},{...valid,rejected:undefined},{...valid,extra:"0"}])assert.throws(()=>parseEmployeeSummary(bad,valid.organizationId),/Invalid employee summary/);
  assert.throws(()=>parseEmployeeSummary({...valid,organizationId:"01"},"01"),/Invalid employee summary/);
 });
