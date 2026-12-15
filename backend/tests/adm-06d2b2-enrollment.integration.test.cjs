@@ -20,7 +20,7 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
  const {execFileSync,spawn}=require("node:child_process"),{X509Certificate}=require("node:crypto");
  const https=require("node:https"),express=require("express");
  const {verifyRegistrationResponse,generateAuthenticationOptions,verifyAuthenticationResponse}=require("@simplewebauthn/server");
- const dir=mkdtempSync(join(tmpdir(),"fmr-enrollment-"));let server,user,org,session,verifiedRegistration,assertionOptions,assertionAccepted=false,negativeChecksDone=false;
+ const dir=mkdtempSync(join(tmpdir(),"fmr-enrollment-"));let server,user,org,session,verifiedRegistration,assertionOptions,assertionAccepted=false,negativeChecksDone=false,commitFaultTested=false;
  try{
   const tag=randomUUID(),hash=await bcrypt.hash("synthetic-"+tag,10);
   user=(await owner.query("INSERT INTO public.users(email,password,role,status) VALUES($1,$2,'Driver','approved') RETURNING id",[tag+"@example.invalid",hash])).rows[0].id;
@@ -91,7 +91,34 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
      negativeChecksDone=true;
      console.log("ADM06D2B2_CRYPTOGRAPHIC_REJECTIONS_VERIFIED "+mutations.length);
     }
-    const accepted=await service.finish({digest,version,challengeId:candidate.challengeId,response:req.body});
+    // Inject acknowledgement loss at the client boundary, after real PostgreSQL
+    // COMMIT or real ROLLBACK. The adapter cannot distinguish these exceptions.
+    const faultPool=(mode)=>{let first=true;return {connect:async()=>{
+     if(!first&&mode==="unresolved")throw Error("Synthetic reconciliation unavailable");
+     const c=await executor.connect(),inject=first;first=false;
+     return {query:async(sql,args)=>{
+      if(inject&&sql==="COMMIT"){
+       await c.query(mode==="rollback"?"ROLLBACK":"COMMIT");
+       throw Error("Synthetic acknowledgement loss");
+      }
+      return c.query(sql,args);
+     },release:destroy=>c.release(destroy)};
+    }};};
+    let accepted;
+    if(!commitFaultTested){
+     const input={digest,version,challengeId:candidate.challengeId,response:req.body};
+     const rollbackService=createEnrollmentService({pool:faultPool("rollback"),origin});
+     await assert.rejects(rollbackService.finish(input),/Enrollment outcome unavailable or uncertain/);
+     assert.equal(Number((await probe.query("SELECT count(*) n FROM fmr_mfa.credential WHERE user_id=$1",[user])).rows[0].n),0);
+     console.log("ADM06D2B2_ROLLBACK_ACK_LOSS_UNRESOLVED");
+     // An explicit fixture retry is allowed only because the test oracle knows
+     // rollback occurred. The service never retries automatically.
+     const committedService=createEnrollmentService({pool:faultPool("committed"),origin});
+     accepted=await committedService.finish(input);
+     assert.equal(accepted,true);
+     assert.equal(Number((await probe.query("SELECT count(*) n FROM fmr_mfa.credential WHERE user_id=$1",[user])).rows[0].n),1);
+     commitFaultTested=true;
+    }else accepted=await service.finish({digest,version,challengeId:candidate.challengeId,response:req.body});
     if(accepted){
      // Independent test oracle: verify the original browser response against
      // the issued challenge, not the response-derived challenge.
@@ -151,6 +178,7 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
   assert.equal(rows.length,1);assert.ok(rows[0].credential_id.length>=16);
   assert.ok(negativeChecksDone,"Browser cryptographic rejection controls required");
   assert.equal(assertionAccepted,true,"Persisted key assertion required");
+  assert.equal(commitFaultTested,true,"Commit acknowledgement loss test required");
   assert.ok(verifiedRegistration,"Independent registration verification required");
   assert.equal(rows[0].credential_id.toString("base64url"),verifiedRegistration.id);
   assert.equal(Number(rows[0].sign_count),verifiedRegistration.counter);
@@ -358,5 +386,36 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
     assert.ok(await begin(),"Clean privileges must restore legitimate challenge creation");
     console.log("ADM06D2B2_EXECUTOR_PRIVILEGE_DRIFT_DENIED "+mutations.length);
    }finally{await admin.end();}
+  });
+ });
+
+ test("ADM06D2B2 durable enrollment receipts are exact and fail closed",async()=>{
+  await withEnrollmentSubjects(async({prepare,executor,owner,runtime,issuer,clock,finish,count})=>{
+   const a=await prepare(),b=await prepare();
+   // Direct synthetic verifier output, separate from the browser witness.
+   const key=require("node:crypto").generateKeyPairSync("ec",{namedCurve:"prime256v1"}).publicKey.export({type:"spki",format:"der"});
+   const args=[a.digest,a.version,a.id,a.challenge,a.credential,key,7];
+   const query="SELECT fmr_mfa.reconcile_enrollment($1,$2,$3,$4,$5,$6,$7) ok";
+   const reconcile=async(values=args)=>(await executor.query(query,values)).rows[0].ok;
+   for(const pool of [runtime,issuer,clock])await assert.rejects(pool.query(query,args),e=>e.code==="42501");
+   await assert.rejects(executor.query("SELECT * FROM fmr_mfa.enrollment_outcome"),e=>e.code==="42501");
+   assert.equal(await reconcile(),false);
+   const c=await executor.connect();
+   try{
+    await c.query("BEGIN");
+    assert.equal((await c.query("SELECT fmr_mfa.finish_enrollment($1,$2,$3,$4,$5,$6,$7) ok",args)).rows[0].ok,true);
+    await c.query("ROLLBACK");
+   }finally{c.release(true);}
+   assert.equal(await reconcile(),false);assert.equal(await count(a),0);
+   assert.equal((await executor.query("SELECT fmr_mfa.finish_enrollment($1,$2,$3,$4,$5,$6,$7) ok",args)).rows[0].ok,true);
+   assert.equal(await reconcile(),true);
+   for(const patch of [[0,b.digest],[1,b.version],[2,b.id],[3,b.challenge],[4,b.credential],[5,Buffer.alloc(key.length)],[6,8]]){
+    const bad=[...args];bad[patch[0]]=patch[1];assert.equal(await reconcile(bad),false);
+   }
+   assert.equal(await finish(a),false);assert.equal(await count(a),1);assert.equal(await count(b),0);
+   await owner.query("UPDATE public.organization_memberships SET role='Finance Manager' WHERE membership_id=$1",[a.member]);
+   await owner.query("UPDATE public.organization_memberships SET role='admin' WHERE membership_id=$1",[a.member]);
+   assert.equal(await reconcile(),false);
+   console.log("ADM06D2B2_EXACT_RECEIPT_FENCING_VERIFIED");
   });
  });
