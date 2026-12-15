@@ -424,3 +424,110 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
    console.log("ADM06D2B2_EXACT_RECEIPT_FENCING_VERIFIED");
   });
  });
+
+ // SEC-05: actual source-row contention, not only a prearranged account lock.
+ async function observeEnrollmentBlock(observer,blocker,blocked){
+  for(let i=0;i<100;i++){
+   const {rows:[row]}=await observer.query("SELECT $1::integer=ANY(pg_blocking_pids($2::integer)) blocked",[blocker,blocked]);
+   if(row.blocked)return;
+   await new Promise(resolve=>setTimeout(resolve,20));
+  }
+  assert.fail("Expected observed PostgreSQL blocking");
+ }
+ const authorityCases=[
+  ["account deactivation","ACCOUNT",async(c,a)=>c.query("UPDATE public.users SET status='deactivated' WHERE id=$1",[a.user])],
+  ["organization suspension","ORGANIZATION",async(c,a)=>c.query("UPDATE public.organizations SET status='suspended' WHERE organization_id=$1",[a.org])],
+  ["session revocation","SESSION",async(c,a)=>c.query("UPDATE public.user_sessions SET revoked_at=clock_timestamp(),revocation_reason='logout' WHERE token_digest=$1",[a.digest])],
+  ["membership deletion","MEMBERSHIP",async(c,a)=>c.query("DELETE FROM public.organization_memberships WHERE membership_id=$1",[a.member])],
+  ["credential creation and removal","CREDENTIAL",async(c,a)=>{
+   const key=require("node:crypto").generateKeyPairSync("ec",{namedCurve:"prime256v1"}).publicKey.export({type:"spki",format:"der"});
+   await c.query("INSERT INTO fmr_mfa.credential(user_id,credential_id,public_key) VALUES($1,$2,$3)",[a.user,randomBytes(32),key]);
+   await c.query("DELETE FROM fmr_mfa.credential WHERE user_id=$1",[a.user]);
+  }]
+ ];
+ for(const [label,marker,mutate] of authorityCases){
+  test("ADM06D2B2 SEC05 concurrent "+label+" fences enrollment",{timeout:20000},async()=>{
+   await withEnrollmentSubjects(async({prepare,owner,probe,executor,finish,count})=>{
+    const a=await prepare(),peer=await prepare();
+    const mutation=await (marker==="CREDENTIAL"?probe:owner).connect(),finalizer=await executor.connect();
+    let pending;
+    try{
+     await mutation.query("BEGIN");
+     await mutation.query("SET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='5s'");
+     await mutate(mutation,a);
+     await finalizer.query("SET lock_timeout='5s'; SET statement_timeout='8s'");
+     const blocker=(await mutation.query("SELECT pg_backend_pid() pid")).rows[0].pid;
+     const pid=(await finalizer.query("SELECT pg_backend_pid() pid")).rows[0].pid;
+     pending=finish(a,finalizer).then(value=>({value}),error=>({error}));
+     await observeEnrollmentBlock(owner,blocker,pid);
+     assert.equal(await finish(peer),true);
+     await mutation.query("COMMIT");
+     const outcome=await pending;
+     if(outcome.error)throw outcome.error;
+     assert.equal(outcome.value,false);assert.equal(await count(a),0);assert.equal(await count(peer),1);
+     console.log("ADM06D2B2_SEC05_"+marker+"_FENCE_VERIFIED");
+    }finally{
+     await mutation.query("ROLLBACK").catch(()=>{});
+     if(pending)await pending;
+     mutation.release(true);finalizer.release(true);
+    }
+   });
+  });
+ }
+ test("ADM06D2B2 SEC05 rolled back authority preserves enrollment",{timeout:20000},async()=>{
+  await withEnrollmentSubjects(async({prepare,owner,executor,finish,count})=>{
+   const a=await prepare(),mutation=await owner.connect(),finalizer=await executor.connect();let pending;
+   try{
+    await mutation.query("BEGIN");
+    await mutation.query("UPDATE public.users SET status='deactivated' WHERE id=$1",[a.user]);
+    await finalizer.query("SET lock_timeout='5s'; SET statement_timeout='8s'");
+    const blocker=(await mutation.query("SELECT pg_backend_pid() pid")).rows[0].pid;
+    const pid=(await finalizer.query("SELECT pg_backend_pid() pid")).rows[0].pid;
+    pending=finish(a,finalizer).then(value=>({value}),error=>({error}));
+    await observeEnrollmentBlock(owner,blocker,pid);
+    await mutation.query("ROLLBACK");
+    const outcome=await pending;if(outcome.error)throw outcome.error;
+    assert.equal(outcome.value,true);assert.equal(await count(a),1);
+    console.log("ADM06D2B2_SEC05_AUTHORITY_ROLLBACK_VERIFIED");
+   }finally{await mutation.query("ROLLBACK").catch(()=>{});if(pending)await pending;mutation.release(true);finalizer.release(true);}
+  });
+ });
+ test("ADM06D2B2 SEC05 finalization first preserves ordering and fences later receipt",{timeout:20000},async()=>{
+  await withEnrollmentSubjects(async({prepare,owner,executor,finish,count,probe})=>{
+   const a=await prepare(),finalizer=await executor.connect(),mutation=await owner.connect();let pending;
+   try{
+    await finalizer.query("BEGIN");
+    const key=require("node:crypto").generateKeyPairSync("ec",{namedCurve:"prime256v1"}).publicKey.export({type:"spki",format:"der"});
+    const args=[a.digest,a.version,a.id,a.challenge,a.credential,key,7];
+    assert.equal((await finalizer.query("SELECT fmr_mfa.finish_enrollment($1,$2,$3,$4,$5,$6,$7) ok",args)).rows[0].ok,true);
+    await mutation.query("SET lock_timeout='5s'; SET statement_timeout='8s'");
+    const blocker=(await finalizer.query("SELECT pg_backend_pid() pid")).rows[0].pid;
+    const pid=(await mutation.query("SELECT pg_backend_pid() pid")).rows[0].pid;
+    pending=mutation.query("UPDATE public.users SET status='deactivated' WHERE id=$1",[a.user]).then(value=>({value}),error=>({error}));
+    await observeEnrollmentBlock(owner,blocker,pid);
+    assert.equal(await count(a),0);
+    await finalizer.query("COMMIT");
+    const outcome=await pending;if(outcome.error)throw outcome.error;
+    assert.equal(outcome.value.rowCount,1);assert.equal(await count(a),1);
+    await owner.query("UPDATE public.users SET status='approved' WHERE id=$1",[a.user]);
+    assert.equal((await executor.query("SELECT fmr_mfa.reconcile_enrollment($1,$2,$3,$4,$5,$6,$7) ok",args)).rows[0].ok,false);
+    assert.equal(await finish(a),false);
+    console.log("ADM06D2B2_SEC05_REVERSE_ORDER_VERIFIED");
+   }finally{await finalizer.query("ROLLBACK").catch(()=>{});if(pending)await pending;finalizer.release(true);mutation.release(true);}
+  });
+ });
+ test("ADM06D2B2 SEC05 bounded contention aborts without partial enrollment",{timeout:20000},async()=>{
+  await withEnrollmentSubjects(async({prepare,owner,executor,finish,count})=>{
+   const a=await prepare(),peer=await prepare(),mutation=await owner.connect(),finalizer=await executor.connect();
+   try{
+    await mutation.query("BEGIN");
+    await mutation.query("SELECT id FROM public.users WHERE id=$1 FOR UPDATE",[a.user]);
+    await finalizer.query("SET lock_timeout='250ms'; SET statement_timeout='2s'");
+    await assert.rejects(finish(a,finalizer),e=>e.code==="55P03");
+    assert.equal(await count(a),0);assert.equal(await finish(peer),true);
+    await mutation.query("ROLLBACK");
+    assert.equal(await finish(a),true);assert.equal(await count(a),1);
+    console.log("ADM06D2B2_SEC05_BOUNDED_CONTENTION_VERIFIED");
+   }finally{await mutation.query("ROLLBACK").catch(()=>{});mutation.release(true);finalizer.release(true);}
+  });
+ });
