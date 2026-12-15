@@ -15,7 +15,7 @@ const SHA = /^[a-f0-9]{40}$/;
 const ACK = 'I_REVIEWED_EXTERNAL_DEPENDENCIES_AND_APPROVE_EXACT_DELETIONS';
 function fail(message) { throw new Error(message); }
 function run(bin, args, cwd, codes = [0]) {
-  const p = spawnSync(bin, args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+  const p = spawnSync(bin, args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 300000,
     env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1' } });
   if (p.error) throw p.error;
   if (!codes.includes(p.status)) fail(`${bin} failed (exit ${p.status}): ${String(p.stderr).trim()}`);
