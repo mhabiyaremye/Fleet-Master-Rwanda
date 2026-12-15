@@ -94,11 +94,11 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
     // Inject acknowledgement loss at the client boundary, after real PostgreSQL
     // COMMIT or real ROLLBACK. The adapter cannot distinguish these exceptions.
     const faultPool=(mode)=>{let first=true;return {connect:async()=>{
-     if(!first&&mode==="unresolved")throw Error("Synthetic reconciliation unavailable");
+     if(!first&&mode==="rollback-unavailable")throw Error("Synthetic reconciliation unavailable");
      const c=await executor.connect(),inject=first;first=false;
      return {query:async(sql,args)=>{
       if(inject&&sql==="COMMIT"){
-       await c.query(mode==="rollback"?"ROLLBACK":"COMMIT");
+       await c.query(mode.startsWith("rollback")?"ROLLBACK":"COMMIT");
        throw Error("Synthetic acknowledgement loss");
       }
       return c.query(sql,args);
@@ -111,6 +111,10 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
      await assert.rejects(rollbackService.finish(input),/Enrollment outcome unavailable or uncertain/);
      assert.equal(Number((await probe.query("SELECT count(*) n FROM fmr_mfa.credential WHERE user_id=$1",[user])).rows[0].n),0);
      console.log("ADM06D2B2_ROLLBACK_ACK_LOSS_UNRESOLVED");
+     const unavailableService=createEnrollmentService({pool:faultPool("rollback-unavailable"),origin});
+     await assert.rejects(unavailableService.finish(input),/Enrollment outcome unavailable or uncertain/);
+     assert.equal(Number((await probe.query("SELECT count(*) n FROM fmr_mfa.credential WHERE user_id=$1",[user])).rows[0].n),0);
+     console.log("ADM06D2B2_RECONCILIATION_UNAVAILABLE_DENIED");
      // An explicit fixture retry is allowed only because the test oracle knows
      // rollback occurred. The service never retries automatically.
      const committedService=createEnrollmentService({pool:faultPool("committed"),origin});
@@ -371,6 +375,7 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
      ["DELETE ON TABLE fmr_mfa.credential","DELETE ON TABLE fmr_mfa.credential"],
      ["TRUNCATE ON TABLE fmr_mfa.enrollment_bootstrap","TRUNCATE ON TABLE fmr_mfa.enrollment_bootstrap"],
      ["SELECT ON TABLE fmr_mfa.enrollment_grant_use","SELECT ON TABLE fmr_mfa.enrollment_grant_use"],
+     ["SELECT ON TABLE fmr_mfa.enrollment_outcome","SELECT ON TABLE fmr_mfa.enrollment_outcome"],
      ["SELECT ON TABLE fmr_mfa.security_generation","SELECT ON TABLE fmr_mfa.security_generation"],
      ["EXECUTE ON FUNCTION fmr_mfa.expire_enrollment_fixture(integer,boolean)","EXECUTE ON FUNCTION fmr_mfa.expire_enrollment_fixture(integer,boolean)"],
      ["CREATE ON SCHEMA public","CREATE ON SCHEMA public"],
