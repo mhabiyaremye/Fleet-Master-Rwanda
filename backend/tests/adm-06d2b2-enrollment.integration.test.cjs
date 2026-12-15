@@ -569,3 +569,70 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
    }finally{await mutation.query("ROLLBACK").catch(()=>{});if(pending)await pending;mutation.release(true);finalizer.release(true);}
   });
  });
+
+ test("ADM06D2B2 SEC03 trusted expiry cleanup and fresh issuance",{timeout:20000},async()=>{
+  await withEnrollmentSubjects(async({prepare,subject,issue,begin,finish,count,clock,issuer,executor,runtime,probe})=>{
+   const a=await prepare(),peer=await subject();
+   const cleanup=(s,pool=issuer)=>pool.query("SELECT fmr_mfa.cleanup_expired_enrollment($1,$2,$3) ok",[s.digest,s.version,s.grant]).then(r=>r.rows[0].ok);
+   for(const pool of [runtime,executor,clock,probe])await assert.rejects(cleanup(a,pool),e=>e.code==="42501");
+   assert.equal(await cleanup(a),false);
+   assert.equal(await issue({...a,grant:randomBytes(32)}),false);
+   assert.equal((await clock.query("SELECT fmr_mfa.expire_enrollment_fixture($1,false) ok",[a.user])).rows[0].ok,true);
+   assert.equal((await clock.query("SELECT fmr_mfa.expire_enrollment_fixture($1,false) ok",[a.user])).rows[0].ok,false);
+   assert.equal(await cleanup({...peer,grant:a.grant}),false);
+   assert.equal(await cleanup({...a,grant:randomBytes(32)}),false);
+   assert.equal(await cleanup(a),true);
+   assert.equal(await cleanup(a),false);
+   assert.equal(await issue(a),false);
+   assert.equal(await issue({...peer,grant:a.grant}),false);
+   const fresh={...a,grant:randomBytes(32),id:randomUUID(),challenge:randomBytes(32),credential:randomBytes(32)};
+   assert.equal(await issue(fresh),true);
+   assert.equal(await cleanup(a),false);
+   assert.equal(await begin(a),false);
+   assert.equal(await begin(fresh),true);
+   assert.equal(await finish(a),false);
+   assert.equal(await finish(fresh),true);
+   assert.equal(await count(a),1);
+   assert.equal(await issue({...fresh,grant:randomBytes(32)}),false);
+   assert.equal(await cleanup(fresh),false);
+   console.log("ADM06D2B2_SEC03_FRESH_GRANT_REPLAY_FENCE_VERIFIED");
+  });
+ });
+ test("ADM06D2B2 SEC03 expiry cleanup serializes with finalization",{timeout:20000},async()=>{
+  await withEnrollmentSubjects(async({prepare,owner,clock,issuer,executor,finish,count,issue,begin})=>{
+   const a=await prepare(),peer=await prepare();
+   const expire=()=>clock.query("SELECT fmr_mfa.expire_enrollment_fixture($1,true) ok",[a.user]).then(r=>r.rows[0].ok);
+   assert.equal(await expire(),true);assert.equal(await expire(),false);
+   const cleaner=await issuer.connect(),finalizer=await executor.connect();let pending;
+   try{
+    await cleaner.query("BEGIN");
+    await cleaner.query("SET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='5s'");
+    assert.equal((await cleaner.query("SELECT fmr_mfa.cleanup_expired_enrollment($1,$2,$3) ok",[a.digest,a.version,a.grant])).rows[0].ok,true);
+    await finalizer.query("SET lock_timeout='5s'; SET statement_timeout='8s'");
+    const blocker=(await cleaner.query("SELECT pg_backend_pid() pid")).rows[0].pid;
+    const pid=(await finalizer.query("SELECT pg_backend_pid() pid")).rows[0].pid;
+    pending=finish(a,finalizer).then(value=>({value}),error=>({error}));
+    await observeEnrollmentBlock(owner,blocker,pid);
+    assert.equal(await finish(peer),true);
+    await cleaner.query("COMMIT");
+    const outcome=await pending;if(outcome.error)throw outcome.error;
+    assert.equal(outcome.value,false);assert.equal(await count(a),0);assert.equal(await count(peer),1);
+    const fresh={...a,grant:randomBytes(32),id:randomUUID(),challenge:randomBytes(32)};
+    assert.equal(await issue(fresh),true);assert.equal(await begin(fresh),true);assert.equal(await finish(fresh),true);
+    console.log("ADM06D2B2_SEC03_CONCURRENT_CLEANUP_VERIFIED");
+   }finally{await cleaner.query("ROLLBACK").catch(()=>{});if(pending)await pending;cleaner.release(true);finalizer.release(true);}
+  });
+ });
+ test("ADM06D2B2 SEC03 retained tombstones and receipts remain private",{timeout:20000},async()=>{
+  await withEnrollmentSubjects(async({prepare,finish,issuer,executor,runtime,clock,probe,issue,count})=>{
+   const a=await prepare();assert.equal(await finish(a),true);
+   for(const pool of [issuer,executor,runtime,clock,probe]){
+    for(const table of ["enrollment_grant_use","enrollment_outcome"]){
+     await assert.rejects(pool.query("SELECT * FROM fmr_mfa."+table),e=>e.code==="42501");
+     await assert.rejects(pool.query("DELETE FROM fmr_mfa."+table),e=>e.code==="42501");
+    }
+   }
+   assert.equal(await issue({...a,grant:randomBytes(32)}),false);assert.equal(await count(a),1);
+   console.log("ADM06D2B2_SEC03_RETENTION_BOUNDARY_VERIFIED");
+  });
+ });
