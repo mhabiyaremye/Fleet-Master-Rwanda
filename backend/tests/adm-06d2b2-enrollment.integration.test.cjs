@@ -98,6 +98,7 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
   const executor=new Pool({...config,user:"fleet_master_enrollment_ci",password:"ci_only_enrollment"});
   const probe=new Pool({...config,user:"fleet_master_mfa_probe",password:"ci_only_mfa_probe"});
   const issuer=new Pool({...config,user:"fleet_master_enrollment_issuer_ci",password:"ci_only_enrollment_issuer"});
+  const clock=new Pool({...config,user:"fleet_master_enrollment_clock_ci",password:"ci_only_enrollment_clock"});
   const users=[],orgs=[],tag=randomUUID();
   const hash=await bcrypt.hash("synthetic-"+tag,10);
   const key=require("node:crypto").generateKeyPairSync("ec",{namedCurve:"prime256v1"}).publicKey.export({type:"spki",format:"der"});
@@ -114,10 +115,10 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
   const finish=(s,pool=executor)=>ok(pool,"SELECT fmr_mfa.finish_enrollment($1,$2,$3,$4,$5,$6,$7) ok",[s.digest,s.version,s.id,s.challenge,s.credential,key,7]);
   const count=async s=>Number((await probe.query("SELECT count(*) AS n FROM fmr_mfa.credential WHERE user_id=$1",[s.user])).rows[0].n);
   const prepare=async()=>{const s=await subject();assert.equal(await issue(s),true);assert.equal(await begin(s),true);return s;};
-  try{await run({owner,runtime,executor,probe,issuer,subject,issue,begin,finish,count,prepare});}
+  try{await run({owner,runtime,executor,probe,issuer,clock,subject,issue,begin,finish,count,prepare});}
   finally{
    try{for(const u of users){await probe.query("DELETE FROM fmr_mfa.credential WHERE user_id=$1",[u]);await owner.query("DELETE FROM public.user_sessions WHERE user_id=$1",[u]);await owner.query("DELETE FROM public.organization_memberships WHERE user_id=$1",[u]);await owner.query("DELETE FROM public.users WHERE id=$1",[u]);}for(const o of orgs)await owner.query("DELETE FROM public.organizations WHERE organization_id=$1",[o]);}
-   finally{await Promise.all([owner.end(),runtime.end(),executor.end(),probe.end(),issuer.end()]);}
+   finally{await Promise.all([owner.end(),runtime.end(),executor.end(),probe.end(),issuer.end(),clock.end()]);}
   }
  }
  test("ADM06D2B2 peer tenant, session and challenge substitution deny",async()=>{
@@ -160,5 +161,52 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
    assert.equal(await count(a),0);
    assert.equal(await finish(a),true);assert.equal(await count(a),1);assert.equal(await finish(a),false);
    console.log("ADM06D2B2_ROLLBACK_VERIFIED");
+  });
+ });
+
+ test("ADM06D2B2 expired grant and expired challenge deny independently",async()=>{
+  await withEnrollmentSubjects(async({subject,prepare,issue,begin,finish,count,clock,runtime,executor,issuer})=>{
+   const a=await subject();assert.equal(await issue(a),true);
+   for(const pool of [runtime,executor,issuer]){
+    await assert.rejects(pool.query("SELECT fmr_mfa.expire_enrollment_fixture($1,true)",[a.user]),e=>e.code==="42501");
+    await assert.rejects(pool.query("SELECT * FROM fmr_mfa.enrollment_grant_use"),e=>e.code==="42501");
+   }
+   assert.equal((await clock.query("SELECT fmr_mfa.expire_enrollment_fixture($1,true) ok",[a.user])).rows[0].ok,true);
+   assert.equal(await begin(a),false);assert.equal(await count(a),0);
+   const b=await prepare();
+   assert.equal((await clock.query("SELECT fmr_mfa.expire_enrollment_fixture($1,false) ok",[b.user])).rows[0].ok,true);
+   assert.equal(await finish(b),false);assert.equal(await count(b),0);
+   const c=await prepare();
+   assert.equal((await clock.query("SELECT fmr_mfa.expire_enrollment_fixture($1,true) ok",[c.user])).rows[0].ok,true);
+   assert.equal(await finish(c),false);assert.equal(await count(c),0);
+   console.log("ADM06D2B2_EXPIRATION_DENIED");
+  });
+ });
+ test("ADM06D2B2 issued grant cannot be reused after session deletion or across subjects",async()=>{
+  await withEnrollmentSubjects(async({owner,subject,prepare,issue,begin,count})=>{
+   const a=await prepare(),b=await subject();
+   assert.equal(await issue({...b,grant:a.grant}),false);
+   await owner.query("DELETE FROM public.user_sessions WHERE user_id=$1",[a.user]);
+   assert.equal(await issue({...b,grant:a.grant}),false);
+   assert.equal(await count(a),0);assert.equal(await count(b),0);
+   assert.equal(await issue(b),true);assert.equal(await begin(b),true);
+   console.log("ADM06D2B2_GRANT_REUSE_DENIED");
+  });
+ });
+ test("ADM06D2B2 simultaneous issuance and begin use consistent account serialization",async()=>{
+  await withEnrollmentSubjects(async({subject,issue,begin,issuer,executor})=>{
+   const a=await subject();
+   const clients=await Promise.all([issuer.connect(),executor.connect()]);
+   try{
+    for(const c of clients)await c.query("SET lock_timeout='3s'; SET statement_timeout='5s'");
+    const result=await Promise.all([
+     clients[0].query("SELECT fmr_mfa.issue_enrollment_bootstrap($1,$2,$3) ok",[a.digest,a.version,a.grant]),
+     clients[1].query("SELECT fmr_mfa.begin_enrollment($1,$2,$3,$4,$5) ok",[a.digest,a.version,a.grant,a.id,a.challenge])
+    ]);
+    assert.equal(result[0].rows[0].ok,true);
+    if(!result[1].rows[0].ok)assert.equal(await begin(a),true);
+    assert.equal(await begin(a),false);assert.equal(await issue(a),false);
+   }finally{for(const c of clients)c.release(true);}
+   console.log("ADM06D2B2_ISSUANCE_LOCK_ORDER_VERIFIED");
   });
  });
