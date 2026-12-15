@@ -46,6 +46,16 @@ def run():
             const body={id:credential.id,rawId:b64(credential.rawId),type:credential.type,clientExtensionResults:credential.getClientExtensionResults(),response:{clientDataJSON:b64(r.clientDataJSON),attestationObject:b64(r.attestationObject),transports:r.getTransports()}};
             if((await post(body)).status!==204)throw Error('registration');
             if((await post(body)).status!==403)throw Error('replay');
+            const auth=await fetch('/assertion-options',{headers:{'X-FMR-Request':'1'}});
+            if(auth.status!==200)throw Error('assertion-options');
+            const request=await auth.json();
+            request.challenge=bytes(request.challenge);
+            request.allowCredentials=request.allowCredentials.map(x=>({...x,id:bytes(x.id)}));
+            const proof=await navigator.credentials.get({publicKey:request}),p=proof.response;
+            const assertion={id:proof.id,rawId:b64(proof.rawId),type:proof.type,clientExtensionResults:proof.getClientExtensionResults(),response:{clientDataJSON:b64(p.clientDataJSON),authenticatorData:b64(p.authenticatorData),signature:b64(p.signature),userHandle:p.userHandle?b64(p.userHandle):null}};
+            const send=body=>fetch('/assertion-verify',{method:'POST',headers:{'Content-Type':'application/json','X-FMR-Request':'1'},body:JSON.stringify(body)});
+            if((await send(assertion)).status!==204)throw Error('assertion-verification');
+            if((await send(assertion)).status!==403)throw Error('assertion-replay');
             if(localStorage.length||sessionStorage.length)throw Error('storage');
             done({ok:true});
           })().catch(e=>done({ok:false,stage:e.message.slice(0,80)}));
