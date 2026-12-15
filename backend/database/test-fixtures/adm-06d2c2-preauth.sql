@@ -129,6 +129,24 @@ BEGIN
  RETURN QUERY SELECT k.credential_id;
 END $fn$;
 ALTER FUNCTION fmr_mfa.issue_preauth(integer,bigint,bigint,text,uuid,bytea,bytea) OWNER TO fleet_master_mfa_owner;
+-- Resolve admission identity from the exact bearer binding, never the request body.
+-- This read is non-authorizing; claim_preauth revalidates all authority under locks.
+CREATE FUNCTION fmr_mfa.preauth_claim_identity(p_id uuid,p_token bytea)
+ RETURNS TABLE(email text) LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path=pg_catalog,pg_temp AS $fn$
+BEGIN
+ IF current_database()<>'fleet_master_assignment_test'
+ OR session_user<>'fleet_master_preauth_claim_ci'
+ OR p_id IS NULL OR p_token IS NULL OR octet_length(p_token)<>32 THEN RETURN; END IF;
+ RETURN QUERY SELECT lower(btrim(u.email))::text
+ FROM fmr_mfa.preauth_operation x JOIN public.users u ON u.id=x.user_id
+ WHERE x.operation_id=p_id AND x.token_digest=p_token AND x.claimed_at IS NULL
+ AND x.created_at<=clock_timestamp() AND x.expires_at>clock_timestamp()
+ AND u.status='approved' AND lower(btrim(u.email)) LIKE '%@example.invalid';
+END $fn$;
+ALTER FUNCTION fmr_mfa.preauth_claim_identity(uuid,bytea) OWNER TO fleet_master_mfa_owner;
+REVOKE ALL ON FUNCTION fmr_mfa.preauth_claim_identity(uuid,bytea) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION fmr_mfa.preauth_claim_identity(uuid,bytea) TO fleet_master_preauth_claim_ci;
 -- Claim is deliberately NOT authentication. Return only the exact trusted
 -- snapshot required by a future verifier, never a session or authorization.
 CREATE FUNCTION fmr_mfa.claim_preauth(p_id uuid,p_token bytea,p_claim bytea)
