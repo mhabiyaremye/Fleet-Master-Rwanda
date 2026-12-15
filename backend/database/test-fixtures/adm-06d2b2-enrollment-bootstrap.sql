@@ -80,6 +80,30 @@ BEGIN
  RETURN true;
 END $fn$;
 ALTER FUNCTION fmr_mfa.issue_enrollment_bootstrap(bytea,uuid,bytea) OWNER TO fleet_master_mfa_owner;
+-- Explicit single-subject cleanup by the independent synthetic issuer only.
+-- No scan, batch deletion, credential change, receipt or tombstone deletion.
+-- Exact old grant binding prevents a delayed cleanup removing a fresh grant.
+CREATE FUNCTION fmr_mfa.cleanup_expired_enrollment(p_digest bytea,p_version uuid,p_grant bytea)
+ RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
+DECLARE a record; u integer; tick timestamptz;
+BEGIN
+ IF current_database()<>'fleet_master_assignment_test' OR session_user<>'fleet_master_enrollment_issuer_ci'
+ OR p_grant IS NULL OR octet_length(p_grant)<>32 THEN RETURN false; END IF;
+ SELECT s.user_id INTO u FROM public.user_sessions s
+ WHERE s.token_digest=p_digest AND s.session_version=p_version AND s.credential_kind='opaque_v1';
+ IF NOT FOUND THEN RETURN false; END IF;
+ PERFORM id FROM public.users WHERE id=u FOR UPDATE;
+ IF NOT FOUND THEN RETURN false; END IF;
+ SELECT * INTO a FROM fmr_mfa.live_context(p_digest,p_version) c WHERE c.uid=u;
+ IF NOT FOUND OR EXISTS(SELECT 1 FROM fmr_mfa.credential WHERE user_id=u) THEN RETURN false; END IF;
+ tick:=clock_timestamp();
+ DELETE FROM fmr_mfa.enrollment_bootstrap b WHERE b.user_id=u AND b.sid=a.sid
+ AND b.organization_id=a.org AND b.membership_id=a.member AND b.session_version=p_version
+ AND b.grant_digest=p_grant AND (b.expires_at<=tick OR b.challenge_expires_at<=tick);
+ RETURN FOUND;
+END $fn$;
+ALTER FUNCTION fmr_mfa.cleanup_expired_enrollment(bytea,uuid,bytea) OWNER TO fleet_master_mfa_owner;
+REVOKE ALL ON FUNCTION fmr_mfa.cleanup_expired_enrollment(bytea,uuid,bytea) FROM PUBLIC;
 -- A session security transition invalidates bootstrap even on disable/restore.
 CREATE FUNCTION fmr_mfa.invalidate_enrollment_session()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
