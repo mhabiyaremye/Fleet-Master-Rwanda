@@ -24,7 +24,7 @@ function verifyAssertion(input,record,origin,rpId){
   const json=new TextDecoder("utf-8",{fatal:true}).decode(data);
   const client=JSON.parse(json);
   // Strict subset: exact known field set, no extensions, cross-origin or topOrigin.
-  if(!exact(client,["type","challenge","origin","crossOrigin"])||client.type!=="webauthn.get"||client.origin!==origin||client.crossOrigin!==false||!isSessionCredential(client.challenge))return null;
+  if(!(exact(client,["type","challenge","origin","crossOrigin"])||(exact(client,["type","challenge","origin","crossOrigin","other_keys_can_be_added_here"])&&typeof client.other_keys_can_be_added_here==="string"))||client.type!=="webauthn.get"||client.origin!==origin||client.crossOrigin!==false||!isSessionCredential(client.challenge))return null;
   // Reject duplicate keys and exotic alternate JSON serializations for this
   // deliberately restricted synthetic profile. Standard Chromium output is compact.
   if(JSON.stringify(client)!==json||!equal(sha(Buffer.from(client.challenge,"ascii")),record.challenge_digest))return null;
