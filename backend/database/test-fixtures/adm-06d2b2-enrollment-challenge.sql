@@ -156,14 +156,14 @@ BEGIN
  IF NOT FOUND THEN RETURN false; END IF;
  tick:=clock_timestamp();
  IF p_grant THEN
- UPDATE fmr_mfa.enrollment_bootstrap SET created_at=tick-interval '6 minutes',expires_at=tick-interval '1 minute',
- challenge_expires_at=CASE WHEN challenge_id IS NULL THEN NULL ELSE tick-interval '2 minutes' END
- WHERE user_id=p_uid;
+ UPDATE fmr_mfa.enrollment_bootstrap SET created_at=least(created_at,tick-interval '6 minutes',coalesce(challenge_expires_at-interval '1 second',tick-interval '6 minutes')),expires_at=least(created_at,tick-interval '6 minutes',coalesce(challenge_expires_at-interval '1 second',tick-interval '6 minutes'))+interval '5 minutes',
+ challenge_expires_at=CASE WHEN challenge_id IS NULL THEN NULL ELSE least(challenge_expires_at,tick-interval '2 minutes',least(created_at,tick-interval '6 minutes',challenge_expires_at-interval '1 second')+interval '5 minutes') END
+ WHERE user_id=p_uid AND expires_at>tick;
  ELSE
  UPDATE fmr_mfa.enrollment_bootstrap SET challenge_expires_at=tick-interval '1 second',
  created_at=least(created_at,tick-interval '3 seconds'),
  expires_at=least(created_at,tick-interval '3 seconds')+interval '5 minutes'
- WHERE user_id=p_uid AND challenge_id IS NOT NULL AND expires_at>tick;
+ WHERE user_id=p_uid AND challenge_id IS NOT NULL AND expires_at>tick AND challenge_expires_at>tick;
  END IF;
  RETURN FOUND;
 END $fn$;
