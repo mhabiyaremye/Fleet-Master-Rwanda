@@ -411,11 +411,26 @@ jobs:
 
       - name: Run complete backend regression suite
         env:
+          POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
           FMR_TENANT_SCREENSHOT_DIR: ${{ runner.temp }}/fmr-tenant-dashboard-screenshots
         run: |
           set -euo pipefail
+          # Install disposable enrollment fixtures before the registered regression path.
+          # The two disposable logins are distinct and have no runtime memberships.
+          docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 < database/test-fixtures/adm-06d2b2-enrollment-bootstrap.sql
+          docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 < database/test-fixtures/adm-06d2b2-enrollment-challenge.sql
+          docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 <<'SQL'
+          ALTER ROLE fleet_master_enrollment_ci LOGIN PASSWORD 'ci_only_enrollment';
+          ALTER ROLE fleet_master_enrollment_clock_ci LOGIN PASSWORD 'ci_only_enrollment_clock';
+          GRANT CONNECT ON DATABASE fleet_master_assignment_test TO fleet_master_enrollment_clock_ci;
+          CREATE ROLE fleet_master_enrollment_issuer_ci LOGIN PASSWORD 'ci_only_enrollment_issuer' NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
+          GRANT CONNECT ON DATABASE fleet_master_assignment_test TO fleet_master_enrollment_ci,fleet_master_enrollment_issuer_ci;
+          GRANT USAGE ON SCHEMA fmr_mfa TO fleet_master_enrollment_issuer_ci;
+          GRANT EXECUTE ON FUNCTION fmr_mfa.issue_enrollment_bootstrap(bytea,uuid,bytea),fmr_mfa.cleanup_expired_enrollment(bytea,uuid,bytea) TO fleet_master_enrollment_issuer_ci;
+          SQL
           npm run test:legacy | tee -a "$RUNNER_TEMP/backend-tests.tap"
           node ../scripts/assert-test-results.cjs "$RUNNER_TEMP/backend-tests.tap"
+          grep -F 'ADM06D2B2_POSTGRES_CHROMIUM_ENROLLMENT_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
 
       - name: Verify tenant responsive screenshot set
         run: |
