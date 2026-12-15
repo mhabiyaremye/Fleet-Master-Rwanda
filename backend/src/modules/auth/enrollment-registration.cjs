@@ -39,10 +39,15 @@ async function registrationOptions({userHandle,userName,origin}){
  if(!enabled()||!originAllowed(origin)||!Buffer.isBuffer(userHandle)||userHandle.length!==32||
  typeof userName!=="string"||userName.length>254||!userName.endsWith("@example.invalid"))throw Error("Disposable enrollment only");
  const challenge=randomBytes(32),challengeId=randomUUID();
- const options=await generateRegistrationOptions({rpName:"Fleet Master disposable enrollment",rpID:"localhost",
+ const generated=await generateRegistrationOptions({rpName:"Fleet Master disposable enrollment",rpID:"localhost",
  userID:userHandle,userName,challenge,attestationType:"none",supportedAlgorithmIDs:[-7],
  timeout:120000,extensions:{credProps:false},authenticatorSelection:{userVerification:"required",residentKey:"discouraged"}});
- if(options.extensions?.credProps===true)throw Error("Unexpected credential properties request");
+ // The pinned generator unconditionally requests credProps. Omit only this
+ // informational extension; reject any other unexpected extension request.
+ const {extensions,...options}=generated;
+ if(extensions!==undefined&&(!extensions||Object.keys(extensions).some(k=>k!=="credProps")))throw Error("Unexpected registration extensions");
+ if(extensions?.credProps===true)console.log("ADM06D2B2_CREDPROPS_REQUEST_REMOVED");
+ if(options.authenticatorSelection?.userVerification!=="required"||options.attestation!=="none"||options.pubKeyCredParams?.length!==1||options.pubKeyCredParams[0].alg!==-7||options.pubKeyCredParams[0].type!=="public-key")throw Error("Unexpected registration policy");
  if(options.challenge!==b64(challenge)||options.rp.id!=="localhost"||options.user.id!==b64(userHandle))throw Error("Unexpected registration options");
  return {challengeId,challengeDigest:sha(Buffer.from(options.challenge,"ascii")),options};
 }
