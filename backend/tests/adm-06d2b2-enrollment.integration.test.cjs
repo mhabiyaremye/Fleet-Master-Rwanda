@@ -378,6 +378,7 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
      ["SELECT ON TABLE fmr_mfa.enrollment_outcome","SELECT ON TABLE fmr_mfa.enrollment_outcome"],
      ["SELECT ON TABLE fmr_mfa.security_generation","SELECT ON TABLE fmr_mfa.security_generation"],
      ["EXECUTE ON FUNCTION fmr_mfa.expire_enrollment_fixture(integer,boolean)","EXECUTE ON FUNCTION fmr_mfa.expire_enrollment_fixture(integer,boolean)"],
+     ["EXECUTE ON FUNCTION fmr_mfa.cleanup_expired_enrollment(bytea,uuid,bytea)","EXECUTE ON FUNCTION fmr_mfa.cleanup_expired_enrollment(bytea,uuid,bytea)"],
      ["CREATE ON SCHEMA public","CREATE ON SCHEMA public"],
      ["CREATE ON DATABASE fleet_master_assignment_test","CREATE ON DATABASE fleet_master_assignment_test"]
     ];
