@@ -32,3 +32,26 @@ Point-in-time evidence, 2026-12-15. Master baseline `b5bf022a8ef3ea6cb64cd0c0edd
 | `dev/auth-login-registration-controller` | `460f45e06ef13a5dcc30dd05aa7351813e95cd32` | 0 |
 | `dev/auth-mobile-polish` | `02040beda5698a58ed871dd9d998556ae2cc6c5a` | 0 |
 | `dev/auth-opaque-session-repository` | `e2b53c5732518b70f200155fa81f005f5f4c138d` | 0 |
+
+## Merged-PR branches, batches 4–5
+
+40 of 118 checked cumulatively; 78 remaining.
+
+| Branch | Exact tip | Branch-only commits |
+|---|---|---:|
+| `dev/auth-opaque-tenant-transaction` | `be9f6eadc820915faf093130e8b2365c93afa481` | 0 |
+| `dev/auth-protected-request-boundary` | `fe6f604ac4785e4ef97498cd9c4be587aa9c32f6` | 0 |
+| `dev/auth-read-only-operational-role` | `a36f497baf01ec8f43470243fa94f81ef703010c` | 0 |
+| `dev/auth-registration-boundary` | `b682040f9445d3745c26ec60bbc82fdc45321084` | 0 |
+| `dev/auth-same-origin-client` | `aa79ec8c5a193b789c7bc2aa002aea1ef472f644` | 0 |
+| `dev/auth-session-credential` | `316219df53ceed01df7cba9318121e6d08cc2fc9` | 0 |
+| `dev/auth-session-schema` | `4f054d414090edcd320e8b6d263a589837d9f8a1` | 0 |
+| `dev/auth-stale-cookie-recovery` | `f7a354f5544f13981a507fe4d6cad812472d56f3` | 0 |
+| `dev/authorized-maintenance` | `c6af9a2e09f69cc9986a1e1eb03beeba63b61e8f` | 0 |
+| `dev/dbt-g3-04a2-action-boundary` | `90d904c9f5607ace3fa14583152f560d17173f85` | 0 |
+| `dev/dbt-g3-04a3-bounded-observation` | `c28f917373c28cec1e4f60a72c201ab460fda1da` | 0 |
+| `dev/dbt-g3-04a-session-identity` | `47fd3589ba17ecff51065bd5ee37df725ff5ed08` | 0 |
+| `dev/dbt-g3-04b1-operation-identity` | `b7dc5198b4af06797b240b56880a8b5cab77e604` | 0 |
+| `dev/dbt-g3-04b2-lifecycle-faults` | `1a0699400bfbc1714677cd787233b74349f09deb` | 0 |
+| `dev/dbt-g3-04b3-reconciliation` | `a08c9232c3b8b127dea6f0cd67c50e7bf79fb230` | 0 |
+| `dev/dbt-g3-04b4-quarantine` | `a6c01d1c516825efe013733f50554b049bf7b25b` | 0 |
