@@ -64,9 +64,13 @@ function createEnrollmentService({pool,origin}){
    challengeDigest=digestSessionCredential(client.challenge);
   }catch{return false;}
   const proof=await verifyEnrollment({response,expectedChallengeDigest:challengeDigest,origin});
-  if(!proof)return false;
-  return execute(pool,"SELECT fmr_mfa.finish_enrollment($1,$2,$3,$4,$5,$6,$7) AS ok",
+  if(!proof){console.log("ADM06D2B2_VERIFIER_REJECTED");return false;}
+  console.log("ADM06D2B2_VERIFIER_ACCEPTED");
+  try{
+  const ok=await execute(pool,"SELECT fmr_mfa.finish_enrollment($1,$2,$3,$4,$5,$6,$7) AS ok",
    [digest,version,challengeId,challengeDigest,proof.credentialId,proof.spki,proof.counter]);
+  console.log(ok?"ADM06D2B2_FINALIZATION_ACCEPTED":"ADM06D2B2_FINALIZATION_DENIED");return ok;
+  }catch(e){console.log("ADM06D2B2_FINALIZATION_UNCERTAIN");throw e;}
  }
  return Object.freeze({begin,finish});
 }
