@@ -19,7 +19,8 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
  const {mkdtempSync,readFileSync,rmSync}=require("node:fs"),{tmpdir}=require("node:os"),{join,resolve}=require("node:path");
  const {execFileSync,spawn}=require("node:child_process"),{X509Certificate}=require("node:crypto");
  const https=require("node:https"),express=require("express");
- const dir=mkdtempSync(join(tmpdir(),"fmr-enrollment-"));let server,user,org,session;
+ const {verifyRegistrationResponse}=require("@simplewebauthn/server");
+ const dir=mkdtempSync(join(tmpdir(),"fmr-enrollment-"));let server,user,org,session,verifiedRegistration;
  try{
   const tag=randomUUID(),hash=await bcrypt.hash("synthetic-"+tag,10);
   user=(await owner.query("INSERT INTO public.users(email,password,role,status) VALUES($1,$2,'Driver','approved') RETURNING id",[tag+"@example.invalid",hash])).rows[0].id;
@@ -49,7 +50,20 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
   app.get("/",(_req,res)=>res.type("html").send("<!doctype html><title>Disposable enrollment</title>"));
   app.post("/finish",async(req,res)=>{
    if(!req.secure||req.headers.origin!==origin||req.headers["x-fmr-request"]!=="1")return res.sendStatus(403);
-   try{return res.sendStatus(await service.finish({digest,version,challengeId:candidate.challengeId,response:req.body})?204:403);}catch{return res.sendStatus(503);}
+   try{
+    const accepted=await service.finish({digest,version,challengeId:candidate.challengeId,response:req.body});
+    if(accepted){
+     // Independent test oracle: verify the original browser response against
+     // the issued challenge, not the response-derived challenge.
+     const result=await verifyRegistrationResponse({response:req.body,expectedChallenge:candidate.publicKey.challenge,
+      expectedOrigin:origin,expectedRPID:"localhost",requireUserVerification:true,supportedAlgorithmIDs:[-7]});
+     assert.equal(result.verified,true);
+     const credential=result.registrationInfo.credential;
+     assert.ok(Number.isInteger(credential.counter)&&credential.counter>=0&&credential.counter<=4294967295);
+     verifiedRegistration={id:credential.id,counter:credential.counter};
+    }
+    return res.sendStatus(accepted?204:403);
+   }catch{return res.sendStatus(503);}
   });
   const script=resolve(__dirname,"../../frontend/tests/browser/enrollment_workflow.py");
   await new Promise((ok,fail)=>{
@@ -60,7 +74,11 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
    child.once("close",code=>{clearTimeout(timer);if(code===0&&out.includes("ADM06D2B2_CHROMIUM_REGISTRATION_PASSED"))ok();else fail(Error("Enrollment browser failed: "+err.slice(-1200)));});
   });
   const {rows}=await probe.query("SELECT credential_id,public_key,sign_count FROM fmr_mfa.credential WHERE user_id=$1",[user]);
-  assert.equal(rows.length,1);assert.ok(rows[0].credential_id.length>=16);assert.equal(Number(rows[0].sign_count),0);
+  assert.equal(rows.length,1);assert.ok(rows[0].credential_id.length>=16);
+  assert.ok(verifiedRegistration,"Independent registration verification required");
+  assert.equal(rows[0].credential_id.toString("base64url"),verifiedRegistration.id);
+  assert.equal(Number(rows[0].sign_count),verifiedRegistration.counter);
+  console.log("ADM06D2B2_AUTHENTICATOR_COUNTER_PERSISTENCE_VERIFIED");
   assert.equal(require("node:crypto").createPublicKey({key:rows[0].public_key,type:"spki",format:"der"}).asymmetricKeyDetails.namedCurve,"prime256v1");
   assert.equal((await issuer.query("SELECT fmr_mfa.issue_enrollment_bootstrap($1,$2,$3) ok",[digest,version,digestSessionCredential(generateSessionCredential())])).rows[0].ok,false);
   console.log("ADM06D2B2_POSTGRES_CHROMIUM_ENROLLMENT_VERIFIED");
