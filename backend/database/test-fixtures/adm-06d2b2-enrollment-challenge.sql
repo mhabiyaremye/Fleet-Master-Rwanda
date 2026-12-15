@@ -94,5 +94,32 @@ REVOKE ALL ON FUNCTION fmr_mfa.enrollment_context(bytea,uuid),
  fmr_mfa.finish_enrollment(bytea,uuid,uuid,bytea,bytea,bytea,bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION fmr_mfa.begin_enrollment(bytea,uuid,bytea,uuid,bytea),
  fmr_mfa.finish_enrollment(bytea,uuid,uuid,bytea,bytea,bytea,bigint) TO fleet_master_enrollment_ci;
+-- Test-only clock fixture: adjust existing state backwards, never extend it.
+-- Separate from issuer, executor and general runtime. No direct table grants.
+CREATE ROLE fleet_master_enrollment_clock_ci NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
+GRANT USAGE ON SCHEMA fmr_mfa TO fleet_master_enrollment_clock_ci;
+CREATE FUNCTION fmr_mfa.expire_enrollment_fixture(p_uid integer,p_grant boolean)
+ RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
+DECLARE tick timestamptz;
+BEGIN
+ IF current_database()<>'fleet_master_assignment_test' OR session_user<>'fleet_master_enrollment_clock_ci' THEN RETURN false; END IF;
+ PERFORM id FROM public.users WHERE id=p_uid AND email LIKE '%@example.invalid' FOR UPDATE;
+ IF NOT FOUND THEN RETURN false; END IF;
+ tick:=clock_timestamp();
+ IF p_grant THEN
+ UPDATE fmr_mfa.enrollment_bootstrap SET created_at=tick-interval '6 minutes',expires_at=tick-interval '1 minute',
+ challenge_expires_at=CASE WHEN challenge_id IS NULL THEN NULL ELSE tick-interval '2 minutes' END
+ WHERE user_id=p_uid;
+ ELSE
+ UPDATE fmr_mfa.enrollment_bootstrap SET challenge_expires_at=tick-interval '1 second',
+ created_at=least(created_at,tick-interval '3 seconds'),
+ expires_at=least(created_at,tick-interval '3 seconds')+interval '5 minutes'
+ WHERE user_id=p_uid AND challenge_id IS NOT NULL AND expires_at>tick;
+ END IF;
+ RETURN FOUND;
+END $fn$;
+ALTER FUNCTION fmr_mfa.expire_enrollment_fixture(integer,boolean) OWNER TO fleet_master_mfa_owner;
+REVOKE ALL ON FUNCTION fmr_mfa.expire_enrollment_fixture(integer,boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION fmr_mfa.expire_enrollment_fixture(integer,boolean) TO fleet_master_enrollment_clock_ci;
 -- No login or membership assigned; no application path is enabled.
 COMMIT;
