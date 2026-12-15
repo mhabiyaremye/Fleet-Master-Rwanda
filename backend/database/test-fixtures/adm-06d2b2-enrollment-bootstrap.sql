@@ -8,6 +8,14 @@ BEGIN
  OR to_regprocedure('fmr_mfa.live_context(bytea,uuid)') IS NULL
  THEN RAISE EXCEPTION 'Disposable enrollment fixture only'; END IF;
 END $guard$;
+-- Retained independently of account/session/bootstrap deletion. No runtime
+-- role can read, change or remove issued digest tombstones.
+CREATE TABLE fmr_mfa.enrollment_grant_use (
+ grant_digest bytea PRIMARY KEY CHECK(octet_length(grant_digest)=32),
+ issued_at timestamptz NOT NULL
+);
+ALTER TABLE fmr_mfa.enrollment_grant_use OWNER TO fleet_master_mfa_owner;
+REVOKE ALL ON fmr_mfa.enrollment_grant_use FROM PUBLIC;
 CREATE TABLE fmr_mfa.enrollment_bootstrap (
  user_id integer PRIMARY KEY REFERENCES public.users(id) ON DELETE CASCADE,
  sid uuid NOT NULL REFERENCES public.user_sessions(id) ON DELETE CASCADE,
@@ -15,7 +23,7 @@ CREATE TABLE fmr_mfa.enrollment_bootstrap (
  membership_id bigint NOT NULL,
  role text NOT NULL CHECK(role IN ('admin','Fleet Manager','Finance Manager')),
  session_version uuid NOT NULL,
- grant_digest bytea UNIQUE NOT NULL CHECK(octet_length(grant_digest)=32),
+ grant_digest bytea UNIQUE NOT NULL REFERENCES fmr_mfa.enrollment_grant_use(grant_digest) CHECK(octet_length(grant_digest)=32),
  generations bigint[] NOT NULL CHECK(cardinality(generations)=4 AND array_position(generations,NULL) IS NULL),
  created_at timestamptz NOT NULL,
  expires_at timestamptz NOT NULL CHECK(expires_at=created_at+interval '5 minutes'),
@@ -45,22 +53,31 @@ ALTER FUNCTION fmr_mfa.enrollment_generations(integer,bigint,bigint) OWNER TO fl
 -- one-time grant after independent authorization of the synthetic subject.
 CREATE FUNCTION fmr_mfa.issue_enrollment_bootstrap(p_digest bytea,p_version uuid,p_grant bytea)
  RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
-DECLARE a record; tick timestamptz;
+DECLARE a record; tick timestamptz; u integer;
 BEGIN
  IF p_grant IS NULL OR octet_length(p_grant)<>32 THEN RETURN false; END IF;
- SELECT * INTO a FROM fmr_mfa.live_context(p_digest,p_version);
+ -- Same account-first order as enrollment_context; never upgrade a
+ -- shared account lock after acquiring session/membership locks.
+ SELECT s.user_id INTO u FROM public.user_sessions s
+ WHERE s.token_digest=p_digest AND s.session_version=p_version AND s.credential_kind='opaque_v1';
  IF NOT FOUND THEN RETURN false; END IF;
- -- Serialize first enrollment with other issuance/registration attempts.
- PERFORM id FROM public.users WHERE id=a.uid FOR UPDATE;
+ PERFORM id FROM public.users WHERE id=u FOR UPDATE;
+ IF NOT FOUND THEN RETURN false; END IF;
+ SELECT * INTO a FROM fmr_mfa.live_context(p_digest,p_version) c WHERE c.uid=u;
  IF NOT FOUND OR EXISTS(SELECT 1 FROM fmr_mfa.credential WHERE user_id=a.uid) THEN RETURN false; END IF;
  tick:=clock_timestamp();
  PERFORM id FROM public.user_sessions WHERE id=a.sid AND revoked_at IS NULL AND created_at<=tick
  AND last_activity_at<=tick AND expires_at>tick AND last_activity_at>tick-interval '10 minutes';
  IF NOT FOUND THEN RETURN false; END IF;
+ -- Existing grants are never silently replaced, even if expired.
+ IF EXISTS(SELECT 1 FROM fmr_mfa.enrollment_bootstrap WHERE user_id=a.uid) THEN RETURN false; END IF;
+ INSERT INTO fmr_mfa.enrollment_grant_use(grant_digest,issued_at)
+ VALUES(p_grant,tick) ON CONFLICT DO NOTHING;
+ IF NOT FOUND THEN RETURN false; END IF;
  INSERT INTO fmr_mfa.enrollment_bootstrap(user_id,sid,organization_id,membership_id,role,session_version,grant_digest,generations,created_at,expires_at)
  VALUES(a.uid,a.sid,a.org,a.member,a.live_role,p_version,p_grant,fmr_mfa.enrollment_generations(a.uid,a.member,a.org),tick,tick+interval '5 minutes')
- ON CONFLICT(user_id) DO NOTHING;
- RETURN FOUND;
+ ;
+ RETURN true;
 END $fn$;
 ALTER FUNCTION fmr_mfa.issue_enrollment_bootstrap(bytea,uuid,bytea) OWNER TO fleet_master_mfa_owner;
 -- A session security transition invalidates bootstrap even on disable/restore.
