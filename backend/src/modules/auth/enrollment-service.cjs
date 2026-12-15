@@ -29,7 +29,7 @@ async function execute(pool,sql,args){
   has_function_privilege(current_user,'fmr_mfa.expire_enrollment_fixture(integer,boolean)','EXECUTE') clock_access,
   has_schema_privilege(current_user,'public','CREATE') public_create,
   has_database_privilege(current_user,current_database(),'CREATE') database_create,
-  has_function_privilege(current_user,'fmr_mfa.issue_enrollment_bootstrap(bytea,uuid,bytea)','EXECUTE') issuer,
+  (has_function_privilege(current_user,'fmr_mfa.issue_enrollment_bootstrap(bytea,uuid,bytea)','EXECUTE') OR has_function_privilege(current_user,'fmr_mfa.cleanup_expired_enrollment(bytea,uuid,bytea)','EXECUTE')) issuer,
   has_schema_privilege(current_user,'fmr_mfa','CREATE') schema_create
   FROM pg_roles WHERE rolname=current_user`);
   if(!b||b.db!=="fleet_master_assignment_test"||b.effective!=="fleet_master_enrollment_ci"||b.login!==b.effective||
