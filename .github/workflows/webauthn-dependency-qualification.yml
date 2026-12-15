@@ -1,0 +1,168 @@
+name: WebAuthn dependency qualification
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - '.github/workflows/webauthn-dependency-qualification.yml'
+      - 'backend/scripts/adm-06d2b0-webauthn-smoke.cjs'
+      - 'docs/ADM_06D2B0_DEPENDENCY_QUALIFICATION.md'
+permissions:
+  contents: read
+jobs:
+  qualify:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dev/adm-06d2b0-dependency-qualification'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+    env:
+      NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+      NPM_CONFIG_STRICT_SSL: 'true'
+      NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+      NPM_CONFIG_FETCH_RETRIES: '1'
+      NPM_CONFIG_FETCH_TIMEOUT: '30000'
+      CANDIDATE: '@simplewebauthn/server@14.2.0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify source and prepare isolated workspace
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          node -e 'if(process.versions.node.split(".")[0]!=="24")process.exit(1)'
+          scratch="$RUNNER_TEMP/webauthn-qualification"
+          evidence="$RUNNER_TEMP/webauthn-evidence"
+          mkdir -p "$scratch" "$evidence"
+          cp backend/package.json backend/package-lock.json "$scratch/"
+          cp backend/package.json "$evidence/baseline-package.json"
+          cp backend/package-lock.json "$evidence/baseline-lock.json"
+          cp backend/scripts/adm-06d2b0-webauthn-smoke.cjs "$scratch/smoke.cjs"
+          printf 'SCRATCH=%s\nEVIDENCE=%s\n' "$scratch" "$evidence" >> "$GITHUB_ENV"
+          node --version
+          npm --version
+          git rev-parse HEAD > "$evidence/source-head.txt"
+      - name: Verify registry metadata and downloaded tarball
+        run: |
+          set -euo pipefail
+          cd "$SCRATCH"
+          test "$(npm config get registry)" = "https://registry.npmjs.org/"
+          npm ping
+          npm view "$CANDIDATE" --json > "$EVIDENCE/registry-metadata.json"
+          node - "$EVIDENCE/registry-metadata.json" <<'NODE'
+          const a=require("node:assert/strict"),m=require(process.argv[2]);
+          a.equal(m.name,"@simplewebauthn/server");a.equal(m.version,"14.2.0");
+          a.match(m.dist.integrity,/^sha512-[A-Za-z0-9+/]+={0,2}$/);
+          const u=new URL(m.dist.tarball);a.equal(u.origin,"https://registry.npmjs.org");a.equal(u.username,"");a.equal(u.password,"");a.equal(u.search,"");a.equal(u.hash,"");
+          a.ok(m.license);a.ok(m.engines?.node);a.ok(m.dist.signatures?.length,"Registry signatures missing");
+          console.log(JSON.stringify({name:m.name,version:m.version,integrity:m.dist.integrity,tarball:m.dist.tarball,license:m.license,engines:m.engines,signatureCount:m.dist.signatures.length,attestations:m.dist.attestations??null}));
+          NODE
+          npm pack "$CANDIDATE" --ignore-scripts --json --pack-destination "$SCRATCH" > "$EVIDENCE/pack.json"
+          node - "$EVIDENCE" "$SCRATCH" <<'NODE'
+          const a=require("node:assert/strict"),fs=require("node:fs"),p=require("node:path"),{createHash}=require("node:crypto"),[e,s]=process.argv.slice(2);
+          const m=require(p.join(e,"registry-metadata.json")),[pack]=require(p.join(e,"pack.json"));
+          a.equal(pack.name,m.name);a.equal(pack.version,m.version);a.equal(p.basename(pack.filename),pack.filename);
+          const digest="sha512-"+createHash("sha512").update(fs.readFileSync(p.join(s,pack.filename))).digest("base64");
+          a.equal(digest,m.dist.integrity);a.equal(pack.integrity,digest);
+          console.log("ADM06D2B0_REGISTRY_TARBALL_INTEGRITY_VERIFIED",digest);
+          NODE
+      - name: Generate candidate lockfile without changing repository dependencies
+        run: |
+          set -euo pipefail
+          cd "$SCRATCH"
+          npm install --package-lock-only --save-exact --ignore-scripts --no-audit --no-fund --engine-strict "$CANDIDATE"
+          cp package.json "$EVIDENCE/candidate-package.json"
+          cp package-lock.json "$EVIDENCE/candidate-lock.json"
+          node - "$EVIDENCE" <<'NODE'
+          const a=require("node:assert/strict"),fs=require("node:fs"),p=require("node:path"),{createHash}=require("node:crypto"),e=process.argv[2];
+          const before=require(p.join(e,"baseline-package.json")),after=require(p.join(e,"candidate-package.json"));
+          const base=require(p.join(e,"baseline-lock.json")),lock=require(p.join(e,"candidate-lock.json")),meta=require(p.join(e,"registry-metadata.json"));
+          a.deepEqual(after,{...before,dependencies:{...before.dependencies,"@simplewebauthn/server":"14.2.0"}});
+          a.equal(lock.lockfileVersion,3);
+          a.equal(lock.packages[""].dependencies["@simplewebauthn/server"],"14.2.0");
+          for(const [name,old] of Object.entries(base.packages)){
+           if(!name)continue;
+           const v=lock.packages[name];a.ok(v,"Existing entry removed: "+name);
+           for(const k of ["version","resolved","integrity"])a.equal(v[k],old[k],"Existing entry changed: "+name+" "+k);
+          }
+          const added=[];
+          for(const [name,v] of Object.entries(lock.packages)){
+           if(!name)continue;
+           const u=new URL(v.resolved);a.equal(u.origin,"https://registry.npmjs.org","Unexpected registry "+name);
+           a.equal(u.username,"");a.equal(u.password,"");a.equal(u.search,"");a.equal(u.hash,"");
+           a.match(v.integrity,/^sha512-[A-Za-z0-9+/]+={0,2}$/,"Missing SHA512 "+name);
+           if(Object.hasOwn(base.packages,name))continue;
+           a.ok(!v.link&&!v.hasInstallScript,"New link or install script: "+name);
+           added.push({path:name,version:v.version,resolved:v.resolved,integrity:v.integrity,license:v.license??null,optional:v.optional===true,engines:v.engines??null,dependencies:v.dependencies??{}});
+          }
+          const candidate=lock.packages["node_modules/@simplewebauthn/server"];
+          a.equal(candidate.version,meta.version);a.equal(candidate.integrity,meta.dist.integrity);a.equal(candidate.resolved,meta.dist.tarball);
+          fs.writeFileSync(p.join(e,"new-lock-entries.json"),JSON.stringify(added,null,2)+"\n");
+          console.log("ADM06D2B0_BASELINE_LOCK_PRESERVED",JSON.stringify({priorEntries:Object.keys(base.packages).length,newEntries:added.length}));
+          // Full exact lock bytes are also exported as bounded log chunks for
+          // independent retrieval when the ZIP connector cannot expose bytes.
+          const bytes=fs.readFileSync(p.join(e,"candidate-lock.json"));
+          const encoded=bytes.toString("base64"),chunks=encoded.match(/.{1,3000}/g);
+          console.log("ADM06D2B0_LOCK_SHA256",createHash("sha256").update(bytes).digest("hex"),bytes.length,chunks.length);
+          chunks.forEach((part,i)=>console.log("ADM06D2B0_LOCK_CHUNK "+i+" "+part));
+          NODE
+      - name: Reproduce installation and audit installed dependencies
+        run: |
+          set -euo pipefail
+          cd "$SCRATCH"
+          npm ci --ignore-scripts --no-audit --no-fund --engine-strict --cache "$RUNNER_TEMP/webauthn-fresh-cache"
+          cmp package.json "$EVIDENCE/candidate-package.json"
+          cmp package-lock.json "$EVIDENCE/candidate-lock.json"
+          npm ls --all --json > "$EVIDENCE/installed-tree.json"
+          node - "$EVIDENCE" <<'NODE'
+          const a=require("node:assert/strict"),fs=require("node:fs"),p=require("node:path"),e=process.argv[2],entries=require(p.join(e,"new-lock-entries.json"));
+          const report=entries.map(x=>{
+           const file=p.resolve(x.path,"package.json");
+           if(!fs.existsSync(file)){a.equal(x.optional,true,"Missing nonoptional dependency "+x.path);return {...x,installed:false};}
+           const m=require(file);a.equal(m.version,x.version);
+           a.ok(typeof m.license==="string"&&m.license.length,"Missing license: "+x.path);
+           return {...x,installed:true,installedName:m.name,installedLicense:m.license,lifecycleScripts:Object.fromEntries(Object.entries(m.scripts??{}).filter(([k])=>["preinstall","install","postinstall"].includes(k)))};
+          });
+          for(const x of report)a.ok(!Object.keys(x.lifecycleScripts??{}).length,"Unexpected lifecycle script: "+x.path);
+          fs.writeFileSync(p.join(e,"license-inventory.json"),JSON.stringify(report,null,2)+"\n");
+          console.log("ADM06D2B0_REPRODUCIBLE_INSTALL_VERIFIED");
+          console.log("ADM06D2B0_LICENSE_INVENTORY",JSON.stringify(report.map(x=>({path:x.path,version:x.version,license:x.installedLicense??x.license,installed:x.installed}))));
+          NODE
+          set +e
+          npm audit --audit-level=moderate --json > "$EVIDENCE/audit.json"
+          audit_status=$?
+          npm audit signatures --json > "$EVIDENCE/signatures.json"
+          signature_status=$?
+          set -e
+          printf '%s\n' "$audit_status" > "$EVIDENCE/audit-exit.txt"
+          printf '%s\n' "$signature_status" > "$EVIDENCE/signatures-exit.txt"
+          node - "$EVIDENCE" <<'NODE'
+          const p=require("node:path"),e=process.argv[2],audit=require(p.join(e,"audit.json")),sig=require(p.join(e,"signatures.json"));
+          console.log("ADM06D2B0_AUDIT_REPORT",JSON.stringify(audit.metadata??audit.error??audit));
+          console.log("ADM06D2B0_SIGNATURE_REPORT",JSON.stringify(sig));
+          NODE
+          test "$audit_status" -eq 0
+          test "$signature_status" -eq 0
+          echo ADM06D2B0_AUDIT_AND_SIGNATURES_VERIFIED
+      - name: Test actual library registration and authentication APIs
+        if: success()
+        run: |
+          set -euo pipefail
+          cd "$SCRATCH"
+          node smoke.cjs | tee "$EVIDENCE/smoke.txt"
+          git -C "$GITHUB_WORKSPACE" diff --exit-code HEAD -- backend/package.json backend/package-lock.json
+          echo ADM06D2B0_DEPENDENCY_QUALIFICATION_VERIFIED
+      - name: Upload exact qualification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webauthn-dependency-qualification
+          path: ${{ runner.temp }}/webauthn-evidence/
+          if-no-files-found: error
+          retention-days: 7
