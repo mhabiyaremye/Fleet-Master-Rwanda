@@ -178,3 +178,45 @@ test("ADM06C shared account throttle and synthetic delivery failure do not expos
  assert.equal((await admission.pool.query("SELECT count(*)::int AS n FROM fmr_auth_admission.leases")).rows[0].n,0);
  console.log("ADM06C_SHARED_ADMISSION_DELIVERY_VERIFIED");
 });
+
+test("ADM06C actual loopback TLS recovery HTTP and committed database outcome", {timeout:30000},async()=>{
+ const express=require("express"),https=require("node:https"),http=require("node:http");
+ const {mkdtempSync,readFileSync,rmSync}=require("node:fs");
+ const {tmpdir}=require("node:os"),{join}=require("node:path"),{execFileSync}=require("node:child_process");
+ const dir=mkdtempSync(join(tmpdir(),"fmr-reset-"));
+ let secure,plain,app;
+ const listen=async s=>{await new Promise((ok,fail)=>{s.once("error",fail);s.listen(0,"127.0.0.1",ok);});return s.address().port;};
+ const close=async s=>{if(s?.listening)await new Promise(ok=>s.close(ok));};
+ try{
+  const certPath=join(dir,"cert.pem"),keyPath=join(dir,"key.pem");
+  execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-keyout",keyPath,"-out",certPath,"-days","1","-subj","/CN=127.0.0.1","-addext","subjectAltName=IP:127.0.0.1"],{stdio:"ignore"});
+  const cert=readFileSync(certPath);
+  secure=https.createServer({key:readFileSync(keyPath),cert},(req,res)=>app(req,res));
+  const tlsOrigin="https://127.0.0.1:"+await listen(secure);
+  const h=handlers({expectedOrigin:tlsOrigin});
+  app=express();app.disable("x-powered-by");app.set("trust proxy",false);app.use(express.json({limit:"4kb"}));
+  app.post("/recovery/request",h.request);app.post("/recovery/consume",h.consume);
+  plain=http.createServer(app);const plainOrigin="http://127.0.0.1:"+await listen(plain);
+  function post(path,body,{base=tlsOrigin,headers={}}={}){
+   return new Promise((ok,fail)=>{
+    const payload=JSON.stringify(body);
+    const options={method:"POST",headers:{"Content-Type":"application/json","Content-Length":Buffer.byteLength(payload),Origin:tlsOrigin,"X-FMR-Request":"1",...headers},agent:false,timeout:10000};
+    const req=(base.startsWith("https:")?https:http).request(base+path,{...options,...(base.startsWith("https:")?{ca:cert,rejectUnauthorized:true}:{})},res=>{
+     let raw="";res.on("data",v=>raw+=v);res.on("end",()=>ok({status:res.statusCode,body:raw?JSON.parse(raw):null,headers:res.headers}));
+    });req.on("error",fail);req.on("timeout",()=>req.destroy(Error("TLS recovery timeout")));req.end(payload);
+   });
+  }
+  assert.equal((await post("/recovery/request",{email},{base:plainOrigin,headers:{"X-Forwarded-Proto":"https"}})).status,403);
+  assert.equal((await post("/recovery/request",{email},{headers:{Origin:"https://foreign.invalid"}})).status,403);
+  assert.equal(await tokenRow(user),undefined);
+  const a=await issue(),r=await post("/recovery/request",{email}),unknown=await post("/recovery/request",{email:"unknown-"+email});
+  assert.equal(r.status,202);assert.equal(unknown.status,202);assert.deepEqual(r.body,unknown.body);
+  assert.equal(r.headers["cache-control"],"no-store");assert.equal(r.headers["set-cookie"],undefined);
+  const token=deliveries[0].token;assert.ok(!JSON.stringify(r.body).includes(token));
+  const reset=await post("/recovery/consume",{token,newPassword});assert.equal(reset.status,204);
+  assert.equal(reset.headers["set-cookie"],undefined);assert.equal(await read(a),null);
+  assert.equal(await verifyRecoveryPassword(newPassword,await passwordOf(user)),true);
+  assert.equal((await post("/recovery/consume",{token,newPassword})).status,400);
+  console.log("ADM06C_REAL_TLS_RECOVERY_VERIFIED");
+ }finally{await Promise.all([close(secure),close(plain)]);rmSync(dir,{recursive:true,force:true});}
+});
