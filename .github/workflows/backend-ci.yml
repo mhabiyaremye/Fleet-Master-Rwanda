@@ -426,7 +426,7 @@ jobs:
           CREATE ROLE fleet_master_enrollment_issuer_ci LOGIN PASSWORD 'ci_only_enrollment_issuer' NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
           GRANT CONNECT ON DATABASE fleet_master_assignment_test TO fleet_master_enrollment_ci,fleet_master_enrollment_issuer_ci;
           GRANT USAGE ON SCHEMA fmr_mfa TO fleet_master_enrollment_issuer_ci;
-          GRANT EXECUTE ON FUNCTION fmr_mfa.issue_enrollment_bootstrap(bytea,uuid,bytea) TO fleet_master_enrollment_issuer_ci;
+          GRANT EXECUTE ON FUNCTION fmr_mfa.issue_enrollment_bootstrap(bytea,uuid,bytea),fmr_mfa.cleanup_expired_enrollment(bytea,uuid,bytea) TO fleet_master_enrollment_issuer_ci;
           SQL
           npm run test:legacy | tee -a "$RUNNER_TEMP/backend-tests.tap"
           node ../scripts/assert-test-results.cjs "$RUNNER_TEMP/backend-tests.tap"
