@@ -164,3 +164,36 @@ test("ADM06D1 rollback and uncertain sensitive effect commit",async()=>{
  assert.equal((await invoke("sensitive",a)).status,403);assert.equal((await events()).length,1);
  console.log("ADM06D1_UNCERTAIN_EFFECT_VERIFIED");
 });
+
+test("ADM06D1 actual Chromium WebAuthn with synthetic credential and HTTPS effect", {timeout:120000},async()=>{
+ const express=require("express"),https=require("node:https");
+ const {mkdtempSync,readFileSync,rmSync}=require("node:fs");
+ const {tmpdir}=require("node:os"),{join,resolve}=require("node:path");
+ const {execFileSync,spawn}=require("node:child_process"),{X509Certificate}=require("node:crypto");
+ const dir=mkdtempSync(join(tmpdir(),"fmr-mfa-"));let server,app;
+ try{
+  const certPath=join(dir,"cert.pem"),keyPath=join(dir,"key.pem");
+  execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-keyout",keyPath,"-out",certPath,"-days","1","-subj","/CN=localhost","-addext","subjectAltName=DNS:localhost"],{stdio:"ignore"});
+  const cert=readFileSync(certPath);
+  const pin=sha(new X509Certificate(cert).publicKey.export({type:"spki",format:"der"})).toString("base64");
+  server=https.createServer({key:readFileSync(keyPath),cert},(req,res)=>app(req,res));
+  await new Promise((ok,fail)=>{server.once("error",fail);server.listen(0,"127.0.0.1",ok);});
+  const tlsOrigin="https://localhost:"+server.address().port;
+  const h=handlers({expectedOrigin:tlsOrigin});
+  app=express();app.disable("x-powered-by");app.set("trust proxy",false);app.use(express.json({limit:"8kb",inflate:false}));
+  app.get("/",(_req,res)=>res.type("html").send('<!doctype html><title>Disposable MFA</title>'));
+  app.post("/mfa/begin",h.begin);app.post("/mfa/confirm",h.confirm);app.post("/mfa/sensitive",h.sensitive);
+  const fixture={origin:tlsOrigin,pin,credentialId:credentialId.toString("base64"),privateKey:key.privateKey.export({type:"pkcs8",format:"der"}).toString("base64"),sessionCredential:a.credential,version:a.session.sessionVersion,csrf:deriveCsrfToken(a.credential,csrfKey)};
+  const script=resolve(__dirname,"../../frontend/tests/browser/step_up_workflow.py");
+  await new Promise((ok,fail)=>{
+   const child=spawn("python3",[script],{env:{...process.env,FMR_STEP_UP_BROWSER_FIXTURE:JSON.stringify(fixture)},stdio:["ignore","pipe","pipe"]});
+   let out="",err="";
+   child.stdout.on("data",v=>{out+=v});child.stderr.on("data",v=>{err+=v});
+   const timer=setTimeout(()=>{child.kill("SIGKILL");fail(Error("MFA browser timeout"));},100000);
+   child.once("error",e=>{clearTimeout(timer);fail(e);});
+   child.once("close",code=>{clearTimeout(timer);if(code===0&&out.includes("ADM06D1_CHROMIUM_WEBAUTHN_PASSED"))ok();else fail(Error("MFA browser acceptance failed: "+err.slice(-1800)));});
+  });
+  assert.equal(await currentCount(),1);const e=await events();assert.equal(e.length,1);assert.equal(e[0].organization_id,A);assert.equal(e[0].user_id,user);assert.ok((await state(a)).used_at);
+  console.log("ADM06D1_CHROMIUM_WEBAUTHN_VERIFIED");
+ }finally{if(server?.listening)await new Promise(ok=>server.close(ok));rmSync(dir,{recursive:true,force:true});}
+});
