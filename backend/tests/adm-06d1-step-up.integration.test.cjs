@@ -1,0 +1,166 @@
+"use strict";
+const {test,before,beforeEach,after}=require("node:test");
+const assert=require("node:assert/strict");
+const {randomUUID,randomBytes,createHash,generateKeyPairSync,sign}=require("node:crypto");
+const {Pool}=require("pg"),bcrypt=require("bcryptjs");
+const {admissionIntegrationAllowed}=require("../src/modules/auth/shared-auth-admission.mts");
+const env=process.env;
+if(!admissionIntegrationAllowed(env)||env.RUN_ADM06D1_INTEGRATION!=="1"||env.TEST_TENANT_RUNTIME_PASSWORD!=="ci_only_runtime_password")throw Error("Disposable MFA CI only");
+env.TENANT_ONLY_MODE="true";
+const {createAdmissionIntegration}=require("../src/modules/auth/admitted-credential-verifier.mts");
+const {createMfaPool,createStepUpHandlers}=require("../src/modules/auth/step-up-integration.cjs");
+const {issueOpaqueSession,revokeOpaqueSession,readOpaqueSession}=require("../src/modules/auth/opaque-session.repository.js");
+const {deriveCsrfToken}=require("../src/modules/auth/session-csrf.js");
+const config={host:"127.0.0.1",port:Number(env.db_port),database:"fleet_master_assignment_test",ssl:false,connectionTimeoutMillis:5000};
+const owner=new Pool({...config,user:"fleet_master_ci",password:"ci_only_app_password"});
+const runtime=new Pool({...config,user:"fleet_master_runtime",password:"ci_only_runtime_password"});
+const probe=new Pool({...config,user:"fleet_master_mfa_probe",password:"ci_only_mfa_probe"});
+const mfa=createMfaPool(),admission=createAdmissionIntegration(randomBytes(32)),csrfKey=randomBytes(32);
+const tag=randomUUID(),origin="https://localhost:9443",email=tag+"@example.invalid";
+const key=generateKeyPairSync("ec",{namedCurve:"prime256v1"}),foreignKey=generateKeyPairSync("ec",{namedCurve:"prime256v1"});
+const publicKey=key.publicKey.export({type:"spki",format:"der"}),credentialId=randomBytes(32);
+const sha=v=>createHash("sha256").update(v).digest();
+let user,other,A,B,memberA,memberB,hash,verified=false,a,b,driver,otherSession;
+const rows=async(q,p=[])=>(await owner.query(q,p)).rows;
+const events=async()=> (await probe.query("SELECT * FROM fmr_mfa.sensitive_event WHERE user_id=ANY($1::int[]) ORDER BY recorded_at",[[user,other]])).rows;
+const state=async s=>(await probe.query("SELECT * FROM fmr_mfa.step_up WHERE sid=$1",[s.session.sid])).rows[0];
+const currentCount=async()=>Number((await probe.query("SELECT sign_count FROM fmr_mfa.credential WHERE user_id=$1",[user])).rows[0].sign_count);
+const issue=async(id,org)=>issueOpaqueSession(runtime,{mode:"tenant",verifiedUserId:id,verifiedPasswordHash:hash,organizationId:org});
+before(async()=>{
+ assert.deepEqual((await rows("SELECT current_database() AS db,session_user AS login"))[0],{db:"fleet_master_assignment_test",login:"fleet_master_ci"});
+ assert.equal((await probe.query("SELECT session_user AS login")).rows[0].login,"fleet_master_mfa_probe");verified=true;
+ assert.equal((await admission.pool.query("SELECT count(*)::int AS n FROM fmr_auth_admission.leases")).rows[0].n,0);
+ await admission.pool.query("DELETE FROM fmr_auth_admission.buckets");await admission.pool.query("UPDATE fmr_auth_admission.guard SET key_fingerprint=NULL");
+ hash=await bcrypt.hash("synthetic-"+tag,10);
+ const account=async e=>(await rows("INSERT INTO public.users(email,password,role,status) VALUES($1,$2,'Driver','approved') RETURNING id",[e,hash]))[0].id;
+ user=await account(email);other=await account("other-"+email);
+ const org=async s=>(await rows("INSERT INTO public.organizations(display_name,slug,status) VALUES('MFA fixture',$1,'active') RETURNING organization_id",[tag+"-"+s]))[0].organization_id;
+ A=await org("a");B=await org("b");
+ const member=async(o,u,r)=>(await rows("INSERT INTO public.organization_memberships(organization_id,user_id,role,status,employee_id) VALUES($1,$2,$3,'approved',$4) RETURNING membership_id",[o,u,r,randomUUID()]))[0].membership_id;
+ memberA=await member(A,user,"admin");memberB=await member(B,user,"Fleet Manager");await member(A,other,"Driver");await member(B,other,"Finance Manager");
+});
+async function clearFixture(){
+ await probe.query("DELETE FROM fmr_mfa.sensitive_event WHERE user_id=ANY($1::int[])",[[user,other]]);
+ await probe.query("DELETE FROM fmr_mfa.step_up WHERE user_id=ANY($1::int[])",[[user,other]]);
+ await probe.query("DELETE FROM fmr_mfa.credential WHERE user_id=ANY($1::int[])",[[user,other]]);
+ await owner.query("DELETE FROM public.user_sessions WHERE user_id=ANY($1::int[])",[[user,other]]);
+}
+beforeEach(async()=>{
+ assert.equal((await admission.pool.query("SELECT count(*)::int AS n FROM fmr_auth_admission.leases")).rows[0].n,0);
+ await admission.pool.query("DELETE FROM fmr_auth_admission.buckets");
+ await clearFixture();
+ await probe.query("INSERT INTO fmr_mfa.credential(user_id,credential_id,public_key) VALUES($1,$2,$3)",[user,credentialId,publicKey]);
+ await probe.query("INSERT INTO fmr_mfa.credential(user_id,credential_id,public_key) VALUES($1,$2,$3)",[other,randomBytes(32),foreignKey.publicKey.export({type:"spki",format:"der"})]);
+ a=await issue(user,A);b=await issue(user,B);driver=await issue(other,A);otherSession=await issue(other,B);
+ assert.ok(a&&b&&driver&&otherSession);
+});
+after(async()=>{
+ try{
+  if(verified&&Number.isInteger(user)&&Number.isInteger(other)){
+   await clearFixture();await owner.query("DELETE FROM public.organization_memberships WHERE user_id=ANY($1::int[])",[[user,other]]);
+   await owner.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[[user,other]]);
+   for(const o of [A,B])if(o)await owner.query("DELETE FROM public.organizations WHERE organization_id=$1",[o]);
+  }
+ }finally{await Promise.all([owner.end(),runtime.end(),probe.end(),mfa.end(),admission.pool.end()]);}
+});
+const handlers=(overrides={})=>createStepUpHandlers({pool:mfa,expectedOrigin:origin,csrfKey,acquire:admission.acquire,...overrides});
+function headers(s,o=origin){return {origin:o,"x-fmr-request":"1",cookie:"__Host-fmr_session="+s.credential,"x-fmr-session-version":s.session.sessionVersion,"x-fmr-csrf":deriveCsrfToken(s.credential,csrfKey)};}
+async function invoke(kind,s,body={},patch={},h=handlers()){
+ const hs={...headers(s),...patch.headers};const req={secure:true,method:"POST",body,socket:{remoteAddress:"127.0.0.1"},...patch,headers:hs,rawHeaders:Object.entries(hs).flat()};
+ const out={status:null,body:null,headers:{}};
+ const res={set(k,v){out.headers[k.toLowerCase()]=v;return this;},status(n){out.status=n;return this;},json(b){out.body=b;return this;},end(){return this;}};
+ await h[kind](req,res);return out;
+}
+async function begin(s=a){const r=await invoke("begin",s);assert.equal(r.status,200);return r.body;}
+function assertion(c,{count=1,flags=5,rp="localhost",o=origin,challenge=c.publicKey.challenge,privateKey=key.privateKey,id=credentialId,crossOrigin=false,type="webauthn.get"}={}){
+ const data=Buffer.from(JSON.stringify({type,challenge,origin:o,crossOrigin}));
+ const auth=Buffer.alloc(37);sha(rp).copy(auth);auth[32]=flags;auth.writeUInt32BE(count,33);
+ return {challengeId:c.challengeId,credentialId:id.toString("base64url"),clientDataJSON:data.toString("base64url"),authenticatorData:auth.toString("base64url"),signature:sign("sha256",Buffer.concat([auth,sha(data)]),privateKey).toString("base64url")};
+}
+test("ADM06D1 isolated execute-only role and probe grants",async()=>{
+ for(const sql of ["SELECT * FROM fmr_mfa.credential","SELECT * FROM fmr_mfa.step_up","SELECT * FROM fmr_mfa.sensitive_event","SELECT password FROM public.users","UPDATE public.user_sessions SET last_activity_at=now()","DELETE FROM fmr_mfa.sensitive_event","SET ROLE fleet_master_mfa_owner","SELECT * FROM fmr_mfa.live_context(NULL,NULL)"]){
+  await assert.rejects(mfa.query(sql),e=>e.code==="42501");
+ }
+ await assert.rejects(runtime.query("SELECT fmr_mfa.perform_sensitive(NULL,NULL)"),e=>e.code==="42501");
+ await assert.rejects(probe.query("SELECT fmr_mfa.perform_sensitive(NULL,NULL)"),e=>e.code==="42501");
+ await assert.rejects(probe.query("UPDATE fmr_mfa.credential SET sign_count=99"),e=>e.code==="42501");
+ console.log("ADM06D1_PRIVILEGE_BOUNDARY_VERIFIED");
+});
+test("ADM06D1 challenge digest, role and provenance",async()=>{
+ assert.equal((await invoke("begin",driver)).status,403);
+ for(const patch of [{secure:false},{headers:{origin:"https://foreign.invalid"}},{headers:{"x-fmr-csrf":"bad"}},{headers:{authorization:"Bearer synthetic"}},{headers:{"x-forwarded-proto":"https"}}]){
+  assert.equal((await invoke("begin",a,{},patch)).status,403);
+ }
+ assert.equal(await state(a),undefined);
+ const c=await begin();const g=await state(a);
+ assert.equal(Buffer.from(c.publicKey.challenge,"base64url").length,32);assert.ok(g.challenge_digest.equals(sha(Buffer.from(c.publicKey.challenge,"ascii"))));
+ assert.equal(g.expires_at-g.created_at,120000);assert.equal(g.role,"admin");assert.equal(g.organization_id,A);assert.equal(g.membership_id,memberA);
+ assert.equal(c.publicKey.userVerification,"required");assert.equal(c.publicKey.rpId,"localhost");
+ assert.equal((await invoke("sensitive",a)).status,403);assert.equal((await events()).length,0);
+ console.log("ADM06D1_CHALLENGE_PROVENANCE_VERIFIED");
+});
+test("ADM06D1 invalid signatures, RP ID, origin and user verification denied",async()=>{
+ const c=await begin();
+ for(const variant of [{privateKey:foreignKey.privateKey},{rp:"wrong.invalid"},{o:"https://foreign.invalid"},{flags:1}]){
+  assert.equal((await invoke("confirm",a,assertion(c,variant))).status,403);
+ }
+ assert.equal(await currentCount(),0);assert.equal((await state(a)).confirmed_at,null);assert.equal((await events()).length,0);
+ console.log("ADM06D1_ASSERTION_CRYPTO_BOUNDARY_VERIFIED");
+});
+test("ADM06D1 valid proof commits exactly one scoped sensitive mutation",async()=>{
+ const c=await begin();
+ assert.equal((await invoke("confirm",a,assertion(c))).status,204);
+ assert.equal(await currentCount(),1);assert.ok((await state(a)).confirmed_at);
+ assert.equal((await invoke("sensitive",b)).status,403);assert.equal((await invoke("sensitive",otherSession)).status,403);
+ const results=await Promise.all([invoke("sensitive",a),invoke("sensitive",a)]);
+ assert.deepEqual(results.map(r=>r.status).sort(),[204,403]);const e=await events();
+ assert.equal(e.length,1);assert.equal(e[0].organization_id,A);assert.equal(e[0].membership_id,memberA);assert.equal(e[0].user_id,user);assert.ok((await state(a)).used_at);
+ console.log("ADM06D1_SINGLE_USE_SCOPED_EFFECT_VERIFIED");
+});
+test("ADM06D1 expired and superseded challenges, cross-session proof denied",async()=>{
+ const old=await begin(),fresh=await begin();
+ assert.notEqual(old.challengeId,fresh.challengeId);
+ assert.equal((await invoke("confirm",a,assertion(old))).status,403);
+ assert.equal((await invoke("confirm",b,assertion(fresh))).status,403);
+ await probe.query("WITH t AS (SELECT clock_timestamp() AS n) UPDATE fmr_mfa.step_up SET created_at=t.n-interval '2 minutes 1 second',expires_at=t.n-interval '1 second' FROM t WHERE sid=$1",[a.session.sid]);
+ assert.equal((await invoke("confirm",a,assertion(fresh))).status,403);assert.equal(await currentCount(),0);
+ console.log("ADM06D1_STALE_CHALLENGE_ISOLATION_VERIFIED");
+});
+test("ADM06D1 five-minute step-up expiry and unchanged session activity",async()=>{
+ const c=await begin();assert.equal((await invoke("confirm",a,assertion(c))).status,204);
+ await probe.query("WITH t AS (SELECT clock_timestamp() AS n) UPDATE fmr_mfa.step_up SET created_at=t.n-interval '6 minutes',expires_at=t.n-interval '4 minutes',confirmed_at=t.n-interval '5 minutes 1 second' FROM t WHERE sid=$1",[a.session.sid]);
+ assert.equal((await invoke("sensitive",a)).status,403);assert.equal((await events()).length,0);
+ const session=await readOpaqueSession(runtime,{mode:"tenant",credential:a.credential});
+ assert.equal(session.lastActivityAt,a.session.lastActivityAt);assert.equal(session.expiresAt,a.session.expiresAt);
+ console.log("ADM06D1_STEP_UP_EXPIRY_VERIFIED");
+});
+test("ADM06D1 live role, credential and session revocation invalidate proof",async()=>{
+ const c=await begin();assert.equal((await invoke("confirm",a,assertion(c))).status,204);
+ await owner.query("UPDATE public.organization_memberships SET role='Driver' WHERE membership_id=$1",[memberA]);
+ try{assert.equal((await invoke("sensitive",a)).status,403);}finally{await owner.query("UPDATE public.organization_memberships SET role='admin' WHERE membership_id=$1",[memberA]);}
+ await probe.query("UPDATE fmr_mfa.credential SET disabled=true WHERE user_id=$1",[user]);
+ assert.equal((await invoke("sensitive",a)).status,403);
+ await probe.query("UPDATE fmr_mfa.credential SET disabled=false WHERE user_id=$1",[user]);
+ assert.equal(await revokeOpaqueSession(runtime,{mode:"tenant",credential:a.credential,expectedVersion:a.session.sessionVersion}),true);
+ assert.equal((await invoke("sensitive",a)).status,403);assert.equal((await events()).length,0);
+ console.log("ADM06D1_LIVE_AUTHORITY_VERIFIED");
+});
+test("ADM06D1 concurrent assertion replay and monotonic counter",async()=>{
+ const c=await begin(),signed=assertion(c);
+ const r=await Promise.all([invoke("confirm",a,signed),invoke("confirm",a,signed)]);
+ assert.deepEqual(r.map(x=>x.status).sort(),[204,403]);assert.equal(await currentCount(),1);
+ const another=await begin(b);assert.equal((await invoke("confirm",b,assertion(another,{count:1}))).status,403);
+ assert.equal((await invoke("confirm",b,assertion(another,{count:2}))).status,204);assert.equal(await currentCount(),2);
+ console.log("ADM06D1_REPLAY_COUNTER_VERIFIED");
+});
+test("ADM06D1 rollback and uncertain sensitive effect commit",async()=>{
+ const c=await begin();assert.equal((await invoke("confirm",a,assertion(c))).status,204);
+ const wrap=afterCommit=>({async connect(){const client=await mfa.connect();return {async query(sql,params){
+  if(sql==="COMMIT"){if(afterCommit)await client.query(sql,params);throw Error("synthetic transport loss");}
+  return client.query(sql,params);
+ },release(destroy){client.release(destroy);}};}});
+ assert.equal((await invoke("sensitive",a,{}, {},handlers({pool:wrap(false)}))).status,503);assert.equal((await events()).length,0);assert.equal((await state(a)).used_at,null);
+ assert.equal((await invoke("sensitive",a,{}, {},handlers({pool:wrap(true)}))).status,503);assert.equal((await events()).length,1);assert.ok((await state(a)).used_at);
+ assert.equal((await invoke("sensitive",a)).status,403);assert.equal((await events()).length,1);
+ console.log("ADM06D1_UNCERTAIN_EFFECT_VERIFIED");
+});
