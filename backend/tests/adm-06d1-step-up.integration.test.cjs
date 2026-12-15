@@ -216,3 +216,131 @@ test("ADM06D1 expired session and bounded admission prevent proof creation",asyn
  assert.equal((await admission.pool.query("SELECT count(*)::int AS n FROM fmr_auth_admission.leases")).rows[0].n,0);
  console.log("ADM06D1_SESSION_EXPIRY_ADMISSION_VERIFIED");
 });
+
+ // ADM-06D.2A additions: original twelve D.1 tests retained unmodified.
+const generation=async(scope,id)=>BigInt((await probe.query("SELECT generation FROM fmr_mfa.security_generation WHERE scope=$1 AND subject_id=$2",[scope,id])).rows[0]?.generation??0);
+async function confirmProof(s=a,count=1){
+ const c=await begin(s);assert.equal((await invoke("confirm",s,assertion(c,{count}))).status,204);return c;
+}
+test("ADM06D2A generation privileges deny runtime/probe mutation and private helper execution",async()=>{
+ const g=await generation("membership",memberA);assert.ok(g>0n);
+ for(const pool of [mfa,runtime]){
+  await assert.rejects(pool.query("SELECT * FROM fmr_mfa.security_generation"),e=>e.code==="42501");
+  await assert.rejects(pool.query("SELECT fmr_mfa.invalidate_generation('membership',$1)",[memberA]),e=>e.code==="42501");
+ }
+ for(const q of ["UPDATE fmr_mfa.security_generation SET generation=1","DELETE FROM fmr_mfa.security_generation","TRUNCATE fmr_mfa.security_generation","INSERT INTO fmr_mfa.security_generation VALUES('membership',1,1)"]){
+  await assert.rejects(probe.query(q),e=>e.code==="42501");
+ }
+ await assert.rejects(probe.query("SELECT fmr_mfa.invalidate_generation('membership',$1)",[memberA]),e=>e.code==="42501");
+ assert.equal(await generation("membership",memberA),g);
+ console.log("ADM06D2A_GENERATION_PRIVILEGES_VERIFIED");
+});
+test("ADM06D2A membership role ABA cannot resurrect proof and peer membership stays valid",async()=>{
+ await confirmProof(a,1);await confirmProof(b,2);
+ const beforeA=await generation("membership",memberA),beforeB=await generation("membership",memberB);
+ await owner.query("UPDATE public.organization_memberships SET role='Driver' WHERE membership_id=$1",[memberA]);
+ await owner.query("UPDATE public.organization_memberships SET role='admin' WHERE membership_id=$1",[memberA]);
+ assert.equal(await generation("membership",memberA),beforeA+2n);assert.equal(await generation("membership",memberB),beforeB);
+ assert.equal(await state(a),undefined);assert.ok((await state(b)).confirmed_at);
+ assert.equal((await invoke("sensitive",a)).status,403);assert.equal((await invoke("sensitive",b)).status,204);
+ const e=await events();assert.equal(e.length,1);assert.equal(e[0].membership_id,memberB);assert.equal(e[0].organization_id,B);
+ console.log("ADM06D2A_MEMBERSHIP_ABA_VERIFIED");
+});
+test("ADM06D2A account status/email/password ABA invalidates both memberships, not peer account",async()=>{
+ await confirmProof(a,1);const pending=await begin(b);
+ const c=await begin(otherSession),signed=assertion(c,{id:Buffer.from(c.publicKey.allowCredentials[0].id,"base64url"),privateKey:foreignKey.privateKey});
+ assert.equal((await invoke("confirm",otherSession,signed)).status,204);
+ const g=await generation("account",user),peer=await generation("account",other);
+ const tx=await owner.connect();
+ try{
+  await tx.query("BEGIN");
+  await tx.query("UPDATE public.users SET status='deactivated' WHERE id=$1",[user]);
+  await tx.query("UPDATE public.users SET status='approved' WHERE id=$1",[user]);
+  await tx.query("UPDATE public.users SET email=$2 WHERE id=$1",[user,"changed-"+email]);
+  await tx.query("UPDATE public.users SET email=$2 WHERE id=$1",[user,email]);
+  await tx.query("UPDATE public.users SET password=$2 WHERE id=$1",[user,await bcrypt.hash("changed-"+tag,10)]);
+  await tx.query("UPDATE public.users SET password=$2 WHERE id=$1",[user,hash]);
+  await tx.query("COMMIT");
+ }catch(e){await tx.query("ROLLBACK");throw e;}finally{tx.release();}
+ assert.equal(await generation("account",user),g+6n);assert.equal(await generation("account",other),peer);
+ assert.equal(await state(a),undefined);assert.equal(await state(b),undefined);
+ assert.equal((await invoke("sensitive",a)).status,403);
+ assert.equal((await invoke("confirm",b,assertion(pending,{count:2}))).status,403);
+ assert.equal((await invoke("sensitive",otherSession)).status,204);
+ const e=await events();assert.equal(e.length,1);assert.equal(e[0].user_id,other);
+ console.log("ADM06D2A_ACCOUNT_ABA_VERIFIED");
+});
+test("ADM06D2A organization suspension/restoration invalidates only its own proofs",async()=>{
+ await confirmProof(a,1);await confirmProof(b,2);
+ const g=await generation("organization",A),peer=await generation("organization",B);
+ await owner.query("UPDATE public.organizations SET status='suspended' WHERE organization_id=$1",[A]);
+ await owner.query("UPDATE public.organizations SET status='active' WHERE organization_id=$1",[A]);
+ assert.equal(await generation("organization",A),g+2n);assert.equal(await generation("organization",B),peer);
+ assert.equal(await state(a),undefined);assert.ok((await state(b)).confirmed_at);
+ assert.equal((await invoke("sensitive",a)).status,403);assert.equal((await invoke("sensitive",b)).status,204);
+ assert.equal((await events())[0].organization_id,B);
+ console.log("ADM06D2A_ORGANIZATION_ABA_VERIFIED");
+});
+test("ADM06D2A credential disable/restore and deletion/recreation invalidate all account proofs",async()=>{
+ await confirmProof(a,1);const pending=await begin(b);
+ const g=await generation("credential",user);
+ await probe.query("UPDATE fmr_mfa.credential SET disabled=true WHERE user_id=$1",[user]);
+ await probe.query("UPDATE fmr_mfa.credential SET disabled=false WHERE user_id=$1",[user]);
+ await probe.query("DELETE FROM fmr_mfa.credential WHERE user_id=$1",[user]);
+ await probe.query("INSERT INTO fmr_mfa.credential(user_id,credential_id,public_key) VALUES($1,$2,$3)",[user,credentialId,publicKey]);
+ assert.equal(await generation("credential",user),g+4n);
+ assert.equal(await state(a),undefined);assert.equal(await state(b),undefined);
+ assert.equal((await invoke("sensitive",a)).status,403);
+ assert.equal((await invoke("confirm",b,assertion(pending,{count:2}))).status,403);
+ assert.equal(await currentCount(),0);assert.equal((await events()).length,0);
+ console.log("ADM06D2A_CREDENTIAL_ABA_VERIFIED");
+});
+test("ADM06D2A failed authority transaction rolls back epoch and proof deletion",async()=>{
+ await confirmProof(a,1);const g=await generation("membership",memberA),proof=await state(a);
+ const tx=await owner.connect();
+ try{
+  await tx.query("BEGIN");
+  await tx.query("UPDATE public.organization_memberships SET role='Driver' WHERE membership_id=$1",[memberA]);
+  await tx.query("ROLLBACK");
+ }catch(e){await tx.query("ROLLBACK");throw e;}finally{tx.release();}
+ assert.equal(await generation("membership",memberA),g);
+ assert.equal((await state(a)).challenge_id,proof.challenge_id);
+ assert.equal((await invoke("sensitive",a)).status,204);
+ assert.equal((await events()).length,1);
+ console.log("ADM06D2A_TRANSACTIONAL_ROLLBACK_VERIFIED");
+});
+test("ADM06D2A concurrent authority change and sensitive operation fail closed",async()=>{
+ await confirmProof(a,1);const g=await generation("membership",memberA);
+ const tx=await owner.connect();let pending;
+ try{
+  await tx.query("BEGIN");
+  await tx.query("UPDATE public.organization_memberships SET role='Driver' WHERE membership_id=$1",[memberA]);
+  await tx.query("UPDATE public.organization_memberships SET role='admin' WHERE membership_id=$1",[memberA]);
+  pending=invoke("sensitive",a);
+  // Hold the authoritative row lock while the concurrent request starts.
+  // A denial is required even though the final role is again admin.
+  await new Promise(resolve=>setTimeout(resolve,100));
+  await tx.query("COMMIT");
+ }catch(e){await tx.query("ROLLBACK");throw e;}finally{tx.release();}
+ assert.equal((await pending).status,403);assert.equal(await generation("membership",memberA),g+2n);
+ assert.equal(await state(a),undefined);assert.equal((await events()).length,0);
+ console.log("ADM06D2A_CONCURRENT_AUTHORITY_VERIFIED");
+});
+test("ADM06D2A profile/activity/counter updates do not invalidate proof; revoked session cannot resurrect",async()=>{
+ const accountBefore=await generation("account",user),memberBefore=await generation("membership",memberA),credBefore=await generation("credential",user),orgBefore=await generation("organization",A);
+ await confirmProof(a,1);
+ // Only benign display fields and activity are updated here.
+ await owner.query("UPDATE public.users SET firstname='Synthetic' WHERE id=$1",[user]);
+ await owner.query("UPDATE public.organizations SET display_name='Synthetic renamed' WHERE organization_id=$1",[A]);
+ await runtime.query("UPDATE public.user_sessions SET last_activity_at=clock_timestamp() WHERE id=$1",[a.session.sid]);
+ assert.equal(await generation("account",user),accountBefore);assert.equal(await generation("membership",memberA),memberBefore);
+ assert.equal(await generation("credential",user),credBefore);assert.equal(await generation("organization",A),orgBefore);
+ assert.ok((await state(a)).confirmed_at);assert.equal(await currentCount(),1);
+ assert.equal(await revokeOpaqueSession(runtime,{mode:"tenant",credential:a.credential,expectedVersion:a.session.sessionVersion}),true);
+ assert.equal(await state(a),undefined);
+ // Test-only restoration by fixture owner, not an exposed lifecycle operation.
+ await owner.query("UPDATE public.user_sessions SET revoked_at=NULL,revocation_reason=NULL WHERE id=$1",[a.session.sid]);
+ assert.equal((await invoke("sensitive",a)).status,403);
+ assert.equal((await events()).length,0);
+ console.log("ADM06D2A_SESSION_AND_BENIGN_CHANGES_VERIFIED");
+});
