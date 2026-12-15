@@ -97,6 +97,10 @@ BEGIN
  SELECT c.credential_id,c.public_key INTO k FROM fmr_mfa.credential c WHERE c.user_id=a.uid AND NOT c.disabled FOR SHARE;
  IF NOT FOUND THEN RETURN; END IF;
  tick:=clock_timestamp();
+ -- All authority locks are retained; re-evaluate expiration after the final lock.
+ PERFORM id FROM public.user_sessions WHERE id=a.sid AND revoked_at IS NULL AND created_at<=tick AND last_activity_at<=tick
+ AND expires_at>tick AND last_activity_at>tick-interval '10 minutes';
+ IF NOT FOUND THEN RETURN; END IF;
  INSERT INTO fmr_mfa.step_up AS g(sid,challenge_id,challenge_digest,user_id,organization_id,membership_id,role,session_version,credential_id,key_digest,created_at,expires_at)
  VALUES(a.sid,p_id,p_challenge,a.uid,a.org,a.member,a.live_role,p_version,k.credential_id,sha256(k.public_key),tick,tick+interval '2 minutes')
  ON CONFLICT ON CONSTRAINT step_up_pkey DO UPDATE SET challenge_id=EXCLUDED.challenge_id,challenge_digest=EXCLUDED.challenge_digest,
@@ -119,6 +123,10 @@ BEGIN
  AND x.key_digest=sha256(k.public_key) FOR UPDATE;
  IF NOT FOUND THEN RETURN; END IF;
  tick:=clock_timestamp();
+ -- All authority locks are retained; re-evaluate expiration after the final lock.
+ PERFORM id FROM public.user_sessions WHERE id=a.sid AND revoked_at IS NULL AND created_at<=tick AND last_activity_at<=tick
+ AND expires_at>tick AND last_activity_at>tick-interval '10 minutes';
+ IF NOT FOUND THEN RETURN; END IF;
  IF g.confirmed_at IS NOT NULL OR g.created_at>tick OR g.expires_at<=tick THEN RETURN; END IF;
  RETURN QUERY SELECT g.challenge_digest,k.credential_id,k.public_key,k.sign_count::text;
 END $fn$;
@@ -138,6 +146,10 @@ BEGIN
  AND x.organization_id=a.org AND x.membership_id=a.member AND x.role=a.live_role AND x.session_version=p_version AND x.credential_id=k.credential_id AND x.key_digest=p_key FOR UPDATE;
  IF NOT FOUND THEN RETURN false; END IF;
  tick:=clock_timestamp();
+ -- All authority locks are retained; re-evaluate expiration after the final lock.
+ PERFORM id FROM public.user_sessions WHERE id=a.sid AND revoked_at IS NULL AND created_at<=tick AND last_activity_at<=tick
+ AND expires_at>tick AND last_activity_at>tick-interval '10 minutes';
+ IF NOT FOUND THEN RETURN false; END IF;
  IF g.confirmed_at IS NOT NULL OR g.created_at>tick OR g.expires_at<=tick THEN RETURN false; END IF;
  UPDATE fmr_mfa.credential SET sign_count=p_count WHERE user_id=a.uid;
  UPDATE fmr_mfa.step_up SET confirmed_at=tick WHERE sid=a.sid AND challenge_id=p_id;
@@ -158,6 +170,10 @@ BEGIN
  AND x.role=a.live_role AND x.session_version=p_version AND x.credential_id=k.credential_id AND x.key_digest=sha256(k.public_key) FOR UPDATE;
  IF NOT FOUND THEN RETURN false; END IF;
  tick:=clock_timestamp();
+ -- All authority locks are retained; re-evaluate expiration after the final lock.
+ PERFORM id FROM public.user_sessions WHERE id=a.sid AND revoked_at IS NULL AND created_at<=tick AND last_activity_at<=tick
+ AND expires_at>tick AND last_activity_at>tick-interval '10 minutes';
+ IF NOT FOUND THEN RETURN false; END IF;
  IF g.confirmed_at IS NULL OR g.used_at IS NOT NULL OR g.confirmed_at>tick OR g.confirmed_at<=tick-interval '5 minutes' THEN RETURN false; END IF;
  UPDATE fmr_mfa.step_up SET used_at=tick WHERE sid=a.sid AND challenge_id=g.challenge_id;
  INSERT INTO fmr_mfa.sensitive_event VALUES(g.challenge_id,a.sid,a.uid,a.org,a.member,a.live_role,tick);
