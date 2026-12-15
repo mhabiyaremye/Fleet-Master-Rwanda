@@ -55,3 +55,18 @@ Point-in-time evidence, 2026-12-15. Master baseline `b5bf022a8ef3ea6cb64cd0c0edd
 | `dev/dbt-g3-04b2-lifecycle-faults` | `1a0699400bfbc1714677cd787233b74349f09deb` | 0 |
 | `dev/dbt-g3-04b3-reconciliation` | `a08c9232c3b8b127dea6f0cd67c50e7bf79fb230` | 0 |
 | `dev/dbt-g3-04b4-quarantine` | `a6c01d1c516825efe013733f50554b049bf7b25b` | 0 |
+
+## Merged-PR branches, batch 6
+
+48 of 118 checked cumulatively.
+
+| Branch | Exact tip | Branch-only commits | Disposition |
+|---|---|---:|---|
+| `dev/dbt-g3-04b5-feasibility` | `14c38017d3f2babef6bc4a33ec3cce3eaa7c21e1` | 0 | Candidate |
+| `dev/documents-communications` | `aba76ee58dadd8559b0302004220ff8798222f4c` | 0 | Candidate |
+| `dev/dor-01-ownership-design` | `2c8b7e45ff1188b3f56ba3f7e4f31eafc3f36e56` | 0 | Candidate |
+| `dev/dor-02-schema-constraints` | `7411827f9fdcaceb8b744e3c1b717b8ed9f85261` | 0 | Candidate |
+| `dev/dor-03-atomic-acquisition` | `3218964a51cb0489e964f65309c8d257b48dc849` | 0 | Candidate |
+| `dev/engineering-master-plan` | `af038f1866b2d3facbcc2006153257fc2dbdff22` | 0 | Candidate |
+| `dev/fuel-budget-approval` | `6df363f0393968c23e3af7771477b4bf8ef2640b` | 0 | Candidate |
+| `dev/maintenance-completion` | `8998295f2ab74397867511793103117227ccdf59` | 0 | Candidate |
