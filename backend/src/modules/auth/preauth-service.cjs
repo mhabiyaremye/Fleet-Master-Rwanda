@@ -15,15 +15,15 @@ const denied=()=>Object.freeze({status:401});
 const credentialId=v=>Buffer.isBuffer(v)&&v.length>=16&&v.length<=256;
 // Fixed synthetic dummy hash generated once by the trusted service, not per attempt.
 // Both missing and malformed stored credentials receive comparable bcrypt work.
-async function createPreauthService({issuerPool,admissionPool,admissionKey}){
- if(!enabled()||!issuerPool||typeof issuerPool.connect!=="function"||!admissionPool||!Buffer.isBuffer(admissionKey)||admissionKey.length!==32)throw Error("Disposable preauth only");
+async function createPreauthService({issuerPool,claimPool,admissionPool,admissionKey}){
+ if(!enabled()||!issuerPool||typeof issuerPool.connect!=="function"||!claimPool||typeof claimPool.connect!=="function"||!admissionPool||!Buffer.isBuffer(admissionKey)||admissionKey.length!==32)throw Error("Disposable preauth only");
  const acquire=createAdmission({pool:admissionPool,key:admissionKey});
  const dummy=await bcrypt.hash(randomBytes(32).toString("base64url"),10);
- async function execute(sql,args){
+ async function execute(sql,args,claim=false){
   let c,begun=false,destroy=false;
   try{
    if(!enabled())throw Error("Disposable preauth only");
-   c=await issuerPool.connect();
+   c=await (claim?claimPool:issuerPool).connect();
    await c.query("BEGIN ISOLATION LEVEL READ COMMITTED");begun=true;
    await c.query("SET LOCAL search_path=pg_catalog,pg_temp; SET LOCAL lock_timeout='1500ms'; SET LOCAL statement_timeout='3000ms'; SET LOCAL idle_in_transaction_session_timeout='3000ms'");
    const {rows:[b]}=await c.query(`SELECT current_database() db,current_user effective,session_user login,
@@ -35,11 +35,14 @@ async function createPreauthService({issuerPool,admissionPool,admissionKey}){
    has_schema_privilege(current_user,'fmr_mfa','CREATE') mfa_create,
    has_database_privilege(current_user,current_database(),'CREATE') database_create,
    has_function_privilege(current_user,'fmr_mfa.claim_preauth(uuid,bytea,bytea)','EXECUTE') claim_access,
+   has_function_privilege(current_user,'fmr_mfa.preauth_claim_identity(uuid,bytea)','EXECUTE') identity_access,
+   has_function_privilege(current_user,'fmr_mfa.issue_preauth(integer,bigint,bigint,text,uuid,bytea,bytea)','EXECUTE') issue_access,
+   has_function_privilege(current_user,'fmr_mfa.preauth_password_snapshot(text)','EXECUTE') snapshot_access,
    has_function_privilege(current_user,'fmr_mfa.preauth_password_matches(integer,text)','EXECUTE') helper_access,
    has_function_privilege(current_user,'fmr_mfa.issue_enrollment_bootstrap(bytea,uuid,bytea)','EXECUTE') enrollment_access
    FROM pg_roles WHERE rolname=current_user`);
-   if(!b||b.db!=="fleet_master_assignment_test"||b.effective!=="fleet_master_preauth_issuer_ci"||b.login!==b.effective||
-   ["rolsuper","rolbypassrls","rolcreaterole","rolcreatedb","rolreplication","rolinherit","inherited","protected_access","public_create","mfa_create","database_create","claim_access","helper_access","enrollment_access"].some(k=>b[k]!==false))throw Error("Preauth capability boundary");
+   if(!b||b.db!=="fleet_master_assignment_test"||b.effective!==(claim?"fleet_master_preauth_claim_ci":"fleet_master_preauth_issuer_ci")||b.login!==b.effective||
+   ["rolsuper","rolbypassrls","rolcreaterole","rolcreatedb","rolreplication","rolinherit","inherited","protected_access","public_create","mfa_create","database_create","helper_access","enrollment_access"].some(k=>b[k]!==false)||b.claim_access!==claim||b.identity_access!==claim||b.issue_access===claim||b.snapshot_access===claim||b.issue_access!==!claim||b.snapshot_access!==!claim)throw Error("Preauth capability boundary");
    const result=await c.query(sql,args);
    if(!Array.isArray(result.rows)||result.rows.length>1)throw Error("Invalid preauth cardinality");
    const committed=await c.query("COMMIT");begun=false;
@@ -75,6 +78,37 @@ async function createPreauthService({issuerPool,admissionPool,admissionKey}){
   try{await admission.release();}catch{return unavailable();}
   return result;
  }
- return Object.freeze({begin});
+ // Internal callback boundary: claim and admission lease remain scoped to the
+ // trusted verifier's work. No caller-facing HTTP response or session is created.
+ // Future D.2C.3 must provide the actual trusted verifier; C2 tests use inert witnesses.
+ async function withClaim(input,req,work){
+  if(!enabled()||!input||typeof input.operationId!=="string"||!uuid.test(input.operationId)||
+   !isSessionCredential(input.preauthCredential)||typeof work!=="function")return denied();
+  const ip=trustedDirectSourceIp(req);if(!ip)return unavailable();
+  const tokenDigest=digest("token",input.preauthCredential);
+  let identity;
+  try{identity=await execute("SELECT * FROM fmr_mfa.preauth_claim_identity($1,$2)",[input.operationId,tokenDigest],true);}
+  catch{return unavailable();}
+  if(!identity||typeof identity.email!=="string"||!/^[^\\s@\\x00-\\x1f\\x7f]+@example\\.invalid$/.test(identity.email))return denied();
+  // Reuse existing aggregate account/IP admission budgets, not a separate budget.
+  const admission=await acquire({operation:"login",email:identity.email,sourceIp:ip});
+  if(admission.status!==200)return Object.freeze({...admission});
+  let result=denied();
+  try{
+   const fence=generateSessionCredential();
+   const row=await execute("SELECT * FROM fmr_mfa.claim_preauth($1,$2,$3)",[input.operationId,tokenDigest,digest("claim",fence)],true);
+   if(row){
+    if(!Buffer.isBuffer(row.challenge_digest)||row.challenge_digest.length!==32||
+     !credentialId(row.credential_id)||!Buffer.isBuffer(row.public_key)||row.public_key.length<64||row.public_key.length>256||
+     !generation(row.sign_count)||BigInt(row.sign_count)>4294967295n)throw Error("Invalid claim snapshot");
+    // No proof result is returned as authorization. The lease covers all callback work.
+    await work(Object.freeze({operationId:input.operationId,claimFence:fence,challengeDigest:row.challenge_digest,credentialId:row.credential_id,publicKey:row.public_key,signCount:row.sign_count}));
+    result=Object.freeze({status:204});
+   }
+  }catch{result=unavailable();}
+  try{await admission.release();}catch{return unavailable();}
+  return result;
+ }
+ return Object.freeze({begin,withClaim});
 }
 module.exports={createPreauthService};
