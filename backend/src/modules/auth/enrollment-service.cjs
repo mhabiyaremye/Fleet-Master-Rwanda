@@ -23,11 +23,17 @@ async function execute(pool,sql,args){
   has_any_column_privilege(current_user,'public.users','SELECT,INSERT,UPDATE,REFERENCES') user_access,
   has_any_column_privilege(current_user,'public.user_sessions','SELECT,INSERT,UPDATE,REFERENCES') session_access,
   has_any_column_privilege(current_user,'public.organization_memberships','SELECT,INSERT,UPDATE,REFERENCES') membership_access,
+  EXISTS(SELECT 1 FROM (VALUES ('fmr_mfa.enrollment_bootstrap'),('fmr_mfa.enrollment_grant_use'),('fmr_mfa.security_generation'),('fmr_mfa.credential'),('fmr_mfa.step_up'),('fmr_mfa.sensitive_event'),('public.users'),('public.user_sessions'),('public.organization_memberships'),('public.organizations')) AS protected(rel)
+   WHERE has_table_privilege(current_user,rel,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+   OR has_any_column_privilege(current_user,rel,'SELECT,INSERT,UPDATE,REFERENCES')) protected_access,
+  has_function_privilege(current_user,'fmr_mfa.expire_enrollment_fixture(integer,boolean)','EXECUTE') clock_access,
+  has_schema_privilege(current_user,'public','CREATE') public_create,
+  has_database_privilege(current_user,current_database(),'CREATE') database_create,
   has_function_privilege(current_user,'fmr_mfa.issue_enrollment_bootstrap(bytea,uuid,bytea)','EXECUTE') issuer,
   has_schema_privilege(current_user,'fmr_mfa','CREATE') schema_create
   FROM pg_roles WHERE rolname=current_user`);
   if(!b||b.db!=="fleet_master_assignment_test"||b.effective!=="fleet_master_enrollment_ci"||b.login!==b.effective||
-  ["rolsuper","rolbypassrls","rolcreaterole","rolcreatedb","rolreplication","rolinherit","inherited","bootstrap_access","credential_access","user_access","session_access","membership_access","issuer","schema_create"].some(k=>b[k]!==false))throw Error("Enrollment capability boundary");
+  ["rolsuper","rolbypassrls","rolcreaterole","rolcreatedb","rolreplication","rolinherit","inherited","bootstrap_access","credential_access","user_access","session_access","membership_access","issuer","schema_create","protected_access","clock_access","public_create","database_create"].some(k=>b[k]!==false))throw Error("Enrollment capability boundary");
   const {rows}=await c.query(sql,args);
   if(rows.length!==1||typeof rows[0].ok!=="boolean")throw Error("Invalid enrollment result");
   const result=await c.query("COMMIT");begun=false;
