@@ -41,35 +41,45 @@ async function registrationOptions({userHandle,userName,origin}){
  const challenge=randomBytes(32),challengeId=randomUUID();
  const options=await generateRegistrationOptions({rpName:"Fleet Master disposable enrollment",rpID:"localhost",
  userID:userHandle,userName,challenge,attestationType:"none",supportedAlgorithmIDs:[-7],
- timeout:120000,authenticatorSelection:{userVerification:"required",residentKey:"discouraged"}});
+ timeout:120000,extensions:{credProps:false},authenticatorSelection:{userVerification:"required",residentKey:"discouraged"}});
+ if(options.extensions?.credProps===true)throw Error("Unexpected credential properties request");
  if(options.challenge!==b64(challenge)||options.rp.id!=="localhost"||options.user.id!==b64(userHandle))throw Error("Unexpected registration options");
  return {challengeId,challengeDigest:sha(Buffer.from(options.challenge,"ascii")),options};
 }
 async function verifyEnrollment({response,expectedChallengeDigest,origin}){
+ let stage="boundary";
+ const deny=()=>{if(enabled())console.log("ADM06D2B2_REGISTRATION_REJECT_"+stage.toUpperCase());return null;};
  try{
-  if(!enabled()||!originAllowed(origin)||!Buffer.isBuffer(expectedChallengeDigest)||expectedChallengeDigest.length!==32)return null;
+  if(!enabled()||!originAllowed(origin)||!Buffer.isBuffer(expectedChallengeDigest)||expectedChallengeDigest.length!==32)return deny();
+  stage="envelope";
   if(!response||typeof response!=="object"||Array.isArray(response)||
   !Object.keys(response).every(k=>["id","rawId","type","response","clientExtensionResults","authenticatorAttachment"].includes(k))||
   response.type!=="public-key"||response.id!==response.rawId||
-  !decode(response.id,16,256)||!exact(response.clientExtensionResults,[]))return null;
+  !decode(response.id,16,256)||!exact(response.clientExtensionResults,[]))return deny();
+  stage="response";
   const r=response.response;
-  if(!r||typeof r!=="object"||Array.isArray(r)||!Object.keys(r).every(k=>["clientDataJSON","attestationObject","transports"].includes(k)))return null;
-  if(r.transports!==undefined&&(!Array.isArray(r.transports)||r.transports.length>8||r.transports.some(t=>typeof t!=="string"||t.length>32)))return null;
+  if(!r||typeof r!=="object"||Array.isArray(r)||!Object.keys(r).every(k=>["clientDataJSON","attestationObject","transports"].includes(k)))return deny();
+  if(r.transports!==undefined&&(!Array.isArray(r.transports)||r.transports.length>8||r.transports.some(t=>typeof t!=="string"||t.length>32)))return deny();
+  stage="encoding";
   const raw=decode(r.clientDataJSON,1,2048);
-  if(!raw||!decode(r.attestationObject,1,8192))return null;
+  if(!raw||!decode(r.attestationObject,1,8192))return deny();
+  stage="client_data";
   const json=new TextDecoder("utf-8",{fatal:true}).decode(raw),client=JSON.parse(json);
   if(!(exact(client,["type","challenge","origin","crossOrigin"])||
   (exact(client,["type","challenge","origin","crossOrigin","other_keys_can_be_added_here"])&&typeof client.other_keys_can_be_added_here==="string"))||
   JSON.stringify(client)!==json||client.type!=="webauthn.create"||client.crossOrigin!==false||client.origin!==origin||
-  !decode(client.challenge,32,32)||!sha(Buffer.from(client.challenge,"ascii")).equals(expectedChallengeDigest))return null;
+  !decode(client.challenge,32,32)||!sha(Buffer.from(client.challenge,"ascii")).equals(expectedChallengeDigest))return deny();
+  stage="library";
   const result=await verifyRegistrationResponse({response,expectedChallenge:client.challenge,expectedOrigin:origin,
   expectedRPID:"localhost",requireUserVerification:true,supportedAlgorithmIDs:[-7]});
-  if(result.verified!==true||!result.registrationInfo)return null;
+  if(result.verified!==true||!result.registrationInfo)return deny();
+  stage="credential_policy";
   const info=result.registrationInfo,c=info.credential;
   // Only none attestation and the existing single-device credential policy.
   if(info.fmt!=="none"||info.credentialDeviceType!=="singleDevice"||info.credentialBackedUp!==false||
-  !c||c.id!==response.id||!Number.isSafeInteger(c.counter)||c.counter<0||c.counter>4294967295)return null;
+  !c||c.id!==response.id||!Number.isSafeInteger(c.counter)||c.counter<0||c.counter>4294967295)return deny();
+  stage="key_conversion";
   return {credentialId:decode(c.id,16,256),spki:verifiedCoseToSpki(c.publicKey),counter:c.counter};
- }catch{return null;}
+ }catch{return deny();}
 }
 module.exports={registrationOptions,verifyEnrollment};
