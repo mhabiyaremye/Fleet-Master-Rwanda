@@ -412,16 +412,10 @@ jobs:
       - name: Run complete backend regression suite
         env:
           POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
-          DB_NAME: fleet_master_assignment_test
-          RUN_ADM06A_INTEGRATION: "1"
-          RUN_ADM06D1_INTEGRATION: "1"
-          RUN_ADM06D2B2_INTEGRATION: "1"
           FMR_TENANT_SCREENSHOT_DIR: ${{ runner.temp }}/fmr-tenant-dashboard-screenshots
         run: |
           set -euo pipefail
-          npm run test:legacy | tee -a "$RUNNER_TEMP/backend-tests.tap"
-
-          # Enrollment fixtures are installed only after the existing regression suite.
+          # Install disposable enrollment fixtures before the registered regression path.
           # The two disposable logins are distinct and have no runtime memberships.
           docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 < database/test-fixtures/adm-06d2b2-enrollment-bootstrap.sql
           docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 < database/test-fixtures/adm-06d2b2-enrollment-challenge.sql
@@ -432,7 +426,7 @@ jobs:
           GRANT USAGE ON SCHEMA fmr_mfa TO fleet_master_enrollment_issuer_ci;
           GRANT EXECUTE ON FUNCTION fmr_mfa.issue_enrollment_bootstrap(bytea,uuid,bytea) TO fleet_master_enrollment_issuer_ci;
           SQL
-          node --env-file=../.env --test tests/adm-06d2b2-enrollment.integration.test.cjs | tee -a "$RUNNER_TEMP/backend-tests.tap"
+          npm run test:legacy | tee -a "$RUNNER_TEMP/backend-tests.tap"
           node ../scripts/assert-test-results.cjs "$RUNNER_TEMP/backend-tests.tap"
           grep -F 'ADM06D2B2_POSTGRES_CHROMIUM_ENROLLMENT_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
 
