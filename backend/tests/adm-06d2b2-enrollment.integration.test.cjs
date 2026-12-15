@@ -438,7 +438,7 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
   ["account deactivation","ACCOUNT",async(c,a)=>c.query("UPDATE public.users SET status='deactivated' WHERE id=$1",[a.user])],
   ["organization suspension","ORGANIZATION",async(c,a)=>c.query("UPDATE public.organizations SET status='suspended' WHERE organization_id=$1",[a.org])],
   ["session revocation","SESSION",async(c,a)=>c.query("UPDATE public.user_sessions SET revoked_at=clock_timestamp(),revocation_reason='logout' WHERE token_digest=$1",[a.digest])],
-  ["membership deletion","MEMBERSHIP",async(c,a)=>c.query("DELETE FROM public.organization_memberships WHERE membership_id=$1",[a.member])],
+  ["membership authority withdrawal","MEMBERSHIP",async(c,a)=>c.query("UPDATE public.organization_memberships SET role='Driver' WHERE membership_id=$1",[a.member])],
   ["credential creation and removal","CREDENTIAL",async(c,a)=>{
    const key=require("node:crypto").generateKeyPairSync("ec",{namedCurve:"prime256v1"}).publicKey.export({type:"spki",format:"der"});
    await c.query("INSERT INTO fmr_mfa.credential(user_id,credential_id,public_key) VALUES($1,$2,$3)",[a.user,randomBytes(32),key]);
@@ -529,5 +529,43 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
     assert.equal(await finish(a),true);assert.equal(await count(a),1);
     console.log("ADM06D2B2_SEC05_BOUNDED_CONTENTION_VERIFIED");
    }finally{await mutation.query("ROLLBACK").catch(()=>{});mutation.release(true);finalizer.release(true);}
+  });
+ });
+
+ // The existing FK deliberately prohibits deleting a referenced membership.
+ test("ADM06D2B2 SEC05 membership deletion respects session identity FK",{timeout:20000},async()=>{
+  await withEnrollmentSubjects(async({prepare,owner,finish,count})=>{
+   const a=await prepare();
+   await assert.rejects(owner.query("DELETE FROM public.organization_memberships WHERE membership_id=$1",[a.member]),e=>e.code==="23503"&&e.constraint==="session_membership_identity_fk");
+   assert.equal(Number((await owner.query("SELECT count(*) n FROM public.organization_memberships WHERE membership_id=$1",[a.member])).rows[0].n),1);
+   assert.equal(await count(a),0);
+   assert.equal(await finish(a),true);
+   assert.equal(await count(a),1);
+   console.log("ADM06D2B2_SEC05_MEMBERSHIP_FK_VERIFIED");
+  });
+ });
+ test("ADM06D2B2 SEC05 ordered disposable session and membership removal fences enrollment",{timeout:20000},async()=>{
+  await withEnrollmentSubjects(async({prepare,owner,executor,finish,count})=>{
+   const a=await prepare(),peer=await prepare(),mutation=await owner.connect(),finalizer=await executor.connect();let pending;
+   try{
+    await mutation.query("BEGIN");
+    await mutation.query("SET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='5s'");
+    // Synthetic fixture owner only: no physical connection termination or live lifecycle API.
+    await mutation.query("SELECT id FROM public.users WHERE id=$1 FOR UPDATE",[a.user]);
+    assert.equal((await mutation.query("DELETE FROM public.user_sessions WHERE user_id=$1 AND token_digest=$2",[a.user,a.digest])).rowCount,1);
+    assert.equal((await mutation.query("DELETE FROM public.organization_memberships WHERE membership_id=$1 AND user_id=$2",[a.member,a.user])).rowCount,1);
+    await finalizer.query("SET lock_timeout='5s'; SET statement_timeout='8s'");
+    const blocker=(await mutation.query("SELECT pg_backend_pid() pid")).rows[0].pid;
+    const pid=(await finalizer.query("SELECT pg_backend_pid() pid")).rows[0].pid;
+    pending=finish(a,finalizer).then(value=>({value}),error=>({error}));
+    await observeEnrollmentBlock(owner,blocker,pid);
+    assert.equal(await finish(peer),true);
+    await mutation.query("COMMIT");
+    const outcome=await pending;if(outcome.error)throw outcome.error;
+    assert.equal(outcome.value,false);assert.equal(await count(a),0);assert.equal(await count(peer),1);
+    assert.equal(Number((await owner.query("SELECT count(*) n FROM public.user_sessions WHERE token_digest=$1",[a.digest])).rows[0].n),0);
+    assert.equal(Number((await owner.query("SELECT count(*) n FROM public.organization_memberships WHERE membership_id=$1",[a.member])).rows[0].n),0);
+    console.log("ADM06D2B2_SEC05_MEMBERSHIP_ORDERED_REMOVAL_VERIFIED");
+   }finally{await mutation.query("ROLLBACK").catch(()=>{});if(pending)await pending;mutation.release(true);finalizer.release(true);}
   });
  });
