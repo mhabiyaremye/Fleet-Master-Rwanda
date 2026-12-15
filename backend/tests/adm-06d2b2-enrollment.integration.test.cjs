@@ -326,3 +326,37 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
    }
   });
  });
+
+ test("ADM06D2B2 executor refuses unexpected database capabilities", {timeout:30000},async()=>{
+  await withEnrollmentSubjects(async({subject,issuer,executor,issue,count})=>{
+   const admin=new Pool({...config,user:"postgres",password:"ci_only_bootstrap_password"});
+   try{
+    const {rows:[identity]}=await admin.query("SELECT current_database() db,session_user role");
+    assert.equal(identity.db,"fleet_master_assignment_test");assert.equal(identity.role,"postgres");
+    const a=await subject();
+    const grant=generateSessionCredential();
+    a.grant=digestSessionCredential(grant);
+    assert.equal(await issue(a),true);
+    const service=createEnrollmentService({pool:executor,origin:"https://localhost:9443"});
+    const begin=()=>service.begin({digest:a.digest,version:a.version,grant});
+    const mutations=[
+     ["DELETE ON TABLE fmr_mfa.credential","DELETE ON TABLE fmr_mfa.credential"],
+     ["TRUNCATE ON TABLE fmr_mfa.enrollment_bootstrap","TRUNCATE ON TABLE fmr_mfa.enrollment_bootstrap"],
+     ["SELECT ON TABLE fmr_mfa.enrollment_grant_use","SELECT ON TABLE fmr_mfa.enrollment_grant_use"],
+     ["SELECT ON TABLE fmr_mfa.security_generation","SELECT ON TABLE fmr_mfa.security_generation"],
+     ["EXECUTE ON FUNCTION fmr_mfa.expire_enrollment_fixture(integer,boolean)","EXECUTE ON FUNCTION fmr_mfa.expire_enrollment_fixture(integer,boolean)"],
+     ["CREATE ON SCHEMA public","CREATE ON SCHEMA public"],
+     ["CREATE ON DATABASE fleet_master_assignment_test","CREATE ON DATABASE fleet_master_assignment_test"]
+    ];
+    for(const [grantSpec,revokeSpec] of mutations){
+     await admin.query("GRANT "+grantSpec+" TO fleet_master_enrollment_ci");
+     try{
+      await assert.rejects(begin(),/Enrollment outcome unavailable or uncertain/);
+      assert.equal(await count(a),0);
+     }finally{await admin.query("REVOKE "+revokeSpec+" FROM fleet_master_enrollment_ci");}
+    }
+    assert.ok(await begin(),"Clean privileges must restore legitimate challenge creation");
+    console.log("ADM06D2B2_EXECUTOR_PRIVILEGE_DRIFT_DENIED "+mutations.length);
+   }finally{await admin.end();}
+  });
+ });
