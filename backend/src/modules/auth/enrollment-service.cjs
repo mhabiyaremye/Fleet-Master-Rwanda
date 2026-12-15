@@ -9,7 +9,7 @@ const enabled=()=>admissionIntegrationAllowed(process.env)&&process.env.RUN_ADM0
 const sha=x=>createHash("sha256").update(x).digest();
 const validBinding=(digest,version)=>Buffer.isBuffer(digest)&&digest.length===32&&typeof version==="string"&&VERSION.test(version);
 async function execute(pool,sql,args){
- let c,begun=false,destroy=false;
+ let c,begun=false,destroy=false,commitAttempted=false;
  try{
   if(!enabled())throw Error("Disposable enrollment only");
   c=await pool.connect();
@@ -23,7 +23,7 @@ async function execute(pool,sql,args){
   has_any_column_privilege(current_user,'public.users','SELECT,INSERT,UPDATE,REFERENCES') user_access,
   has_any_column_privilege(current_user,'public.user_sessions','SELECT,INSERT,UPDATE,REFERENCES') session_access,
   has_any_column_privilege(current_user,'public.organization_memberships','SELECT,INSERT,UPDATE,REFERENCES') membership_access,
-  EXISTS(SELECT 1 FROM (VALUES ('fmr_mfa.enrollment_bootstrap'),('fmr_mfa.enrollment_grant_use'),('fmr_mfa.security_generation'),('fmr_mfa.credential'),('fmr_mfa.step_up'),('fmr_mfa.sensitive_event'),('public.users'),('public.user_sessions'),('public.organization_memberships'),('public.organizations')) AS protected(rel)
+  EXISTS(SELECT 1 FROM (VALUES ('fmr_mfa.enrollment_bootstrap'),('fmr_mfa.enrollment_grant_use'),('fmr_mfa.enrollment_outcome'),('fmr_mfa.security_generation'),('fmr_mfa.credential'),('fmr_mfa.step_up'),('fmr_mfa.sensitive_event'),('public.users'),('public.user_sessions'),('public.organization_memberships'),('public.organizations')) AS protected(rel)
    WHERE has_table_privilege(current_user,rel,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
    OR has_any_column_privilege(current_user,rel,'SELECT,INSERT,UPDATE,REFERENCES')) protected_access,
   has_function_privilege(current_user,'fmr_mfa.expire_enrollment_fixture(integer,boolean)','EXECUTE') clock_access,
@@ -36,10 +36,11 @@ async function execute(pool,sql,args){
   ["rolsuper","rolbypassrls","rolcreaterole","rolcreatedb","rolreplication","rolinherit","inherited","bootstrap_access","credential_access","user_access","session_access","membership_access","issuer","schema_create","protected_access","clock_access","public_create","database_create"].some(k=>b[k]!==false))throw Error("Enrollment capability boundary");
   const {rows}=await c.query(sql,args);
   if(rows.length!==1||typeof rows[0].ok!=="boolean")throw Error("Invalid enrollment result");
+  commitAttempted=true;
   const result=await c.query("COMMIT");begun=false;
   if(result.command!=="COMMIT")throw Error("Unconfirmed enrollment commit");
   return rows[0].ok;
- }catch{destroy=true;if(begun)try{await c.query("ROLLBACK");}catch{}throw Error("Enrollment outcome unavailable or uncertain");}
+ }catch{destroy=true;if(begun)try{await c.query("ROLLBACK");}catch{}const error=Error("Enrollment outcome unavailable or uncertain");error.commitAttempted=commitAttempted;throw error;}
  finally{if(c)c.release(destroy);}
 }
 function createEnrollmentService({pool,origin}){
@@ -76,7 +77,20 @@ function createEnrollmentService({pool,origin}){
   const ok=await execute(pool,"SELECT fmr_mfa.finish_enrollment($1,$2,$3,$4,$5,$6,$7) AS ok",
    [digest,version,challengeId,challengeDigest,proof.credentialId,proof.spki,proof.counter]);
   console.log(ok?"ADM06D2B2_FINALIZATION_ACCEPTED":"ADM06D2B2_FINALIZATION_DENIED");return ok;
-  }catch(e){console.log("ADM06D2B2_FINALIZATION_UNCERTAIN");throw e;}
+   }catch(e){
+    console.log("ADM06D2B2_FINALIZATION_UNCERTAIN");
+    // Only an attempted COMMIT can trigger one read-only reconciliation.
+    // Never repeat the mutation, and never infer rollback from a missing receipt.
+    if(e.commitAttempted===true){
+     try{
+      const confirmed=await execute(pool,"SELECT fmr_mfa.reconcile_enrollment($1,$2,$3,$4,$5,$6,$7) AS ok",
+       [digest,version,challengeId,challengeDigest,proof.credentialId,proof.spki,proof.counter]);
+      if(confirmed){console.log("ADM06D2B2_COMMIT_RECEIPT_CONFIRMED");return true;}
+     }catch{}
+    }
+    console.log("ADM06D2B2_COMMIT_OUTCOME_UNRESOLVED");
+    throw e;
+   }
  }
  return Object.freeze({begin,finish});
 }
