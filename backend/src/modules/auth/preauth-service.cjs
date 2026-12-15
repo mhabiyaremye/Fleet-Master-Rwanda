@@ -1,0 +1,80 @@
+"use strict";
+// Disposable trusted adapter only. No HTTP mounting, business session or assertion verification.
+const {createHash,randomBytes,randomUUID}=require("node:crypto");
+const bcrypt=require("bcryptjs");
+const {admissionIntegrationAllowed,createAdmission,trustedDirectSourceIp}=require("./shared-auth-admission.mts");
+const {generateSessionCredential,isSessionCredential}=require("./session-credential.js");
+const enabled=()=>admissionIntegrationAllowed(process.env)&&process.env.RUN_ADM06D1_INTEGRATION==="1"&&process.env.RUN_ADM06D2C2_INTEGRATION==="1"&&process.env.TENANT_ONLY_MODE==="true";
+const digest=(purpose,value)=>createHash("sha256").update("fmr-preauth-v1:"+purpose+"\0","ascii").update(value,"ascii").digest();
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const generation=v=>typeof v==="string"&&/^(0|[1-9][0-9]{0,18})$/.test(v)&&BigInt(v)<=9223372036854775807n;
+const orgId=v=>typeof v==="string"&&/^[1-9][0-9]{0,18}$/.test(v)&&BigInt(v)<=9223372036854775807n;
+const hashFormat=v=>typeof v==="string"&&/^\$2[aby]\$(10|11|12)\$[./A-Za-z0-9]{53}$/.test(v);
+const unavailable=()=>Object.freeze({status:503});
+const denied=()=>Object.freeze({status:401});
+const credentialId=v=>Buffer.isBuffer(v)&&v.length>=16&&v.length<=256;
+// Fixed synthetic dummy hash generated once by the trusted service, not per attempt.
+// Both missing and malformed stored credentials receive comparable bcrypt work.
+async function createPreauthService({issuerPool,admissionPool,admissionKey}){
+ if(!enabled()||!issuerPool||typeof issuerPool.connect!=="function"||!admissionPool||!Buffer.isBuffer(admissionKey)||admissionKey.length!==32)throw Error("Disposable preauth only");
+ const acquire=createAdmission({pool:admissionPool,key:admissionKey});
+ const dummy=await bcrypt.hash(randomBytes(32).toString("base64url"),10);
+ async function execute(sql,args){
+  let c,begun=false,destroy=false;
+  try{
+   if(!enabled())throw Error("Disposable preauth only");
+   c=await issuerPool.connect();
+   await c.query("BEGIN ISOLATION LEVEL READ COMMITTED");begun=true;
+   await c.query("SET LOCAL search_path=pg_catalog,pg_temp; SET LOCAL lock_timeout='1500ms'; SET LOCAL statement_timeout='3000ms'; SET LOCAL idle_in_transaction_session_timeout='3000ms'");
+   const {rows:[b]}=await c.query(`SELECT current_database() db,current_user effective,session_user login,
+   rolsuper,rolbypassrls,rolcreaterole,rolcreatedb,rolreplication,rolinherit,
+   EXISTS(SELECT 1 FROM pg_roles p WHERE p.rolname<>current_user AND pg_has_role(current_user,p.oid,'MEMBER')) inherited,
+   EXISTS(SELECT 1 FROM (VALUES ('public.users'),('public.user_sessions'),('public.organization_memberships'),('public.organizations'),('fmr_mfa.preauth_capacity'),('fmr_mfa.preauth_operation'),('fmr_mfa.credential'),('fmr_mfa.security_generation'),('fmr_mfa.step_up'),('fmr_mfa.sensitive_event'),('fmr_mfa.enrollment_bootstrap'),('fmr_mfa.enrollment_grant_use'),('fmr_mfa.enrollment_outcome')) protected(rel)
+   WHERE has_table_privilege(current_user,rel,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_any_column_privilege(current_user,rel,'SELECT,INSERT,UPDATE,REFERENCES')) protected_access,
+   has_schema_privilege(current_user,'public','CREATE') public_create,
+   has_schema_privilege(current_user,'fmr_mfa','CREATE') mfa_create,
+   has_database_privilege(current_user,current_database(),'CREATE') database_create,
+   has_function_privilege(current_user,'fmr_mfa.claim_preauth(uuid,bytea,bytea)','EXECUTE') claim_access,
+   has_function_privilege(current_user,'fmr_mfa.preauth_password_matches(integer,text)','EXECUTE') helper_access,
+   has_function_privilege(current_user,'fmr_mfa.issue_enrollment_bootstrap(bytea,uuid,bytea)','EXECUTE') enrollment_access
+   FROM pg_roles WHERE rolname=current_user`);
+   if(!b||b.db!=="fleet_master_assignment_test"||b.effective!=="fleet_master_preauth_issuer_ci"||b.login!==b.effective||
+   ["rolsuper","rolbypassrls","rolcreaterole","rolcreatedb","rolreplication","rolinherit","inherited","protected_access","public_create","mfa_create","database_create","claim_access","helper_access","enrollment_access"].some(k=>b[k]!==false))throw Error("Preauth capability boundary");
+   const result=await c.query(sql,args);
+   if(!Array.isArray(result.rows)||result.rows.length>1)throw Error("Invalid preauth cardinality");
+   const committed=await c.query("COMMIT");begun=false;
+   if(committed.command!=="COMMIT")throw Error("Preauth commit unconfirmed");
+   return result.rows[0]??null;
+  }catch{destroy=true;if(begun)try{await c.query("ROLLBACK");}catch{}throw Error("Preauth unavailable");}
+  finally{if(c)c.release(destroy);}
+ }
+ async function begin(input,req){
+  if(!enabled()||!input||typeof input.email!=="string"||Buffer.byteLength(input.email,"utf8")>254||
+    typeof input.password!=="string"||Buffer.byteLength(input.password,"utf8")<1||Buffer.byteLength(input.password,"utf8")>72||
+    !orgId(input.organizationId))return denied();
+  const email=input.email.trim().toLowerCase();
+  if(!/^[^\s@\x00-\x1f\x7f]+@example\.invalid$/.test(email))return denied();
+  const ip=trustedDirectSourceIp(req);if(!ip)return unavailable();
+  const admission=await acquire({operation:"login",email,sourceIp:ip});
+  if(admission.status!==200)return Object.freeze({...admission});
+  let result=denied();
+  try{
+   const row=await execute("SELECT * FROM fmr_mfa.preauth_password_snapshot($1)",[email]);
+   const valid=!!row&&Number.isSafeInteger(row.user_id)&&row.user_id>0&&row.user_id<=2147483647&&generation(row.account_generation)&&hashFormat(row.password_hash);
+   const match=await bcrypt.compare(input.password,valid?row.password_hash:dummy);
+   if(valid&&match){
+    const token=generateSessionCredential(),challenge=generateSessionCredential(),operationId=randomUUID();
+    const issued=await execute("SELECT * FROM fmr_mfa.issue_preauth($1,$2,$3,$4,$5,$6,$7)",[row.user_id,input.organizationId,row.account_generation,row.password_hash,operationId,digest("token",token),digest("challenge",challenge)]);
+    if(issued){
+     if(!credentialId(issued.credential_id))throw Error("Invalid credential snapshot");
+     result=Object.freeze({status:200,preauthCredential:token,operationId,publicKey:Object.freeze({challenge,rpId:"localhost",timeout:120000,userVerification:"required",allowCredentials:[{type:"public-key",id:issued.credential_id.toString("base64url")} ]})});
+    }
+   }
+  }catch{result=unavailable();}
+  // No challenge delivered if admission release is uncertain. Never retry issuance.
+  try{await admission.release();}catch{return unavailable();}
+  return result;
+ }
+ return Object.freeze({begin});
+}
+module.exports={createPreauthService};
