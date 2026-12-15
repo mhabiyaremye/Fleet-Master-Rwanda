@@ -88,3 +88,77 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
   finally{await Promise.all([owner.end(),runtime.end(),executor.end(),probe.end(),issuer.end()]);}
  }
 });
+
+
+ // Direct SQL adversarial checks exercise the trusted executor boundary with
+ // synthetic verifier outputs. They do not claim a browser ceremony.
+ async function withEnrollmentSubjects(run){
+  const owner=new Pool({...config,user:"fleet_master_ci",password:"ci_only_app_password"});
+  const runtime=new Pool({...config,user:"fleet_master_runtime",password:"ci_only_runtime_password"});
+  const executor=new Pool({...config,user:"fleet_master_enrollment_ci",password:"ci_only_enrollment"});
+  const probe=new Pool({...config,user:"fleet_master_mfa_probe",password:"ci_only_mfa_probe"});
+  const issuer=new Pool({...config,user:"fleet_master_enrollment_issuer_ci",password:"ci_only_enrollment_issuer"});
+  const users=[],orgs=[],tag=randomUUID();
+  const hash=await bcrypt.hash("synthetic-"+tag,10);
+  const key=require("node:crypto").generateKeyPairSync("ec",{namedCurve:"prime256v1"}).publicKey.export({type:"spki",format:"der"});
+  const ok=async(pool,sql,args)=>(await pool.query(sql,args)).rows[0].ok;
+  async function subject(){
+   const user=(await owner.query("INSERT INTO public.users(email,password,role,status) VALUES($1,$2,'Driver','approved') RETURNING id",[randomUUID()+"@example.invalid",hash])).rows[0].id;users.push(user);
+   const org=(await owner.query("INSERT INTO public.organizations(display_name,slug,status) VALUES('Enrollment adversarial fixture',$1,'active') RETURNING organization_id",[randomUUID()])).rows[0].organization_id;orgs.push(org);
+   const member=(await owner.query("INSERT INTO public.organization_memberships(organization_id,user_id,role,status,employee_id) VALUES($1,$2,'admin','approved',$3) RETURNING membership_id",[org,user,randomUUID()])).rows[0].membership_id;
+   const session=await issueOpaqueSession(runtime,{mode:"tenant",verifiedUserId:user,verifiedPasswordHash:hash,organizationId:org});assert.ok(session);
+   return {user,org,member,session,digest:digestSessionCredential(session.credential),version:session.session.sessionVersion,grant:randomBytes(32),id:randomUUID(),challenge:randomBytes(32),credential:randomBytes(32)};
+  }
+  const issue=s=>ok(issuer,"SELECT fmr_mfa.issue_enrollment_bootstrap($1,$2,$3) ok",[s.digest,s.version,s.grant]);
+  const begin=s=>ok(executor,"SELECT fmr_mfa.begin_enrollment($1,$2,$3,$4,$5) ok",[s.digest,s.version,s.grant,s.id,s.challenge]);
+  const finish=(s,pool=executor)=>ok(pool,"SELECT fmr_mfa.finish_enrollment($1,$2,$3,$4,$5,$6,$7) ok",[s.digest,s.version,s.id,s.challenge,s.credential,key,7]);
+  const count=async s=>Number((await probe.query("SELECT count(*) AS n FROM fmr_mfa.credential WHERE user_id=$1",[s.user])).rows[0].n);
+  const prepare=async()=>{const s=await subject();assert.equal(await issue(s),true);assert.equal(await begin(s),true);return s;};
+  try{await run({owner,runtime,executor,probe,issuer,subject,issue,begin,finish,count,prepare});}
+  finally{
+   try{for(const u of users){await probe.query("DELETE FROM fmr_mfa.credential WHERE user_id=$1",[u]);await owner.query("DELETE FROM public.user_sessions WHERE user_id=$1",[u]);await owner.query("DELETE FROM public.organization_memberships WHERE user_id=$1",[u]);await owner.query("DELETE FROM public.users WHERE id=$1",[u]);}for(const o of orgs)await owner.query("DELETE FROM public.organizations WHERE organization_id=$1",[o]);}
+   finally{await Promise.all([owner.end(),runtime.end(),executor.end(),probe.end(),issuer.end()]);}
+  }
+ }
+ test("ADM06D2B2 peer tenant, session and challenge substitution deny",async()=>{
+  await withEnrollmentSubjects(async({prepare,finish,count})=>{
+   const a=await prepare(),b=await prepare();
+   for(const patch of [{digest:b.digest,version:b.version},{version:randomUUID()},{id:b.id},{challenge:b.challenge}]){
+    assert.equal(await finish({...a,...patch}),false);
+    assert.equal(await count(a),0);assert.equal(await count(b),0);
+   }
+   assert.equal(await finish(a),true);assert.equal(await count(a),1);assert.equal(await count(b),0);
+   console.log("ADM06D2B2_SUBSTITUTION_DENIED");
+  });
+ });
+ test("ADM06D2B2 authority generation change and restoration deny stale enrollment",async()=>{
+  await withEnrollmentSubjects(async({prepare,owner,finish,count})=>{
+   const a=await prepare();
+   // Role restoration cannot restore the captured authority generation.
+   await owner.query("UPDATE public.organization_memberships SET role='Finance Manager' WHERE membership_id=$1",[a.member]);
+   await owner.query("UPDATE public.organization_memberships SET role='admin' WHERE membership_id=$1",[a.member]);
+   assert.equal(await finish(a),false);assert.equal(await count(a),0);
+   console.log("ADM06D2B2_AUTHORITY_RESTORATION_DENIED");
+  });
+ });
+ test("ADM06D2B2 credential collision and concurrent finalization are atomic",async()=>{
+  await withEnrollmentSubjects(async({prepare,finish,count})=>{
+   const a=await prepare(),b=await prepare();
+   const result=await Promise.all([finish(a),finish(a)]);
+   assert.equal(result.filter(Boolean).length,1);
+   assert.equal(await finish({...b,credential:a.credential}),false);
+   assert.equal(await count(a),1);assert.equal(await count(b),0);
+   assert.equal(await finish(b),true);assert.equal(await count(b),1);
+   console.log("ADM06D2B2_COLLISION_CONCURRENCY_VERIFIED");
+  });
+ });
+ test("ADM06D2B2 rollback preserves challenge and prevents partial persistence",async()=>{
+  await withEnrollmentSubjects(async({prepare,executor,finish,count})=>{
+   const a=await prepare(),c=await executor.connect();
+   try{await c.query("BEGIN");assert.equal(await finish(a,c),true);await c.query("ROLLBACK");}
+   finally{c.release();}
+   assert.equal(await count(a),0);
+   assert.equal(await finish(a),true);assert.equal(await count(a),1);assert.equal(await finish(a),false);
+   console.log("ADM06D2B2_ROLLBACK_VERIFIED");
+  });
+ });
