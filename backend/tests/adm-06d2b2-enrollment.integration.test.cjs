@@ -20,7 +20,7 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
  const {execFileSync,spawn}=require("node:child_process"),{X509Certificate}=require("node:crypto");
  const https=require("node:https"),express=require("express");
  const {verifyRegistrationResponse}=require("@simplewebauthn/server");
- const dir=mkdtempSync(join(tmpdir(),"fmr-enrollment-"));let server,user,org,session,verifiedRegistration;
+ const dir=mkdtempSync(join(tmpdir(),"fmr-enrollment-"));let server,user,org,session,verifiedRegistration,negativeChecksDone=false;
  try{
   const tag=randomUUID(),hash=await bcrypt.hash("synthetic-"+tag,10);
   user=(await owner.query("INSERT INTO public.users(email,password,role,status) VALUES($1,$2,'Driver','approved') RETURNING id",[tag+"@example.invalid",hash])).rows[0].id;
@@ -51,6 +51,46 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
   app.post("/finish",async(req,res)=>{
    if(!req.secure||req.headers.origin!==origin||req.headers["x-fmr-request"]!=="1")return res.sendStatus(403);
    try{
+    if(!negativeChecksDone){
+     // Mutate only synthetic browser evidence, never log the response.
+     const {verifyEnrollment}=require("../src/modules/auth/enrollment-registration.cjs");
+     const expectedChallengeDigest=sha(Buffer.from(candidate.publicKey.challenge,"ascii"));
+     const base=req.body;
+     const verify=response=>verifyEnrollment({response,expectedChallengeDigest,origin});
+     assert.ok(await verify(base),"Unmodified positive control");
+     const changeClient=patch=>{
+      const v=structuredClone(base);
+      const data=JSON.parse(Buffer.from(v.response.clientDataJSON,"base64url").toString("utf8"));
+      Object.assign(data,patch);
+      v.response.clientDataJSON=Buffer.from(JSON.stringify(data)).toString("base64url");
+      return v;
+     };
+     const mutations=[
+      changeClient({origin:"https://localhost:1"}),
+      changeClient({challenge:randomBytes(32).toString("base64url")}),
+      changeClient({crossOrigin:true}),
+      changeClient({type:"webauthn.get"}),
+      {...base,rawId:randomBytes(32).toString("base64url")},
+      {...base,clientExtensionResults:{unexpected:true}},
+      {...base,response:{...base.response,attestationObject:"AA"}},
+      {...base,response:{...base.response,clientDataJSON:base.response.clientDataJSON+"="}}
+     ];
+     // Locate the RP hash in the genuine none-attestation object; mutate
+     // only the known authenticator-data hash or flag byte.
+     const att=Buffer.from(base.response.attestationObject,"base64url");
+     const rp=sha("localhost"),offset=att.indexOf(rp);
+     assert.ok(offset>=0&&offset+32<att.length);
+     const altered=fn=>{const bytes=Buffer.from(att);fn(bytes);return {...base,response:{...base.response,attestationObject:bytes.toString("base64url")}};};
+     assert.ok(att[offset+32]&4,"Positive control requires UV");
+     mutations.push(altered(b=>{b[offset]^=1;}),altered(b=>{b[offset+32]&=~4;}),altered(b=>{b[offset+32]&=~1;}));
+     for(const mutant of mutations){
+      assert.equal(await verify(mutant),null);
+      assert.equal(await service.finish({digest,version,challengeId:candidate.challengeId,response:mutant}),false);
+     }
+     assert.equal(Number((await probe.query("SELECT count(*) n FROM fmr_mfa.credential WHERE user_id=$1",[user])).rows[0].n),0);
+     negativeChecksDone=true;
+     console.log("ADM06D2B2_CRYPTOGRAPHIC_REJECTIONS_VERIFIED "+mutations.length);
+    }
     const accepted=await service.finish({digest,version,challengeId:candidate.challengeId,response:req.body});
     if(accepted){
      // Independent test oracle: verify the original browser response against
@@ -75,6 +115,7 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
   });
   const {rows}=await probe.query("SELECT credential_id,public_key,sign_count FROM fmr_mfa.credential WHERE user_id=$1",[user]);
   assert.equal(rows.length,1);assert.ok(rows[0].credential_id.length>=16);
+  assert.ok(negativeChecksDone,"Browser cryptographic rejection controls required");
   assert.ok(verifiedRegistration,"Independent registration verification required");
   assert.equal(rows[0].credential_id.toString("base64url"),verifiedRegistration.id);
   assert.equal(Number(rows[0].sign_count),verifiedRegistration.counter);
@@ -208,5 +249,45 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
     assert.equal(await begin(a),false);assert.equal(await issue(a),false);
    }finally{for(const c of clients)c.release(true);}
    console.log("ADM06D2B2_ISSUANCE_LOCK_ORDER_VERIFIED");
+  });
+ });
+
+ test("ADM06D2B2 committed concurrent authority mutation fences finalization", {timeout:20000},async()=>{
+  await withEnrollmentSubjects(async({prepare,owner,executor,finish,count})=>{
+   const a=await prepare(),peer=await prepare();
+   const mutation=await owner.connect(),finalizer=await executor.connect();
+   let pending;
+   try{
+    await mutation.query("BEGIN");
+    await mutation.query("SET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='5s'");
+    // Lock account first, then change and restore the membership generation
+    // inside one uncommitted transaction.
+    await mutation.query("SELECT id FROM public.users WHERE id=$1 FOR UPDATE",[a.user]);
+    await mutation.query("UPDATE public.organization_memberships SET role='Finance Manager' WHERE membership_id=$1",[a.member]);
+    await mutation.query("UPDATE public.organization_memberships SET role='admin' WHERE membership_id=$1",[a.member]);
+    await finalizer.query("SET lock_timeout='5s'; SET statement_timeout='8s'");
+    const pid=(await finalizer.query("SELECT pg_backend_pid() pid")).rows[0].pid;
+    const blocker=(await mutation.query("SELECT pg_backend_pid() pid")).rows[0].pid;
+    pending=finish(a,finalizer).then(value=>({value}),error=>({error}));
+    let observed=false;
+    for(let i=0;i<100;i++){
+     const {rows:[row]}=await owner.query("SELECT $1::integer=ANY(pg_blocking_pids($2::integer)) blocked",[blocker,pid]);
+     if(row.blocked){observed=true;break;}
+     await new Promise(resolve=>setTimeout(resolve,20));
+    }
+    assert.equal(observed,true,"Finalization must be observed waiting on authority transaction");
+    // An unrelated tenant can finish while this account is locked.
+    assert.equal(await finish(peer),true);
+    await mutation.query("COMMIT");
+    const outcome=await pending;
+    if(outcome.error)throw outcome.error;
+    assert.equal(outcome.value,false);
+    assert.equal(await count(a),0);assert.equal(await count(peer),1);
+    console.log("ADM06D2B2_CONCURRENT_AUTHORITY_FENCE_VERIFIED");
+   }finally{
+    await mutation.query("ROLLBACK").catch(()=>{});
+    if(pending)await pending;
+    mutation.release(true);finalizer.release(true);
+   }
   });
  });
