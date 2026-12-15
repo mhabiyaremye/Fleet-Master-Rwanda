@@ -13,7 +13,7 @@ Deliver secure, maintainable multi-organization fleet operations for vehicle cus
 - Vehicle/assignment/trip workflows have prior integration evidence; maintenance, fuel, documents, communications and role-specific UI require current end-to-end readiness mapping. Do not infer hosted readiness from CI. Real document scanner/privacy, migration/restore, hosted identity and operational controls remain gates.
 
 ## Branch audit
-126 branches enumerated; 118 associated with merged PRs, one active (#122), one closed unmerged, six unmatched including master. PR retrieval covered 120 records. Classification is preliminary, not deletion authorization.
+Initial inventory: 126 branches; 118 associated with merged PRs, one active (#122), one closed unmerged, six unmatched including master. With the governance branch (#123), 127 names were reconciled: all 118 merged-PR tips plus four unmatched tips are ancestors of master, giving 122 ancestry candidates and five retained branches. See [complete exact-tip inventory](REPOSITORY_BRANCH_INVENTORY.md). PR retrieval covered 120 records. Classification is preliminary, not deletion authorization.
 For every candidate record branch name, current tip SHA, merged PR number/head, compare current tip to protected master, open PR/dependency references and disposition. Delete only if current tip is reachable from master (or separately documented equivalent and approved), no active work or dependent PR, and owner-approved exact-tip deletion list. Preserve master and active/recovery branches. Investigate closed-unmerged feat/dbt-g3-04a-session-identity and unmatched codespace-bookish-space-goldfish-v6v5wgxp7qpwhx7vv, dev/codespaces, feat/dbt-03b2a-local-revocation, feat/dbt-g3-03a-durable-outcome, feat/shared-ui-foundations. Never force-push or delete unknown work. Record cleanup evidence. Branch deletion is unavailable in current connector.
 Propose automatic head-branch deletion after merged PRs only after settings review and owner approval; exceptions for protected or shared branches. Short-lived branch names dev/, fix/, docs/, test/ with milestone. One active implementation milestone at a time.
 
@@ -32,3 +32,24 @@ Propose automatic head-branch deletion after merged PRs only after settings revi
 REPO-01A inventory and exact-tip cleanup plan; REPO-01B documentation reconciliation and developer onboarding; REPO-01C protection/settings and PR checklist review; REPO-01D release readiness matrix and disposable vertical-slice tests; REPO-01E operator-approved isolated hosted synthetic readiness (separate authorization). Complete PR #122 exact-head review/merge and postmerge verification only under explicit applicable authorization; rebase governance docs if needed. Then prioritize safe existing admin/fleet workflows and DOR-04/MFA gaps according to release risk. No new feature milestone until hygiene checkpoint accepted.
 
 Hosted release remains blocked pending exact Render SHA, Neon schema and grants, independent restore and rollback evidence, paired build/mode compatibility, security/privacy and operational readiness. No deployment, migration, spending or activation is authorized by this document.
+
+## Single-run branch cleanup procedure (REPO-01A)
+
+The [guarded local utility](../scripts/repo-hygiene.cjs) replaces repeated connector calls. Node.js, Git and an authenticated GitHub CLI (`gh auth login`, if not already authenticated) are required. Use a fresh clone of the reviewed governance branch; do not switch a developer's dirty working tree. No paid runner or hosted application is needed. The script's syntax and classification self-test passed locally; exact-tip atomic deletion and stale-lease rejection were separately tested against a disposable bare Git repository. The live GitHub execution has not yet been performed.
+
+```bash
+node scripts/repo-hygiene.cjs self-test
+node scripts/repo-hygiene.cjs audit > branch-audit.json
+```
+
+Audit is read-only. It retrieves every branch and open PR page, fetches refs into a temporary bare Git repository, cross-checks API and Git tips, independently checks ancestry, retains explicit exception branches, checks the reported protection flag and open PR head/base references, and compares exact manifest tips. A nonzero exit or any blocked candidate stops cleanup. `live` is a read-only inventory mode without the historical manifest constraint.
+
+Before applying, the repository owner must verify that no candidate branch is used by external deployments, local/shared development, worktrees, automation or unpublished work; review any applicable rulesets and freeze concurrent branch/PR/settings changes. Review the complete report and exact manifest digest; do not apply if the report differs from expectations. Only after explicit approval, run the following with the actual digest printed by the audit:
+
+```bash
+node scripts/repo-hygiene.cjs apply <manifest-sha256> I_REVIEWED_EXTERNAL_DEPENDENCIES_AND_APPROVE_EXACT_DELETIONS
+```
+
+The angle-bracket placeholder must be replaced with the actual digest before execution. Apply repeats the audit and fresh preflight, rejects moved master or candidate tips, protected or active-PR branches and unapproved candidates, then attempts a single atomic remote ref-deletion push with explicit leases. No non-atomic fallback. The lease option is used only for deletions, never to rewrite a branch. If GitHub rejects the atomic operation, stop and review; do not bypass rules. Read-only checks cannot lock GitHub PR creation, master or rules changes between preflight and push, so the owner must maintain the freeze. Post-operation inventory and master verification are required; if verification fails, inspect actual state before any retry. For future cleanup, use `live` and prepare a new reviewed manifest instead of reusing stale exact tips. The explicit retention list is specific to this checkpoint and may be revised only after resolving the associated work.
+
+Repository owner actions after cleanup: inspect Settings > General > Pull Requests, enable automatic head-branch deletion only when eligible and approved; inspect Settings > Rules > Rulesets or Branches > Branch protection rules, require PR and appropriate CI, block force pushes/deletions of master, and preserve the independent exact-head review policy. No settings have been changed by this PR. Keep master as default; retain short-lived branches only while active or deliberately held. Do not require paid plan features without approval.
