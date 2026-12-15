@@ -77,7 +77,7 @@ export function createAdmission({pool,key}:{pool:Pool;key:Buffer}){
   }else if(g.key_fingerprint!==fingerprint)throw Error("Admission key mismatch");
  }
  return async function acquire(input:{operation:unknown;email:unknown;sourceIp:unknown}):Promise<Admission>{
-  if(!enabled(process.env)||!input||!["login","register","recover","reset"].includes(String(input.operation))||typeof input.operation!=="string"||!emailInput(input.email))return unavailable();
+  if(!enabled(process.env)||!input||!(["login","register","recover","reset"].includes(String(input.operation))||(process.env.RUN_ADM06D1_INTEGRATION==="1"&&input.operation==="stepup"))||typeof input.operation!=="string"||!emailInput(input.email))return unavailable();
   const ip=canonicalSourceIp(input.sourceIp);if(!ip||pending>=MAX_PENDING)return unavailable();
   const email=input.email;pending++;
   try{
