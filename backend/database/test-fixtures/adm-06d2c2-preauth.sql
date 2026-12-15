@@ -11,6 +11,45 @@ END $guard$;
 CREATE ROLE fleet_master_preauth_issuer_ci NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
 CREATE ROLE fleet_master_preauth_claim_ci NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
 GRANT USAGE ON SCHEMA fmr_mfa TO fleet_master_preauth_issuer_ci,fleet_master_preauth_claim_ci;
+-- Separate NOLOGIN owner for password access: do not broaden the existing MFA owner.
+CREATE ROLE fleet_master_preauth_password_owner NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
+GRANT USAGE ON SCHEMA public,fmr_mfa TO fleet_master_preauth_password_owner;
+GRANT SELECT(id,email,status,password),UPDATE(firstname) ON public.users TO fleet_master_preauth_password_owner;
+GRANT SELECT ON fmr_mfa.security_generation TO fleet_master_preauth_password_owner;
+-- Only the isolated trusted password service may obtain a synthetic hash snapshot.
+CREATE FUNCTION fmr_mfa.preauth_password_snapshot(p_email text)
+ RETURNS TABLE(user_id integer,password_hash text,account_generation bigint)
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
+BEGIN
+ IF current_database()<>'fleet_master_assignment_test'
+ OR session_user<>'fleet_master_preauth_issuer_ci'
+ OR p_email IS NULL OR octet_length(p_email)>254
+ OR lower(btrim(p_email)) NOT LIKE '%@example.invalid' THEN RETURN; END IF;
+ RETURN QUERY SELECT u.id,u.password::text,coalesce(g.generation,0::bigint)
+ FROM public.users u LEFT JOIN fmr_mfa.security_generation g
+ ON g.scope='account' AND g.subject_id=u.id
+ WHERE lower(btrim(u.email))=lower(btrim(p_email)) AND u.status='approved'
+ AND u.password IS NOT NULL AND octet_length(u.password) BETWEEN 1 AND 1024
+ FOR SHARE OF u;
+END $fn$;
+ALTER FUNCTION fmr_mfa.preauth_password_snapshot(text) OWNER TO fleet_master_preauth_password_owner;
+REVOKE ALL ON FUNCTION fmr_mfa.preauth_password_snapshot(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION fmr_mfa.preauth_password_snapshot(text) TO fleet_master_preauth_issuer_ci;
+-- Private exact hash recheck, callable only by the existing NOLOGIN MFA owner.
+-- No password hash is returned to that owner or stored in preauth state.
+CREATE FUNCTION fmr_mfa.preauth_password_matches(p_uid integer,p_hash text)
+ RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
+BEGIN
+ IF current_database()<>'fleet_master_assignment_test'
+ OR session_user<>'fleet_master_preauth_issuer_ci'
+ OR p_hash IS NULL OR octet_length(p_hash) NOT BETWEEN 1 AND 1024 THEN RETURN false; END IF;
+ PERFORM id FROM public.users WHERE id=p_uid AND status='approved'
+ AND lower(btrim(email)) LIKE '%@example.invalid' AND password=p_hash FOR SHARE;
+ RETURN FOUND;
+END $fn$;
+ALTER FUNCTION fmr_mfa.preauth_password_matches(integer,text) OWNER TO fleet_master_preauth_password_owner;
+REVOKE ALL ON FUNCTION fmr_mfa.preauth_password_matches(integer,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION fmr_mfa.preauth_password_matches(integer,text) TO fleet_master_mfa_owner;
 -- Serialize admission capacity independently of authority locks. All issue
 -- operations take this row first; claims never acquire it. Future cleanup must
 -- use the same capacity-first order and must not reopen a claimed operation.
@@ -41,14 +80,13 @@ CREATE INDEX preauth_operation_expiry_idx ON fmr_mfa.preauth_operation(expires_a
 ALTER TABLE fmr_mfa.preauth_capacity OWNER TO fleet_master_mfa_owner;
 ALTER TABLE fmr_mfa.preauth_operation OWNER TO fleet_master_mfa_owner;
 REVOKE ALL ON fmr_mfa.preauth_capacity,fmr_mfa.preauth_operation FROM PUBLIC;
--- Trusted password verification binding will be integrated in the next slice.
--- This function accepts the account generation observed BEFORE password
--- verification; the trusted issuer must prove the checked hash still matches
--- under the account lock before invoking issuance. Until that adapter exists
--- neither role receives LOGIN or CONNECT and CI does not install this fixture.
--- The database does not verify a password or trust a browser-supplied generation.
+-- Trusted issuer verifies the password outside database locks against the
+-- restricted snapshot. Issuance rechecks exact hash and account generation
+-- under locks. The issuer is a trusted service, not a proof of bcrypt execution;
+-- no browser input may supply the verified hash or generation.
+-- Both roles remain NOLOGIN pending adapter and disposable CI integration.
 CREATE FUNCTION fmr_mfa.issue_preauth(
- p_uid integer,p_org bigint,p_account_generation bigint,p_id uuid,
+ p_uid integer,p_org bigint,p_account_generation bigint,p_verified_hash text,p_id uuid,
  p_token bytea,p_challenge bytea)
  RETURNS TABLE(credential_id bytea) LANGUAGE plpgsql SECURITY DEFINER
  SET search_path=pg_catalog,pg_temp AS $fn$
@@ -75,7 +113,8 @@ BEGIN
  WHERE c.user_id=p_uid AND NOT c.disabled FOR SHARE;
  IF NOT FOUND THEN RETURN; END IF;
  g:=fmr_mfa.enrollment_generations(p_uid,a.membership_id,p_org);
- IF g[1] IS DISTINCT FROM p_account_generation THEN RETURN; END IF;
+ IF g[1] IS DISTINCT FROM p_account_generation
+ OR NOT fmr_mfa.preauth_password_matches(p_uid,p_verified_hash) THEN RETURN; END IF;
  tick:=clock_timestamp();
  -- Retain all digests and operation IDs for disposable database lifetime.
  -- Expired rows are not active; a claimed row remains a permanent replay fence.
@@ -89,7 +128,7 @@ BEGIN
  IF NOT FOUND THEN RETURN; END IF;
  RETURN QUERY SELECT k.credential_id;
 END $fn$;
-ALTER FUNCTION fmr_mfa.issue_preauth(integer,bigint,bigint,uuid,bytea,bytea) OWNER TO fleet_master_mfa_owner;
+ALTER FUNCTION fmr_mfa.issue_preauth(integer,bigint,bigint,text,uuid,bytea,bytea) OWNER TO fleet_master_mfa_owner;
 -- Claim is deliberately NOT authentication. Return only the exact trusted
 -- snapshot required by a future verifier, never a session or authorization.
 CREATE FUNCTION fmr_mfa.claim_preauth(p_id uuid,p_token bytea,p_claim bytea)
@@ -133,9 +172,9 @@ BEGIN
  RETURN QUERY SELECT g.challenge_digest,k.credential_id,k.public_key,k.sign_count::text;
 END $fn$;
 ALTER FUNCTION fmr_mfa.claim_preauth(uuid,bytea,bytea) OWNER TO fleet_master_mfa_owner;
-REVOKE ALL ON FUNCTION fmr_mfa.issue_preauth(integer,bigint,bigint,uuid,bytea,bytea),
+REVOKE ALL ON FUNCTION fmr_mfa.issue_preauth(integer,bigint,bigint,text,uuid,bytea,bytea),
  fmr_mfa.claim_preauth(uuid,bytea,bytea) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION fmr_mfa.issue_preauth(integer,bigint,bigint,uuid,bytea,bytea) TO fleet_master_preauth_issuer_ci;
+GRANT EXECUTE ON FUNCTION fmr_mfa.issue_preauth(integer,bigint,bigint,text,uuid,bytea,bytea) TO fleet_master_preauth_issuer_ci;
 GRANT EXECUTE ON FUNCTION fmr_mfa.claim_preauth(uuid,bytea,bytea) TO fleet_master_preauth_claim_ci;
 -- No login assignment, no existing role grants, no direct table access.
 -- No finalization function or mutation of credentials/user_sessions.
