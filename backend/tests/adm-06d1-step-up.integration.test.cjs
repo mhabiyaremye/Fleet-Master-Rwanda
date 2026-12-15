@@ -197,3 +197,22 @@ test("ADM06D1 actual Chromium WebAuthn with synthetic credential and HTTPS effec
   console.log("ADM06D1_CHROMIUM_WEBAUTHN_VERIFIED");
  }finally{if(server?.listening)await new Promise(ok=>server.close(ok));rmSync(dir,{recursive:true,force:true});}
 });
+
+test("ADM06D1 Finance Manager proof and exact session version binding",async()=>{
+ const c=await begin(otherSession);
+ const signed=assertion(c,{id:Buffer.from(c.publicKey.allowCredentials[0].id,"base64url"),privateKey:foreignKey.privateKey});
+ assert.equal((await invoke("confirm",otherSession,signed,{headers:{"x-fmr-session-version":randomUUID()}})).status,403);
+ assert.equal((await invoke("confirm",otherSession,signed)).status,204);
+ assert.equal((await invoke("sensitive",otherSession)).status,204);
+ const e=await events();assert.equal(e.length,1);assert.equal(e[0].role,"Finance Manager");assert.equal(e[0].organization_id,B);assert.equal(e[0].user_id,other);
+ console.log("ADM06D1_FINANCE_VERSION_BINDING_VERIFIED");
+});
+test("ADM06D1 expired session and bounded admission prevent proof creation",async()=>{
+ await owner.query("WITH t AS (SELECT clock_timestamp() AS n) UPDATE public.user_sessions SET created_at=t.n-interval '1 hour',expires_at=t.n+interval '7 hours',last_activity_at=t.n-interval '10 minutes 1 second' FROM t WHERE id=$1",[a.session.sid]);
+ assert.equal((await invoke("begin",a)).status,403);assert.equal(await state(a),undefined);
+ for(let i=0;i<5;i++)assert.equal((await invoke("begin",b)).status,200);
+ const saved=await state(b),limited=await invoke("begin",b);
+ assert.equal(limited.status,429);assert.ok(Number(limited.headers["retry-after"])>=1);assert.equal((await state(b)).challenge_id,saved.challenge_id);
+ assert.equal((await admission.pool.query("SELECT count(*)::int AS n FROM fmr_auth_admission.leases")).rows[0].n,0);
+ console.log("ADM06D1_SESSION_EXPIRY_ADMISSION_VERIFIED");
+});
