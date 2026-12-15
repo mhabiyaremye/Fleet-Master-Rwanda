@@ -7,6 +7,7 @@ BEGIN
 END $guard$;
 CREATE ROLE fleet_master_recovery_owner NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
 CREATE ROLE fleet_master_recovery LOGIN PASSWORD 'ci_only_recovery' NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
+CREATE ROLE fleet_master_recovery_probe LOGIN PASSWORD 'ci_only_recovery_probe' NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
 CREATE SCHEMA fmr_recovery AUTHORIZATION fleet_master_recovery_owner;
 REVOKE ALL ON SCHEMA fmr_recovery FROM PUBLIC;
 GRANT USAGE ON SCHEMA fmr_recovery TO fleet_master_recovery;
@@ -21,6 +22,10 @@ CREATE TABLE fmr_recovery.reset_token (
 );
 ALTER TABLE fmr_recovery.reset_token OWNER TO fleet_master_recovery_owner;
 REVOKE ALL ON TABLE fmr_recovery.reset_token FROM PUBLIC;
+-- Synthetic time manipulation and observation are separate from recovery execution.
+GRANT USAGE ON SCHEMA fmr_recovery TO fleet_master_recovery_probe;
+GRANT SELECT,DELETE ON fmr_recovery.reset_token TO fleet_master_recovery_probe;
+GRANT UPDATE(created_at,expires_at) ON fmr_recovery.reset_token TO fleet_master_recovery_probe;
 GRANT USAGE ON SCHEMA public TO fleet_master_recovery_owner;
 GRANT SELECT(id,email,password,status),UPDATE(password) ON public.users TO fleet_master_recovery_owner;
 GRANT SELECT(user_id,revoked_at),UPDATE(revoked_at,revocation_reason) ON public.user_sessions TO fleet_master_recovery_owner;
@@ -31,7 +36,7 @@ CREATE FUNCTION fmr_recovery.issue(p_email text,p_digest bytea) RETURNS boolean
 DECLARE u record; tick timestamptz;
 BEGIN
  IF p_email IS NULL OR octet_length(p_email)>1024 OR p_digest IS NULL OR octet_length(p_digest)<>32 THEN RETURN false; END IF;
- SELECT id,email,password INTO u FROM public.users WHERE lower(btrim(email))=lower(btrim(p_email)) AND status='approved' FOR UPDATE;
+ SELECT id,email,password INTO u FROM public.users WHERE lower(btrim(email))=lower(btrim(p_email)) AND status='approved' AND lower(btrim(email)) LIKE '%@example.invalid' FOR UPDATE;
  IF NOT FOUND THEN RETURN false; END IF;
  tick:=clock_timestamp();
  INSERT INTO fmr_recovery.reset_token(user_id,token_digest,password_fingerprint,email_fingerprint,created_at,expires_at,consumed_at)
@@ -49,7 +54,7 @@ BEGIN
  p_hash !~ '^fmr-argon2id-v1\$[A-Za-z0-9_-]{22}\$[A-Za-z0-9_-]{43}$' THEN RETURN false; END IF;
  SELECT user_id INTO target FROM fmr_recovery.reset_token WHERE token_digest=p_digest;
  IF NOT FOUND THEN RETURN false; END IF;
- SELECT id,email,password INTO u FROM public.users WHERE id=target AND status='approved' FOR UPDATE;
+ SELECT id,email,password INTO u FROM public.users WHERE id=target AND status='approved' AND lower(btrim(email)) LIKE '%@example.invalid' FOR UPDATE;
  IF NOT FOUND THEN RETURN false; END IF;
  SELECT * INTO token FROM fmr_recovery.reset_token WHERE user_id=target AND token_digest=p_digest FOR UPDATE;
  IF NOT FOUND THEN RETURN false; END IF;
