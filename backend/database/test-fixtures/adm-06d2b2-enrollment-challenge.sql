@@ -48,6 +48,24 @@ BEGIN
  RETURN FOUND;
 END $fn$;
 ALTER FUNCTION fmr_mfa.begin_enrollment(bytea,uuid,bytea,uuid,bytea) OWNER TO fleet_master_mfa_owner;
+-- Durable receipt is committed atomically with the credential. Retained only
+-- for this disposable database lifetime; no credential or session secret stored.
+CREATE TABLE fmr_mfa.enrollment_outcome (
+ challenge_id uuid PRIMARY KEY,
+ user_id integer NOT NULL,
+ sid uuid NOT NULL,
+ organization_id bigint NOT NULL,
+ membership_id bigint NOT NULL,
+ session_version uuid NOT NULL,
+ challenge_digest bytea NOT NULL CHECK(octet_length(challenge_digest)=32),
+ credential_digest bytea NOT NULL CHECK(octet_length(credential_digest)=32),
+ key_digest bytea NOT NULL CHECK(octet_length(key_digest)=32),
+ initial_counter bigint NOT NULL CHECK(initial_counter BETWEEN 0 AND 4294967295),
+ generations bigint[] NOT NULL CHECK(cardinality(generations)=4 AND array_position(generations,NULL) IS NULL),
+ committed_at timestamptz NOT NULL
+);
+ALTER TABLE fmr_mfa.enrollment_outcome OWNER TO fleet_master_mfa_owner;
+REVOKE ALL ON fmr_mfa.enrollment_outcome FROM PUBLIC;
 -- Only a trusted verifier may call finalization after successful library
 -- verification. The database does not independently verify WebAuthn signatures.
 -- The public key is canonical P-256 SPKI, converted from verified COSE by
@@ -84,6 +102,8 @@ BEGIN
  SELECT 1 FROM public.user_sessions WHERE id=a.sid AND revoked_at IS NULL
  AND created_at<=tick AND last_activity_at<=tick AND expires_at>tick
  AND last_activity_at>tick-interval '10 minutes') THEN RAISE EXCEPTION 'Enrollment expired'; END IF;
+ INSERT INTO fmr_mfa.enrollment_outcome(challenge_id,user_id,sid,organization_id,membership_id,session_version,challenge_digest,credential_digest,key_digest,initial_counter,generations,committed_at)
+ VALUES(p_id,a.uid,a.sid,a.org,a.member,p_version,p_challenge,sha256(p_credential),sha256(p_spki),p_count,fmr_mfa.enrollment_generations(a.uid,a.member,a.org),tick);
  DELETE FROM fmr_mfa.enrollment_bootstrap WHERE user_id=a.uid AND challenge_id=p_id;
  IF NOT FOUND THEN RAISE EXCEPTION 'Enrollment state lost'; END IF;
  RETURN true;
@@ -94,6 +114,35 @@ REVOKE ALL ON FUNCTION fmr_mfa.enrollment_context(bytea,uuid),
  fmr_mfa.finish_enrollment(bytea,uuid,uuid,bytea,bytea,bytea,bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION fmr_mfa.begin_enrollment(bytea,uuid,bytea,uuid,bytea),
  fmr_mfa.finish_enrollment(bytea,uuid,uuid,bytea,bytea,bytea,bigint) TO fleet_master_enrollment_ci;
+-- A positive receipt requires the exact operation, live authority and unchanged
+-- credential. Absence or stale authority is UNKNOWN, never proof of rollback.
+CREATE FUNCTION fmr_mfa.reconcile_enrollment(p_digest bytea,p_version uuid,p_id uuid,p_challenge bytea,p_credential bytea,p_spki bytea,p_count bigint)
+ RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
+DECLARE a record; g record; tick timestamptz;
+BEGIN
+ IF p_id IS NULL OR p_challenge IS NULL OR octet_length(p_challenge)<>32
+ OR p_credential IS NULL OR octet_length(p_credential) NOT BETWEEN 16 AND 256
+ OR p_spki IS NULL OR octet_length(p_spki) NOT BETWEEN 64 AND 256
+ OR p_count IS NULL OR p_count NOT BETWEEN 0 AND 4294967295 THEN RETURN false; END IF;
+ SELECT * INTO a FROM fmr_mfa.enrollment_context(p_digest,p_version);
+ IF NOT FOUND THEN RETURN false; END IF;
+ SELECT * INTO g FROM fmr_mfa.enrollment_outcome o WHERE o.challenge_id=p_id
+ AND o.user_id=a.uid AND o.sid=a.sid AND o.organization_id=a.org AND o.membership_id=a.member
+ AND o.session_version=p_version AND o.challenge_digest=p_challenge
+ AND o.credential_digest=sha256(p_credential) AND o.key_digest=sha256(p_spki) AND o.initial_counter=p_count;
+ IF NOT FOUND THEN RETURN false; END IF;
+ PERFORM user_id FROM fmr_mfa.credential WHERE user_id=a.uid AND credential_id=p_credential
+ AND public_key=p_spki AND sign_count>=p_count AND NOT disabled FOR SHARE;
+ IF NOT FOUND THEN RETURN false; END IF;
+ tick:=clock_timestamp();
+ IF g.committed_at>tick OR g.committed_at<=tick-interval '2 minutes'
+ OR g.generations IS DISTINCT FROM fmr_mfa.enrollment_generations(a.uid,a.member,a.org) THEN RETURN false; END IF;
+ RETURN EXISTS(SELECT 1 FROM public.user_sessions WHERE id=a.sid AND revoked_at IS NULL
+ AND created_at<=tick AND last_activity_at<=tick AND expires_at>tick AND last_activity_at>tick-interval '10 minutes');
+END $fn$;
+ALTER FUNCTION fmr_mfa.reconcile_enrollment(bytea,uuid,uuid,bytea,bytea,bytea,bigint) OWNER TO fleet_master_mfa_owner;
+REVOKE ALL ON FUNCTION fmr_mfa.reconcile_enrollment(bytea,uuid,uuid,bytea,bytea,bytea,bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION fmr_mfa.reconcile_enrollment(bytea,uuid,uuid,bytea,bytea,bytea,bigint) TO fleet_master_enrollment_ci;
 -- Test-only clock fixture: adjust existing state backwards, never extend it.
 -- Separate from issuer, executor and general runtime. No direct table grants.
 CREATE ROLE fleet_master_enrollment_clock_ci NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
