@@ -19,8 +19,8 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
  const {mkdtempSync,readFileSync,rmSync}=require("node:fs"),{tmpdir}=require("node:os"),{join,resolve}=require("node:path");
  const {execFileSync,spawn}=require("node:child_process"),{X509Certificate}=require("node:crypto");
  const https=require("node:https"),express=require("express");
- const {verifyRegistrationResponse}=require("@simplewebauthn/server");
- const dir=mkdtempSync(join(tmpdir(),"fmr-enrollment-"));let server,user,org,session,verifiedRegistration,negativeChecksDone=false;
+ const {verifyRegistrationResponse,generateAuthenticationOptions,verifyAuthenticationResponse}=require("@simplewebauthn/server");
+ const dir=mkdtempSync(join(tmpdir(),"fmr-enrollment-"));let server,user,org,session,verifiedRegistration,assertionOptions,assertionAccepted=false,negativeChecksDone=false;
  try{
   const tag=randomUUID(),hash=await bcrypt.hash("synthetic-"+tag,10);
   user=(await owner.query("INSERT INTO public.users(email,password,role,status) VALUES($1,$2,'Driver','approved') RETURNING id",[tag+"@example.invalid",hash])).rows[0].id;
@@ -105,6 +105,40 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
     return res.sendStatus(accepted?204:403);
    }catch{return res.sendStatus(503);}
   });
+  // Interoperability witness only: no login issuance or live assertion route.
+  app.get("/assertion-options",async(req,res)=>{
+   if(!req.secure||req.headers["x-fmr-request"]!=="1"||!verifiedRegistration||assertionOptions)return res.sendStatus(403);
+   try{
+    const {rows:[stored]}=await probe.query("SELECT credential_id,public_key,sign_count FROM fmr_mfa.credential WHERE user_id=$1",[user]);
+    assert.ok(stored);
+    assertionOptions=await generateAuthenticationOptions({rpID:"localhost",allowCredentials:[{id:stored.credential_id.toString("base64url"),transports:["internal"]}],userVerification:"required"});
+    return res.json(assertionOptions);
+   }catch{return res.sendStatus(503);}
+  });
+  app.post("/assertion-verify",async(req,res)=>{
+   if(!req.secure||req.headers.origin!==origin||req.headers["x-fmr-request"]!=="1"||!assertionOptions||assertionAccepted)return res.sendStatus(403);
+   try{
+    const {rows:[stored]}=await probe.query("SELECT credential_id,public_key,sign_count FROM fmr_mfa.credential WHERE user_id=$1",[user]);
+    const key=require("node:crypto").createPublicKey({key:stored.public_key,type:"spki",format:"der"});
+    const jwk=key.export({format:"jwk"});
+    assert.equal(jwk.crv,"P-256");
+    // Reconstruct the library's ES256 COSE representation solely from the persisted SPKI.
+    const cose=Buffer.concat([Buffer.from([0xa5,1,2,3,0x26,0x20,1,0x21,0x58,32]),Buffer.from(jwk.x,"base64url"),Buffer.from([0x22,0x58,32]),Buffer.from(jwk.y,"base64url")]);
+    const credential={id:stored.credential_id.toString("base64url"),publicKey:cose,counter:Number(stored.sign_count)};
+    const response=req.body;
+    if(response.id!==credential.id||response.rawId!==credential.id)return res.sendStatus(403);
+    const result=await verifyAuthenticationResponse({response,expectedChallenge:assertionOptions.challenge,expectedOrigin:origin,expectedRPID:"localhost",credential,requireUserVerification:true});
+    assert.equal(result.verified,true);
+    assert.ok(result.authenticationInfo.newCounter>credential.counter);
+    assert.equal(result.authenticationInfo.credentialDeviceType,"singleDevice");
+    assert.equal(result.authenticationInfo.credentialBackedUp,false);
+    const signed=Buffer.concat([Buffer.from(response.response.authenticatorData,"base64url"),sha(Buffer.from(response.response.clientDataJSON,"base64url"))]);
+    assert.equal(require("node:crypto").verify("sha256",signed,key,Buffer.from(response.response.signature,"base64url")),true);
+    assertionAccepted=true;
+    console.log("ADM06D2B2_PERSISTED_KEY_ASSERTION_VERIFIED");
+    return res.sendStatus(204);
+   }catch{return res.sendStatus(403);}
+  });
   const script=resolve(__dirname,"../../frontend/tests/browser/enrollment_workflow.py");
   await new Promise((ok,fail)=>{
    const child=spawn("python3",[script],{env:{...process.env,FMR_ENROLLMENT_BROWSER_FIXTURE:JSON.stringify({origin,pin,options:candidate.publicKey})},stdio:["ignore","pipe","pipe"]});
@@ -116,6 +150,7 @@ test("ADM06D2B2 PostgreSQL trusted issuance and Chromium registration", {timeout
   const {rows}=await probe.query("SELECT credential_id,public_key,sign_count FROM fmr_mfa.credential WHERE user_id=$1",[user]);
   assert.equal(rows.length,1);assert.ok(rows[0].credential_id.length>=16);
   assert.ok(negativeChecksDone,"Browser cryptographic rejection controls required");
+  assert.equal(assertionAccepted,true,"Persisted key assertion required");
   assert.ok(verifiedRegistration,"Independent registration verification required");
   assert.equal(rows[0].credential_id.toString("base64url"),verifiedRegistration.id);
   assert.equal(Number(rows[0].sign_count),verifiedRegistration.counter);
