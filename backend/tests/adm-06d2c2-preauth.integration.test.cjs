@@ -1,0 +1,69 @@
+"use strict";
+const {test}=require("node:test"),assert=require("node:assert/strict");
+const {Pool}=require("pg"),bcrypt=require("bcryptjs");
+const {randomUUID,randomBytes,generateKeyPairSync,createHash}=require("node:crypto");
+const {admissionIntegrationAllowed}=require("../src/modules/auth/shared-auth-admission.mts");
+const {createAdmissionIntegrationPool}=require("../src/modules/auth/admitted-credential-verifier.mts");
+if(!admissionIntegrationAllowed(process.env)||process.env.RUN_ADM06D1_INTEGRATION!=="1"||process.env.RUN_ADM06D2C2_INTEGRATION!=="1")throw Error("Disposable preauth only");
+process.env.TENANT_ONLY_MODE="true";
+const {createPreauthService}=require("../src/modules/auth/preauth-service.cjs");
+const config={host:"127.0.0.1",port:Number(process.env.db_port),database:"fleet_master_assignment_test",ssl:false,connectionTimeoutMillis:3000};
+const digest=(domain,value)=>createHash("sha256").update("fmr-preauth-v1:"+domain+"\0","ascii").update(value,"ascii").digest();
+test("ADM06D2C2 initial PostgreSQL password, tenant, capability and single-claim witnesses",{timeout:90000},async()=>{
+ const owner=new Pool({...config,user:"fleet_master_ci",password:"ci_only_app_password"});
+ const probe=new Pool({...config,user:"fleet_master_mfa_probe",password:"ci_only_mfa_probe"});
+ const runtime=new Pool({...config,user:"fleet_master_runtime",password:"ci_only_runtime_password"});
+ const issuer=new Pool({...config,user:"fleet_master_preauth_issuer_ci",password:"ci_only_preauth_issuer"});
+ const claim=new Pool({...config,user:"fleet_master_preauth_claim_ci",password:"ci_only_preauth_claim"});
+ const admission=createAdmissionIntegrationPool(),key=randomBytes(32);
+ let uid,org,peer;
+ try{
+  // Independent sequential disposable suite; reset only synthetic admission fixtures.
+  await admission.query("DELETE FROM fmr_auth_admission.leases");
+  await admission.query("DELETE FROM fmr_auth_admission.buckets");
+  await admission.query("UPDATE fmr_auth_admission.guard SET key_fingerprint=NULL");
+  const tag=randomUUID(),email=tag+"@example.invalid",password="synthetic-"+tag,hash=await bcrypt.hash(password,10);
+  uid=(await owner.query("INSERT INTO public.users(email,password,role,status) VALUES($1,$2,'Driver','approved') RETURNING id",[email,hash])).rows[0].id;
+  org=(await owner.query("INSERT INTO public.organizations(display_name,slug,status) VALUES('Preauth fixture',$1,'active') RETURNING organization_id",[tag])).rows[0].organization_id;
+  peer=(await owner.query("INSERT INTO public.organizations(display_name,slug,status) VALUES('Peer preauth fixture',$1,'active') RETURNING organization_id",[randomUUID()])).rows[0].organization_id;
+  await owner.query("INSERT INTO public.organization_memberships(organization_id,user_id,role,status,employee_id) VALUES($1,$2,'admin','approved',$3)",[org,uid,randomUUID()]);
+  const id=randomBytes(32),spki=generateKeyPairSync("ec",{namedCurve:"prime256v1"}).publicKey.export({format:"der",type:"spki"});
+  await probe.query("INSERT INTO fmr_mfa.credential(user_id,credential_id,public_key,sign_count) VALUES($1,$2,$3,1)",[uid,id,spki]);
+  for(const p of [runtime,claim])await assert.rejects(p.query("SELECT * FROM fmr_mfa.preauth_password_snapshot($1)",[email]),e=>e.code==="42501");
+  for(const p of [runtime,issuer,claim])await assert.rejects(p.query("SELECT * FROM fmr_mfa.preauth_operation"),e=>e.code==="42501");
+  await assert.rejects(issuer.query("SELECT * FROM fmr_mfa.claim_preauth($1,$2,$3)",[randomUUID(),randomBytes(32),randomBytes(32)]),e=>e.code==="42501");
+  console.log("ADM06D2C2_CAPABILITY_BOUNDARY_VERIFIED");
+  const service=await createPreauthService({issuerPool:issuer,claimPool:claim,admissionPool:admission,admissionKey:key});
+  const req={socket:{remoteAddress:"192.0.2.21"}},input={email,password,organizationId:String(org)};
+  assert.equal((await service.begin({...input,password:"incorrect"},req)).status,401);
+  assert.equal((await service.begin({...input,organizationId:String(peer)},req)).status,401);
+  const candidate=await service.begin(input,req);assert.equal(candidate.status,200);
+  assert.equal(candidate.publicKey.allowCredentials[0].id,id.toString("base64url"));
+  assert.notEqual(candidate.preauthCredential,candidate.publicKey.challenge);
+  const before=await owner.query("SELECT count(*)::int n FROM public.user_sessions WHERE user_id=$1",[uid]);assert.equal(before.rows[0].n,0);
+  console.log("ADM06D2C2_PASSWORD_TENANT_NO_SESSION_VERIFIED");
+  // Reset only the synthetic rate-limit buckets to isolate concurrent claim witness.
+  // Do not remove any lease or preauth tombstone during the witness.
+  await admission.query("DELETE FROM fmr_auth_admission.buckets");
+  let calls=0;
+  const witness=async snapshot=>{
+   calls++;
+   assert.deepEqual(snapshot.challengeDigest,digest("challenge",candidate.publicKey.challenge));
+   assert.deepEqual(snapshot.credentialId,id);assert.deepEqual(snapshot.publicKey,spki);
+   assert.equal(snapshot.signCount,"1");
+   assert.equal((await admission.query("SELECT count(*)::int n FROM fmr_auth_admission.leases")).rows[0].n>=1,true);
+  };
+  const wrong=await service.withClaim({...candidate,preauthCredential:randomBytes(32).toString("base64url")},req,witness);assert.equal(wrong.status,401);
+  const attempts=await Promise.all([service.withClaim(candidate,req,witness),service.withClaim(candidate,req,witness)]);
+  assert.equal(attempts.filter(x=>x.status===204).length,1);assert.equal(calls,1);
+  assert.equal((await service.withClaim(candidate,req,witness)).status,401);
+  assert.equal((await owner.query("SELECT count(*)::int n FROM public.user_sessions WHERE user_id=$1",[uid])).rows[0].n,0);
+  assert.equal((await admission.query("SELECT count(*)::int n FROM fmr_auth_admission.leases")).rows[0].n,0);
+  console.log("ADM06D2C2_ATOMIC_CLAIM_REPLAY_VERIFIED");
+ }finally{
+  try{
+   if(uid){await probe.query("DELETE FROM fmr_mfa.credential WHERE user_id=$1",[uid]);await owner.query("DELETE FROM public.organization_memberships WHERE user_id=$1",[uid]);await owner.query("DELETE FROM public.users WHERE id=$1",[uid]);}
+   for(const id of [org,peer])if(id)await owner.query("DELETE FROM public.organizations WHERE organization_id=$1",[id]);
+  }finally{await Promise.all([owner,probe,runtime,issuer,claim,admission].map(p=>p.end()));}
+ }
+});
