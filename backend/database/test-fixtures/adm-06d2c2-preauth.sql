@@ -25,12 +25,17 @@ BEGIN
  OR session_user<>'fleet_master_preauth_issuer_ci'
  OR p_email IS NULL OR octet_length(p_email)>254
  OR lower(btrim(p_email)) NOT LIKE '%@example.invalid' THEN RETURN; END IF;
- RETURN QUERY SELECT u.id,u.password::text,coalesce(g.generation,0::bigint)
- FROM public.users u LEFT JOIN fmr_mfa.security_generation g
- ON g.scope='account' AND g.subject_id=u.id
+ SELECT u.id,u.password::text INTO user_id,password_hash
+ FROM public.users u
  WHERE lower(btrim(u.email))=lower(btrim(p_email)) AND u.status='approved'
  AND u.password IS NOT NULL AND octet_length(u.password) BETWEEN 1 AND 1024
  FOR SHARE OF u;
+ IF NOT FOUND THEN RETURN; END IF;
+ -- Read generation in a fresh statement after acquiring the account lock.
+ SELECT coalesce((SELECT g.generation FROM fmr_mfa.security_generation g
+ WHERE g.scope='account' AND g.subject_id=user_id),0::bigint)
+ INTO account_generation;
+ RETURN NEXT;
 END $fn$;
 ALTER FUNCTION fmr_mfa.preauth_password_snapshot(text) OWNER TO fleet_master_preauth_password_owner;
 REVOKE ALL ON FUNCTION fmr_mfa.preauth_password_snapshot(text) FROM PUBLIC;
