@@ -532,6 +532,8 @@ jobs:
           grep -F 'ADM06D2C2_STALE_FUTURE_ISSUANCE_DENIED_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -F 'ADM06D2C2_SHARED_ASSERTION_ADMISSION_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -F 'ADM06D2C2_COMMIT_ACK_UNCERTAINTY_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
+          grep -Fx 'ADM06D2C3_CHROMIUM_CLAIM_ASSERTION_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
+          grep -Fx 'ADM06D2C3_NO_SESSION_OR_COUNTER_MUTATION_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
 
       - name: Verify tenant responsive screenshot set
         run: |
