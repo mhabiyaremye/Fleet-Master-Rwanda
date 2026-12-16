@@ -130,6 +130,8 @@ BEGIN
  -- Separate verifier lease admission must bound active crypto work even after expiry.
  IF EXISTS(SELECT 1 FROM fmr_mfa.preauth_operation WHERE user_id=p_uid AND expires_at>tick)
  OR (SELECT count(*) FROM fmr_mfa.preauth_operation WHERE expires_at>tick)>=2048
+ -- Disposable lifetime storage ceiling. Never evict a replay fence to admit work.
+ OR (SELECT count(*) FROM fmr_mfa.preauth_operation)>=8192
  THEN RETURN; END IF;
  -- Recheck after capacity reads, immediately before writing.
  tick:=clock_timestamp();
