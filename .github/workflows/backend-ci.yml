@@ -559,6 +559,8 @@ jobs:
           grep -Fx 'ADM06D2C4_BROWSER_UNCERTAINTY_DENIED_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -Fx 'ADM06D2C4_BROWSER_SINGLE_SESSION_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -Fx 'ADM06D2C4_FRESH_INSTANCE_REPLAY_DENIED_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
+          grep -Fx 'ADM06D2C4_BROWSER_ROTATION_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
+          grep -Fx 'ADM06D2C4_BROWSER_ROTATION_ROLLBACK_LOGOUT_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -Fx 'ADM06D2C4_DISTINCT_CLAIM_COUNTER_RACE_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -Fx 'ADM06D2C4_EXPIRY_DURING_LOCK_WAIT_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
 

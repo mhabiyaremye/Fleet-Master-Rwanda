@@ -147,3 +147,26 @@ invocation to prevent double execution. Preserve the registration check,
 existing suites and all acceptance markers. CI verification is pending.
 Backend #531 and Frontend #511 passed at a6e6d087798518e647dd63b0c2b041f3786481ee.
 No finalizer or runtime permission changes in this correction.
+
+## Same-tenant rotation candidate
+
+A separate internal prior-session argument is validated and reduced to its
+credential digest and version. The disposable issuer binds the prior session
+ID/digest/version to the password-checked claim in the same transaction.
+The finalizer locks the exact prior session after account, membership,
+organization, credential and claim, rechecks its live status after blocking
+locks, and revokes it in the same transaction as the new session, counter,
+consumption, assurance and receipt. No fallback to fresh issuance when a
+bound prior session is missing, expired or revoked. Reconciliation requires
+the exact prior revocation at the recorded completion instant. Only the
+existing disposable NOLOGIN finalizer owner receives narrow additional session
+column privileges; the dedicated disposable issuer receives one execute grant.
+No general runtime permissions, live route or production migration change.
+
+Four additional Chromium harness scenarios cover acknowledged rotation,
+committed acknowledgement loss, rollback acknowledgement loss and prior logout.
+An unrelated session is preserved in each. Prior context is supplied by the
+trusted loopback fixture, not a client body or an activated application route.
+CI pending. Cross-account/tenant negative witnesses, full authentication
+process-loss and end-to-end C5 enforcement remain acceptance gaps; do not
+infer closure or deployment readiness from the candidate.

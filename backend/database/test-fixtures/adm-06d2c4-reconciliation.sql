@@ -14,7 +14,7 @@ GRANT SELECT(id,email,status) ON public.users TO fleet_master_preauth_recon_owne
 GRANT SELECT(user_id,organization_id,membership_id,role,status,employee_id)
  ON public.organization_memberships TO fleet_master_preauth_recon_owner;
 GRANT SELECT(organization_id,status) ON public.organizations TO fleet_master_preauth_recon_owner;
-GRANT SELECT(id,user_id,organization_id,membership_id,credential_kind,token_digest,session_version,created_at,last_activity_at,expires_at,revoked_at)
+GRANT SELECT(id,user_id,organization_id,membership_id,credential_kind,token_digest,session_version,created_at,last_activity_at,expires_at,revoked_at,revocation_reason)
  ON public.user_sessions TO fleet_master_preauth_recon_owner;
 GRANT SELECT ON fmr_mfa.preauth_operation,fmr_mfa.credential,fmr_mfa.security_generation,
  fmr_mfa.preauth_completion_receipt,fmr_mfa.preauth_session_assurance TO fleet_master_preauth_recon_owner;
@@ -55,6 +55,11 @@ CREATE FUNCTION fmr_mfa.reconcile_preauth(
  AND a.user_id=g.user_id AND a.organization_id=g.organization_id AND a.membership_id=g.membership_id
  AND a.role=g.role AND a.credential_id=p_credential AND a.key_digest=p_key_digest
  AND a.verified_at=r.completed_at AND a.generations=g.generations
+ AND (g.prior_session_id IS NULL OR EXISTS(
+ SELECT 1 FROM public.user_sessions old WHERE old.id=g.prior_session_id
+ AND old.token_digest=g.prior_session_digest AND old.session_version=g.prior_session_version
+ AND old.user_id=g.user_id AND old.organization_id=g.organization_id AND old.membership_id=g.membership_id
+ AND old.credential_kind='opaque_v1' AND old.revoked_at=r.completed_at AND old.revocation_reason='session_rotated'))
  AND g.generations=ARRAY[
  coalesce((SELECT generation FROM fmr_mfa.security_generation WHERE scope='account' AND subject_id=g.user_id),0),
  coalesce((SELECT generation FROM fmr_mfa.security_generation WHERE scope='membership' AND subject_id=g.membership_id),0),

@@ -8,7 +8,7 @@ process.env.TENANT_ONLY_MODE="true";
 const {createPrivilegedSessionService}=require("../src/modules/auth/privileged-session-service.cjs");
 const {registrationOptions,verifyEnrollment}=require("../src/modules/auth/enrollment-registration.cjs");
 const {createAdmissionIntegrationPool}=require("../src/modules/auth/admitted-credential-verifier.mts");
-const {digestSessionCredential}=require("../src/modules/auth/session-credential.js");
+const {digestSessionCredential,generateSessionCredential}=require("../src/modules/auth/session-credential.js");
 const {mkdtempSync,readFileSync,rmSync}=require("node:fs"),{tmpdir}=require("node:os"),{join,resolve}=require("node:path");
 const {execFileSync,spawn}=require("node:child_process"),https=require("node:https"),express=require("express");
 const config={host:"127.0.0.1",port:Number(process.env.db_port),database:"fleet_master_assignment_test",ssl:false,connectionTimeoutMillis:3000,query_timeout:5000,max:2};
@@ -28,13 +28,15 @@ async function exercise(mode){
  const issuer=pool("fleet_master_preauth_issuer_ci","ci_only_preauth_issuer"),claim=pool("fleet_master_preauth_claim_ci","ci_only_preauth_claim");
  const finalizer=pool("fleet_master_preauth_final_ci","ci_only_preauth_final"),recon=pool("fleet_master_preauth_recon_ci","ci_only_preauth_recon"),admission=createAdmissionIntegrationPool();
  const dir=mkdtempSync(join(tmpdir(),"fmr-completion-"));
- let server,attempt,registration,result,user,org,member,finalCalls=0,reconCalls=0,reconQueries=0,finalArgs;
+ let server,attempt,registration,result,user,org,member,finalCalls=0,reconCalls=0,reconQueries=0,finalArgs,priorSession,priorId,unrelatedId;
+ const rotating=mode.startsWith("rotation-");
+ const lostAck=["committed","rollback","unavailable","mismatch","rotation-committed","rotation-rollback"].includes(mode);
  const wrapper={connect:async()=>{
   const c=await finalizer.connect();
   return {query:async(sql,args)=>{
    if(sql.startsWith("SELECT fmr_mfa.finalize_preauth")){finalCalls++;finalArgs=args;}
-   if(sql==="COMMIT"&&mode!=="normal"&&mode!=="concurrent"){
-    await c.query(mode==="rollback"?"ROLLBACK":"COMMIT");
+   if(sql==="COMMIT"&&lostAck){
+    await c.query(mode==="rollback"||mode==="rotation-rollback"?"ROLLBACK":"COMMIT");
     throw Error("Synthetic acknowledgement lost");
    }
    return c.query(sql,args);
@@ -49,8 +51,8 @@ async function exercise(mode){
    return c.query(sql,args);
   },release:destroy=>c.release(destroy)};
  }};
- const success=mode==="normal"||mode==="committed"||mode==="concurrent";
- const persisted=mode!=="rollback";
+ const success=["normal","committed","concurrent","rotation-normal","rotation-committed"].includes(mode);
+ const persisted=!["rollback","rotation-rollback","rotation-logout"].includes(mode);
  try{
   assert.equal((await admission.query("SELECT count(*)::int n FROM fmr_auth_admission.leases")).rows[0].n,0);
   await admission.query("DELETE FROM fmr_auth_admission.buckets");
@@ -59,6 +61,13 @@ async function exercise(mode){
   user=(await owner.query("INSERT INTO public.users(email,password,role,status) VALUES($1,$2,'Driver','approved') RETURNING id",[email,hash])).rows[0].id;
   org=(await owner.query("INSERT INTO public.organizations(display_name,slug,status) VALUES('Completion fixture',$1,'active') RETURNING organization_id",[tag])).rows[0].organization_id;
   member=(await owner.query("INSERT INTO public.organization_memberships(organization_id,user_id,role,status,employee_id) VALUES($1,$2,'admin','approved',$3) RETURNING membership_id",[org,user,randomUUID()])).rows[0].membership_id;
+  if(rotating){
+   priorSession={credential:generateSessionCredential(),version:randomUUID()};
+   priorId=randomUUID();unrelatedId=randomUUID();
+   const insert="WITH tick AS MATERIALIZED(SELECT clock_timestamp() t) INSERT INTO public.user_sessions(id,user_id,organization_id,membership_id,credential_kind,token_digest,session_version,created_at,last_activity_at,expires_at) SELECT $1,$2,$3,$4,'opaque_v1',$5,$6,t,t,t+interval '8 hours' FROM tick";
+   await owner.query(insert,[priorId,user,org,member,digestSessionCredential(priorSession.credential),priorSession.version]);
+   await owner.query(insert,[unrelatedId,user,org,member,randomBytes(32),randomUUID()]);
+  }
   const certPath=join(dir,"cert.pem"),keyPath=join(dir,"key.pem");
   execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-keyout",keyPath,"-out",certPath,"-days","1","-subj","/CN=localhost","-addext","subjectAltName=DNS:localhost"],{stdio:"ignore"});
   const cert=readFileSync(certPath),pin=createHash("sha256").update(new X509Certificate(cert).publicKey.export({type:"spki",format:"der"})).digest("base64");
@@ -82,8 +91,9 @@ async function exercise(mode){
   });
   app.get("/assertion-options",async(req,res)=>{
    if(!allowed(req)||!registration||attempt)return res.sendStatus(403);
-   attempt=await service.begin({email,password,organizationId:String(org)},req);
+   attempt=await service.begin({email,password,organizationId:String(org)},req,priorSession??null);
    if(attempt.status!==200)return res.sendStatus(403);
+   if(mode==="rotation-logout")await owner.query("UPDATE public.user_sessions SET revoked_at=clock_timestamp(),revocation_reason='user_logout' WHERE id=$1",[priorId]);
    return res.json(attempt.publicKey);
   });
   app.post("/assertion-verify",async(req,res)=>{
@@ -105,15 +115,24 @@ async function exercise(mode){
    const expected="__Host-fmr-c4="+result.credential;
    return res.sendStatus((req.headers.cookie??"").split(/;\s*/).includes(expected)?204:403);
   });
-  await browser({origin,pin,options:enroll.options,completion:{status:success?204:503,cookie:success,concurrent:mode==="concurrent"}});
-  assert.equal(finalCalls,1);assert.equal(reconCalls,mode==="normal"||mode==="concurrent"?0:1);
-  assert.equal(reconQueries,mode==="normal"||mode==="concurrent"||mode==="unavailable"?0:1);
-  assert.equal(result.status,success?200:503);
-  if(success)assert.equal(result.outcome,mode==="normal"||mode==="concurrent"?"committed":"reconciled");
-  else assert.deepEqual(result,{status:503});
+  await browser({origin,pin,options:enroll.options,completion:{status:success?204:mode==="rotation-logout"?403:503,cookie:success,concurrent:mode==="concurrent"}});
+  assert.equal(finalCalls,1);assert.equal(reconCalls,lostAck?1:0);
+  assert.equal(reconQueries,lostAck&&mode!=="unavailable"?1:0);
+  assert.equal(result.status,success?200:mode==="rotation-logout"?401:503);
+  if(success)assert.equal(result.outcome,lostAck?"reconciled":"committed");
+  else assert.deepEqual(result,{status:mode==="rotation-logout"?401:503});
   if(mode==='unavailable'){assert.equal(freshInstanceDenied,true);console.log('ADM06D2C4_FRESH_INSTANCE_REPLAY_DENIED_VERIFIED');}
-  const {rows}=await owner.query("SELECT id,session_version,token_digest,organization_id,membership_id,credential_kind,expires_at=created_at+interval '8 hours' lifetime FROM public.user_sessions WHERE user_id=$1",[user]);
+  const allRows=(await owner.query("SELECT id,session_version,token_digest,organization_id,membership_id,credential_kind,revoked_at,revocation_reason,created_at,expires_at=created_at+interval '8 hours' lifetime FROM public.user_sessions WHERE user_id=$1",[user])).rows;
+  const rows=allRows.filter(r=>r.id!==priorId&&r.id!==unrelatedId);
   assert.equal(rows.length,persisted?1:0);
+  assert.equal(allRows.length,rows.length+(rotating?2:0));
+  if(rotating){
+   const previous=allRows.find(r=>r.id===priorId),unrelated=allRows.find(r=>r.id===unrelatedId);
+   assert.equal(unrelated.revoked_at,null);
+   if(persisted){assert.equal(previous.revocation_reason,"session_rotated");assert.equal(previous.revoked_at.getTime(),rows[0].created_at.getTime());}
+   else if(mode==="rotation-logout")assert.equal(previous.revocation_reason,"user_logout");
+   else assert.equal(previous.revoked_at,null);
+  }
   if(persisted){
    assert.equal(rows[0].id,finalArgs[7]);assert.equal(rows[0].session_version,finalArgs[8]);assert.deepEqual(rows[0].token_digest,finalArgs[9]);
    assert.equal(String(rows[0].organization_id),String(org));assert.equal(String(rows[0].membership_id),String(member));
@@ -153,4 +172,13 @@ test("ADM06D2C4 rolled back, unavailable and mismatched completion never deliver
 
 test("ADM06D2C4 concurrent duplicate browser submission produces exactly one session",{timeout:120000},async()=>{
  await exercise("concurrent");console.log("ADM06D2C4_BROWSER_SINGLE_SESSION_VERIFIED");
+});
+
+test("ADM06D2C4 browser rotation binds the exact prior session and reconciles committed revocation",{timeout:230000},async()=>{
+ for(const mode of ["rotation-normal","rotation-committed"])await exercise(mode);
+ console.log("ADM06D2C4_BROWSER_ROTATION_VERIFIED");
+});
+test("ADM06D2C4 rotation rollback and prior logout preserve unrelated sessions",{timeout:230000},async()=>{
+ for(const mode of ["rotation-rollback","rotation-logout"])await exercise(mode);
+ console.log("ADM06D2C4_BROWSER_ROTATION_ROLLBACK_LOGOUT_VERIFIED");
 });
