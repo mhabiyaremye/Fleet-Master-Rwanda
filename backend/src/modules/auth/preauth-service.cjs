@@ -89,7 +89,7 @@ async function createPreauthService({issuerPool,claimPool,admissionPool,admissio
   let identity;
   try{identity=await execute("SELECT * FROM fmr_mfa.preauth_claim_identity($1,$2)",[input.operationId,tokenDigest],true);}
   catch{return unavailable();}
-  if(!identity||typeof identity.email!=="string"||!/^[^\\s@\\x00-\\x1f\\x7f]+@example\\.invalid$/.test(identity.email))return denied();
+  if(!identity||typeof identity.email!=="string"||!/^[^\s@\x00-\x1f\x7f]+@example\.invalid$/.test(identity.email))return denied();
   // Reuse existing aggregate account/IP admission budgets, not a separate budget.
   const admission=await acquire({operation:"login",email:identity.email,sourceIp:ip});
   if(admission.status!==200)return Object.freeze({...admission});
