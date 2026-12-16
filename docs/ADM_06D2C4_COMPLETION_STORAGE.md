@@ -1,0 +1,34 @@
+# ADM-06D.2C.4 — private completion storage checkpoint
+
+Scope: disposable PostgreSQL only. This checkpoint adds private receipt storage
+bound to an exact claimed operation and session identifier. It does not create
+sessions, authorize a request, install a finalizer, or expose any route. No
+existing login receives additional privileges. The storage is not an assurance
+decision and its foreign keys alone do not prove that a session belongs to the
+claim's account or tenant.
+
+The remaining finalizer must recheck authoritative account, organization,
+membership, credential and generation bindings under locks, including the
+session digest/version and strictly increasing counter. Session creation,
+counter mutation, claim consumption, assurance and receipt persistence must
+commit together. Existing session readers and password-only privileged
+issuance must not be enabled as part of this checkpoint. C.5 consumer
+enforcement remains a separate gate. Uncertain outcomes must fail closed;
+any permitted read-only reconciliation requires its own exact identity,
+time and authority checks. No raw credentials belong in this record or logs.
+
+The CI schema audit checks the foreign key and uniqueness inventory, NOLOGIN
+owner flags and absence of effective receipt access for non-superuser logins.
+It is not a behavioral witness of complete finalization or an exhaustive
+audit of all other database privileges.
+
+## Repository hygiene checkpoint
+
+At review time, master and the C.4 development branch are retained. PR #123
+is an open governance proposal; its branch is not obsolete. The old Codespace
+branch and the G3-04A feature branch diverge from master. A squash merge can
+leave commit ancestry divergent even when changes are present. Reconcile
+their unique changes before any deletion. Do not modify or delete them
+during C.4. Keep this checkpoint within PR #129, without a separate PR.
+
+Production release gates and B5 NO-GO remain unchanged.

@@ -520,6 +520,8 @@ jobs:
           for marker in EXPIRED_CLAIM_DENIED GLOBAL_CAPACITY_BOUNDARY RETENTION_CAPACITY_FENCE CAPACITY_FIXTURE_ROLLBACK; do
             grep -Fx "ADM06D2C2_${marker}_VERIFIED" "$RUNNER_TEMP/preauth-capacity.log"
           done
+          docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 < database/test-fixtures/adm-06d2c4-completion-storage.sql | tee "$RUNNER_TEMP/preauth-completion-storage.log"
+          grep -Fx ADM06D2C4_PRIVATE_COMPLETION_STORAGE_VERIFIED "$RUNNER_TEMP/preauth-completion-storage.log"
           npm run test:legacy | tee -a "$RUNNER_TEMP/backend-tests.tap"
           node ../scripts/assert-test-results.cjs "$RUNNER_TEMP/backend-tests.tap"
           grep -F 'ADM06D2B2_POSTGRES_CHROMIUM_ENROLLMENT_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
