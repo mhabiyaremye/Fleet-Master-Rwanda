@@ -18,7 +18,7 @@ GRANT SELECT(id,email,status,password),UPDATE(firstname) ON public.users TO flee
 GRANT SELECT ON fmr_mfa.security_generation TO fleet_master_preauth_password_owner;
 -- Only the isolated trusted password service may obtain a synthetic hash snapshot.
 CREATE FUNCTION fmr_mfa.preauth_password_snapshot(p_email text)
- RETURNS TABLE(user_id integer,password_hash text,account_generation bigint)
+ RETURNS TABLE(user_id integer,password_hash text,account_generation bigint,snapshot_at text)
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
 BEGIN
  IF current_database()<>'fleet_master_assignment_test'
@@ -35,6 +35,8 @@ BEGIN
  SELECT coalesce((SELECT g.generation FROM fmr_mfa.security_generation g
  WHERE g.scope='account' AND g.subject_id=user_id),0::bigint)
  INTO account_generation;
+ -- Conservative deadline starts before password comparison, not after issuance.
+ snapshot_at:=clock_timestamp()::text;
  RETURN NEXT;
 END $fn$;
 ALTER FUNCTION fmr_mfa.preauth_password_snapshot(text) OWNER TO fleet_master_preauth_password_owner;
@@ -92,7 +94,7 @@ REVOKE ALL ON fmr_mfa.preauth_capacity,fmr_mfa.preauth_operation FROM PUBLIC;
 -- Both roles remain NOLOGIN pending adapter and disposable CI integration.
 CREATE FUNCTION fmr_mfa.issue_preauth(
  p_uid integer,p_org bigint,p_account_generation bigint,p_verified_hash text,p_id uuid,
- p_token bytea,p_challenge bytea)
+ p_token bytea,p_challenge bytea,p_snapshot_at timestamptz)
  RETURNS TABLE(credential_id bytea) LANGUAGE plpgsql SECURITY DEFINER
  SET search_path=pg_catalog,pg_temp AS $fn$
 DECLARE a record; k record; g bigint[]; tick timestamptz;
@@ -102,7 +104,8 @@ BEGIN
  OR p_uid IS NULL OR p_uid<=0 OR p_org IS NULL OR p_org<=0
  OR p_account_generation IS NULL OR p_account_generation<0 OR p_id IS NULL
  OR p_token IS NULL OR octet_length(p_token)<>32
- OR p_challenge IS NULL OR octet_length(p_challenge)<>32 THEN RETURN; END IF;
+ OR p_challenge IS NULL OR octet_length(p_challenge)<>32
+ OR p_snapshot_at IS NULL OR NOT isfinite(p_snapshot_at) THEN RETURN; END IF;
  PERFORM singleton FROM fmr_mfa.preauth_capacity WHERE singleton FOR UPDATE;
  IF NOT FOUND THEN RETURN; END IF;
  PERFORM id FROM public.users WHERE id=p_uid AND status='approved'
@@ -121,19 +124,23 @@ BEGIN
  IF g[1] IS DISTINCT FROM p_account_generation
  OR NOT fmr_mfa.preauth_password_matches(p_uid,p_verified_hash) THEN RETURN; END IF;
  tick:=clock_timestamp();
+ IF p_snapshot_at>tick OR p_snapshot_at+interval '2 minutes'<=tick THEN RETURN; END IF;
  -- Retain all digests and operation IDs for disposable database lifetime.
  -- Expired rows are not active; a claimed row remains a permanent replay fence.
  -- Separate verifier lease admission must bound active crypto work even after expiry.
  IF EXISTS(SELECT 1 FROM fmr_mfa.preauth_operation WHERE user_id=p_uid AND expires_at>tick)
  OR (SELECT count(*) FROM fmr_mfa.preauth_operation WHERE expires_at>tick)>=2048
  THEN RETURN; END IF;
+ -- Recheck after capacity reads, immediately before writing.
+ tick:=clock_timestamp();
+ IF p_snapshot_at>tick OR p_snapshot_at+interval '2 minutes'<=tick THEN RETURN; END IF;
  INSERT INTO fmr_mfa.preauth_operation(operation_id,token_digest,challenge_digest,user_id,organization_id,membership_id,role,credential_id,key_digest,generations,created_at,expires_at)
- VALUES(p_id,p_token,p_challenge,p_uid,p_org,a.membership_id,a.role,k.credential_id,sha256(k.public_key),g,tick,tick+interval '2 minutes')
+ VALUES(p_id,p_token,p_challenge,p_uid,p_org,a.membership_id,a.role,k.credential_id,sha256(k.public_key),g,p_snapshot_at,p_snapshot_at+interval '2 minutes')
  ON CONFLICT DO NOTHING;
  IF NOT FOUND THEN RETURN; END IF;
  RETURN QUERY SELECT k.credential_id;
 END $fn$;
-ALTER FUNCTION fmr_mfa.issue_preauth(integer,bigint,bigint,text,uuid,bytea,bytea) OWNER TO fleet_master_mfa_owner;
+ALTER FUNCTION fmr_mfa.issue_preauth(integer,bigint,bigint,text,uuid,bytea,bytea,timestamptz) OWNER TO fleet_master_mfa_owner;
 -- Resolve admission identity from the exact bearer binding, never the request body.
 -- This read is non-authorizing; claim_preauth revalidates all authority under locks.
 CREATE FUNCTION fmr_mfa.preauth_claim_identity(p_id uuid,p_token bytea)
@@ -195,9 +202,9 @@ BEGIN
  RETURN QUERY SELECT g.challenge_digest,k.credential_id,k.public_key,k.sign_count::text;
 END $fn$;
 ALTER FUNCTION fmr_mfa.claim_preauth(uuid,bytea,bytea) OWNER TO fleet_master_mfa_owner;
-REVOKE ALL ON FUNCTION fmr_mfa.issue_preauth(integer,bigint,bigint,text,uuid,bytea,bytea),
+REVOKE ALL ON FUNCTION fmr_mfa.issue_preauth(integer,bigint,bigint,text,uuid,bytea,bytea,timestamptz),
  fmr_mfa.claim_preauth(uuid,bytea,bytea) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION fmr_mfa.issue_preauth(integer,bigint,bigint,text,uuid,bytea,bytea) TO fleet_master_preauth_issuer_ci;
+GRANT EXECUTE ON FUNCTION fmr_mfa.issue_preauth(integer,bigint,bigint,text,uuid,bytea,bytea,timestamptz) TO fleet_master_preauth_issuer_ci;
 GRANT EXECUTE ON FUNCTION fmr_mfa.claim_preauth(uuid,bytea,bytea) TO fleet_master_preauth_claim_ci;
 -- No login assignment, no existing role grants, no direct table access.
 -- No finalization function or mutation of credentials/user_sessions.
