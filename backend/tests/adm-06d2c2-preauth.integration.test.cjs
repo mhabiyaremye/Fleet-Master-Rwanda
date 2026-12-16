@@ -142,6 +142,58 @@ test("ADM06D2C2 initial PostgreSQL password, tenant, capability and single-claim
   try{assert.equal((await sixth.chargeAccount(email)).status,429);}finally{await sixth.release();}
   assert.equal((await admission.query("SELECT count(*)::int n FROM fmr_auth_admission.leases")).rows[0].n,0);
   console.log("ADM06D2C2_SHARED_ASSERTION_ADMISSION_VERIFIED");
+  // Simulate a lost response AFTER PostgreSQL really commits. No retry or
+  // callback may turn an unknown outcome into authorization.
+  function loseCommit(pool,match){
+   let injected=0,matched=0;
+   return {get injected(){return injected;},get matched(){return matched;},connect:async()=>{
+    const client=await pool.connect();let armed=false;
+    return {release:destroy=>client.release(destroy),query:async(sql,args)=>{
+     const result=await client.query(sql,args);
+     if(match(sql)){armed=true;matched++;}
+     if(sql==="COMMIT"&&armed&&injected===0){injected++;throw Error("synthetic lost commit acknowledgment");}
+     return result;
+    }};
+   }};
+  }
+  for(const scenario of ["issue-ack","claim-ack","admission-ack","release-ack"]){
+   const t=randomUUID(),mail=t+"@example.invalid",pw="synthetic-"+t,h=await bcrypt.hash(pw,10);
+   const subject=(await owner.query("INSERT INTO public.users(email,password,role,status) VALUES($1,$2,'Driver','approved') RETURNING id",[mail,h])).rows[0].id;
+   try{
+    await owner.query("INSERT INTO public.organization_memberships(organization_id,user_id,role,status,employee_id) VALUES($1,$2,'admin','approved',$3)",[org,subject,randomUUID()]);
+    await probe.query("INSERT INTO fmr_mfa.credential(user_id,credential_id,public_key,sign_count) VALUES($1,$2,$3,1)",[subject,randomBytes(32),spki]);
+    await admission.query("DELETE FROM fmr_auth_admission.buckets");
+    const brokenIssuer=loseCommit(issuer,sql=>sql.includes("SELECT * FROM fmr_mfa.issue_preauth("));
+    const brokenClaim=loseCommit(claim,sql=>sql.includes("SELECT * FROM fmr_mfa.claim_preauth("));
+    const brokenAdmission=loseCommit(admission,sql=>sql.includes(scenario==="release-ack"?"DELETE FROM fmr_auth_admission.leases WHERE lease_id":"INSERT INTO fmr_auth_admission.leases("));
+    const faultService=await createPreauthService({issuerPool:scenario==="issue-ack"?brokenIssuer:issuer,claimPool:scenario==="claim-ack"?brokenClaim:claim,admissionPool:["admission-ack","release-ack"].includes(scenario)?brokenAdmission:admission,admissionKey:key});
+    const credentials={email:mail,password:pw,organizationId:String(org)};
+    let invoked=0;
+    if(scenario==="claim-ack"){
+     const issued=await service.begin(credentials,req);assert.equal(issued.status,200);
+     assert.equal((await faultService.withClaim(issued,req,async()=>{invoked++;})).status,503);
+     assert.equal(brokenClaim.injected,1);assert.equal(brokenClaim.matched,1);
+     assert.equal((await service.withClaim(issued,req,async()=>{invoked++;})).status,401);
+    }else{
+     const result=await faultService.begin(credentials,req);
+     assert.deepEqual(result,{status:503});
+     const fault=scenario==="issue-ack"?brokenIssuer:brokenAdmission;
+     assert.equal(fault.injected,1);assert.equal(fault.matched,1);
+     if(scenario!=="admission-ack")assert.equal((await service.begin(credentials,req)).status,401);
+    }
+    assert.equal(invoked,0);
+    assert.equal((await owner.query("SELECT count(*)::int n FROM public.user_sessions WHERE user_id=$1",[subject])).rows[0].n,0);
+    assert.equal((await admission.query("SELECT count(*)::int n FROM fmr_auth_admission.leases")).rows[0].n,scenario==="admission-ack"?1:0);
+    // Test harness alone clears the deliberately stranded synthetic lease.
+    // The application never automatically reclaims it.
+    if(scenario==="admission-ack")await admission.query("DELETE FROM fmr_auth_admission.leases");
+   }finally{
+    await probe.query("DELETE FROM fmr_mfa.credential WHERE user_id=$1",[subject]);
+    await owner.query("DELETE FROM public.organization_memberships WHERE user_id=$1",[subject]);
+    await owner.query("DELETE FROM public.users WHERE id=$1",[subject]);
+   }
+  }
+  console.log("ADM06D2C2_COMMIT_ACK_UNCERTAINTY_VERIFIED");
  }finally{
   try{
    if(uid){await probe.query("DELETE FROM fmr_mfa.credential WHERE user_id=$1",[uid]);await owner.query("DELETE FROM public.organization_memberships WHERE user_id=$1",[uid]);await owner.query("DELETE FROM public.users WHERE id=$1",[uid]);}
