@@ -60,6 +60,43 @@ test("ADM06D2C2 initial PostgreSQL password, tenant, capability and single-claim
   assert.equal((await owner.query("SELECT count(*)::int n FROM public.user_sessions WHERE user_id=$1",[uid])).rows[0].n,0);
   assert.equal((await admission.query("SELECT count(*)::int n FROM fmr_auth_admission.leases")).rows[0].n,0);
   console.log("ADM06D2C2_ATOMIC_CLAIM_REPLAY_VERIFIED");
+  // One outstanding operation per account, including a consumed operation.
+  await admission.query("DELETE FROM fmr_auth_admission.buckets");
+  assert.equal((await service.begin(input,req)).status,401);
+  // Independent synthetic subjects avoid waiting for expiry or modifying tombstones.
+  for(const scenario of ["password-aba","credential-aba","callback-failure"]){
+   const t=randomUUID(),mail=t+"@example.invalid",pw="synthetic-"+t,h=await bcrypt.hash(pw,10);
+   const subject=(await owner.query("INSERT INTO public.users(email,password,role,status) VALUES($1,$2,'Driver','approved') RETURNING id",[mail,h])).rows[0].id;
+   try{
+    await owner.query("INSERT INTO public.organization_memberships(organization_id,user_id,role,status,employee_id) VALUES($1,$2,'admin','approved',$3)",[org,subject,randomUUID()]);
+    await probe.query("INSERT INTO fmr_mfa.credential(user_id,credential_id,public_key,sign_count) VALUES($1,$2,$3,1)",[subject,randomBytes(32),spki]);
+    await admission.query("DELETE FROM fmr_auth_admission.buckets");
+    const attempt=await service.begin({email:mail,password:pw,organizationId:String(org)},req);
+    assert.equal(attempt.status,200,scenario);
+    if(scenario==="password-aba"){
+     const changed=await bcrypt.hash("changed-"+t,10);
+     await owner.query("UPDATE public.users SET password=$1 WHERE id=$2",[changed,subject]);
+     await owner.query("UPDATE public.users SET password=$1 WHERE id=$2",[h,subject]);
+    }else if(scenario==="credential-aba"){
+     await probe.query("UPDATE fmr_mfa.credential SET disabled=true WHERE user_id=$1",[subject]);
+     await probe.query("UPDATE fmr_mfa.credential SET disabled=false WHERE user_id=$1",[subject]);
+    }
+    let invoked=0;
+    const callback=async()=>{invoked++;throw Error("synthetic verifier failure");};
+    const outcome=await service.withClaim(attempt,req,callback);
+    assert.equal(outcome.status,scenario==="callback-failure"?503:401,scenario);
+    assert.equal(invoked,scenario==="callback-failure"?1:0,scenario);
+    assert.equal((await service.withClaim(attempt,req,callback)).status,401,scenario);
+    assert.equal(invoked,scenario==="callback-failure"?1:0,scenario);
+    assert.equal((await owner.query("SELECT count(*)::int n FROM public.user_sessions WHERE user_id=$1",[subject])).rows[0].n,0);
+    assert.equal((await admission.query("SELECT count(*)::int n FROM fmr_auth_admission.leases")).rows[0].n,0);
+   }finally{
+    await probe.query("DELETE FROM fmr_mfa.credential WHERE user_id=$1",[subject]);
+    await owner.query("DELETE FROM public.organization_memberships WHERE user_id=$1",[subject]);
+    await owner.query("DELETE FROM public.users WHERE id=$1",[subject]);
+   }
+  }
+  console.log("ADM06D2C2_AUTHORITY_ABA_CALLBACK_FAILURE_VERIFIED");
  }finally{
   try{
    if(uid){await probe.query("DELETE FROM fmr_mfa.credential WHERE user_id=$1",[uid]);await owner.query("DELETE FROM public.organization_memberships WHERE user_id=$1",[uid]);await owner.query("DELETE FROM public.users WHERE id=$1",[uid]);}
