@@ -309,6 +309,30 @@ SELECT (
 \endif
 ROLLBACK TO SAVEPOINT fixture_state;
 RELEASE SAVEPOINT fixture_state;
+SAVEPOINT fixture_state;
+UPDATE public.organizations SET status='suspended' WHERE organization_id=:org;
+UPDATE public.organizations SET status='active' WHERE organization_id=:org;
+
+SET SESSION AUTHORIZATION fleet_master_preauth_final_ci;
+SELECT NOT fmr_mfa.finalize_preauth(:'op',decode(:'claim','hex'),decode(:'challenge','hex'),decode(:'cred','hex'),decode(:'keyhash','hex'),1,2,:'sid',:'version',decode(:'digest','hex')) AS denied \gset
+RESET SESSION AUTHORIZATION;
+\if :denied
+\else
+ SELECT 1/0;
+\endif
+SELECT (
+ (SELECT count(*) FROM public.user_sessions WHERE id=:'sid')=0
+ AND (SELECT sign_count FROM fmr_mfa.credential WHERE user_id=:uid)=1
+ AND (SELECT consumed_at IS NULL FROM fmr_mfa.preauth_operation WHERE operation_id=:'op')
+ AND (SELECT count(*) FROM fmr_mfa.preauth_completion_receipt WHERE operation_id=:'op')=0
+ AND (SELECT count(*) FROM fmr_mfa.preauth_session_assurance WHERE operation_id=:'op')=0
+ ) AS unchanged \gset
+\if :unchanged
+\else
+ SELECT 1/0;
+\endif
+ROLLBACK TO SAVEPOINT fixture_state;
+RELEASE SAVEPOINT fixture_state;
 ROLLBACK;
 \echo ADM06D2C4_FINALIZER_ATOMIC_STORAGE_VERIFIED
 \echo ADM06D2C4_FINALIZER_ROLLBACK_VERIFIED
@@ -316,3 +340,4 @@ ROLLBACK;
 
 \echo ADM06D2C4_EXPIRED_CLAIM_FINALIZATION_DENIED_VERIFIED
 \echo ADM06D2C4_RESTORED_AUTHORITY_FINALIZATION_DENIED_VERIFIED
+\echo ADM06D2C4_ORGANIZATION_GENERATION_DENIAL_VERIFIED

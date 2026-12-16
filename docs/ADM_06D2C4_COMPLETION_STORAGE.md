@@ -97,3 +97,19 @@ race witness, not a different-claim or multi-replica finalizer acceptance.
 CI pending. Session rotation, process loss, organization generation change
 and expiry during lock acquisition remain explicit gaps. Rotation is not
 introduced without a trusted prior-session binding contract.
+
+## Closure review checkpoint
+
+Verified base of this checkpoint: 3ec85a70dbe879eb4afe63889fba58f0ac4514d6,
+Backend CI #529 and Frontend CI #509 successful; independently observed 14
+C4 markers, 19 C2/C3 markers, and 53 mandatory negative controls. The current
+candidate adds restored organization authority to the rollback-only fixture
+and a fresh service instance after a committed but undelivered browser
+session. The latter requires old claim replay denial and no second issuance;
+it does not simulate actual OS process death. Both new markers require CI.
+
+Full C4 closure remains NO-GO until the agreed exact-head review covers
+prior-session binding/rotation (not implemented), distinct-claim concurrency,
+expiry during blocking lock acquisition, and actual process-loss scope.
+Do not count a same-claim replay test as any of those. C5 consumer enforcement
+and production release remain separate. No merge authorization inferred.

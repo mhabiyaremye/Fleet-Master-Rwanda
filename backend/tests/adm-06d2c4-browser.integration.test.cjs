@@ -67,7 +67,8 @@ async function exercise(mode){
   await new Promise((ok,fail)=>{server.once("error",fail);server.listen(0,"127.0.0.1",ok);});
   const origin="https://localhost:"+server.address().port;
   const enroll=await registrationOptions({origin,userHandle:randomBytes(32),userName:email});
-  const service=await createPrivilegedSessionService({origin,issuerPool:issuer,claimPool:claim,admissionPool:admission,admissionKey:randomBytes(32),finalizerPool:wrapper,reconciliationPool:reconWrapper});
+  const serviceConfig={origin,issuerPool:issuer,claimPool:claim,admissionPool:admission,admissionKey:randomBytes(32),finalizerPool:wrapper,reconciliationPool:reconWrapper};
+  let service=await createPrivilegedSessionService(serviceConfig),freshInstanceDenied=false;
   const allowed=req=>req.secure&&req.headers["x-fmr-request"]==="1";
   app.get("/",(_req,res)=>res.type("html").send("<!doctype html><title>Disposable completion</title>"));
   app.post("/finish",async(req,res)=>{
@@ -89,8 +90,11 @@ async function exercise(mode){
    if(!allowed(req)||req.headers.origin!==origin||attempt?.status!==200)return res.sendStatus(403);
    const outcome=await service.finish(attempt,req.body,req);
    if(mode==="concurrent"&&outcome.status===401)return res.sendStatus(403);
-   if(result){assert.equal(outcome.status,401);return res.sendStatus(403);}
+   if(result){assert.equal(outcome.status,401);if(mode==='unavailable')freshInstanceDenied=true;return res.sendStatus(403);}
    result=outcome;
+   // A new service instance has no in-memory session credential from the
+   // committed but undelivered outcome. This is not a real process crash.
+   if(mode==='unavailable')service=await createPrivilegedSessionService(serviceConfig);
    if(outcome.status!==200)return res.sendStatus(outcome.status===503?503:403);
    // Test-only cookie; no application authorization consumer or route.
    res.cookie("__Host-fmr-c4",outcome.credential,{secure:true,httpOnly:true,sameSite:"strict",path:"/"});
@@ -107,6 +111,7 @@ async function exercise(mode){
   assert.equal(result.status,success?200:503);
   if(success)assert.equal(result.outcome,mode==="normal"||mode==="concurrent"?"committed":"reconciled");
   else assert.deepEqual(result,{status:503});
+  if(mode==='unavailable'){assert.equal(freshInstanceDenied,true);console.log('ADM06D2C4_FRESH_INSTANCE_REPLAY_DENIED_VERIFIED');}
   const {rows}=await owner.query("SELECT id,session_version,token_digest,organization_id,membership_id,credential_kind,expires_at=created_at+interval '8 hours' lifetime FROM public.user_sessions WHERE user_id=$1",[user]);
   assert.equal(rows.length,persisted?1:0);
   if(persisted){
