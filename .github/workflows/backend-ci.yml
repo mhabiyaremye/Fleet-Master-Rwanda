@@ -434,12 +434,18 @@ jobs:
           ALTER ROLE fleet_master_preauth_claim_ci LOGIN PASSWORD 'ci_only_preauth_claim';
           GRANT CONNECT ON DATABASE fleet_master_assignment_test TO fleet_master_preauth_issuer_ci,fleet_master_preauth_claim_ci;
           SQL
+          docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 < database/test-fixtures/adm-06d2c2-capacity-check.sql | tee "$RUNNER_TEMP/preauth-capacity.log"
+          for marker in EXPIRED_CLAIM_DENIED GLOBAL_CAPACITY_BOUNDARY RETENTION_CAPACITY_FENCE CAPACITY_FIXTURE_ROLLBACK; do
+            grep -Fx "ADM06D2C2_${marker}_VERIFIED" "$RUNNER_TEMP/preauth-capacity.log"
+          done
           npm run test:legacy | tee -a "$RUNNER_TEMP/backend-tests.tap"
           node ../scripts/assert-test-results.cjs "$RUNNER_TEMP/backend-tests.tap"
           grep -F 'ADM06D2B2_POSTGRES_CHROMIUM_ENROLLMENT_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -F 'ADM06D2C2_CAPABILITY_BOUNDARY_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -F 'ADM06D2C2_PASSWORD_TENANT_NO_SESSION_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -F 'ADM06D2C2_ATOMIC_CLAIM_REPLAY_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
+          grep -F 'ADM06D2C2_AUTHORITY_ABA_CALLBACK_FAILURE_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
+          grep -F 'ADM06D2C2_STALE_FUTURE_ISSUANCE_DENIED_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
 
       - name: Verify tenant responsive screenshot set
         run: |
