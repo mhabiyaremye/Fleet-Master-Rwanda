@@ -45,7 +45,14 @@ test("ADM06D2C2 initial PostgreSQL password, tenant, capability and single-claim
    assert.equal(rejected.rowCount,0);
   }
   console.log("ADM06D2C2_STALE_FUTURE_ISSUANCE_DENIED_VERIFIED");
-  const candidate=await service.begin(input,req);assert.equal(candidate.status,200);
+  // begin captures validated primitives before its first await; mutating the
+  // caller-owned object immediately after invocation must not change authority.
+  const mutableInput={...input};
+  const pendingCandidate=service.begin(mutableInput,req);
+  Object.assign(mutableInput,{email:"changed@example.invalid",password:"incorrect-password",organizationId:String(peer)});
+  const candidate=await pendingCandidate;assert.equal(candidate.status,200);
+  assert.equal(candidate.publicKey.allowCredentials[0].id,id.toString("base64url"));
+  console.log("ADM06D2C2_INPUT_SNAPSHOT_VERIFIED");
   assert.equal(candidate.publicKey.allowCredentials[0].id,id.toString("base64url"));
   assert.notEqual(candidate.preauthCredential,candidate.publicKey.challenge);
   const before=await owner.query("SELECT count(*)::int n FROM public.user_sessions WHERE user_id=$1",[uid]);assert.equal(before.rows[0].n,0);
