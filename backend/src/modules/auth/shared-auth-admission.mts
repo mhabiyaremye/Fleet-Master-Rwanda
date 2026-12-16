@@ -12,6 +12,7 @@ const policies={account:5,ip:20} as const;
 const digestSchema=z.string().regex(/^[0-9a-f]{64}$/);
 const guardSchema=z.strictObject({key_fingerprint:digestSchema.nullable()});
 const identitySchema=z.strictObject({email:z.string().min(1),ip:z.string().min(1)});
+const assertionIdentitySchema=z.strictObject({email:z.literal(""),ip:z.string().min(1)});
 const roleSchema=z.strictObject({db:z.literal("fleet_master_assignment_test"),effective:z.literal("fleet_master_auth_admission"),login:z.literal("fleet_master_auth_admission"),rolsuper:z.literal(false),rolbypassrls:z.literal(false),rolcreaterole:z.literal(false),rolcreatedb:z.literal(false),rolreplication:z.literal(false),rolinherit:z.literal(false),inherited:z.literal(false),password_read:z.literal(false),session_read:z.literal(false),schema_create:z.literal(false),database_create:z.literal(false)});
 const bucketSchema=z.strictObject({kind:z.enum(["account","ip"]),digest:digestSchema,attempts:z.number().int().min(1).max(1000),expires_at:z.date(),blocked_until:z.date()});
 const countSchema=z.strictObject({n:z.number().int().nonnegative()});
@@ -88,7 +89,7 @@ export function createAdmission({pool,key}:{pool:Pool;key:Buffer}){
     await lock(c);
     const {now}=one(z.strictObject({now:z.date()}),await c.query("SELECT clock_timestamp() AS now"));
     const instant=now.getTime();
-    const canonical=one(identitySchema,await c.query("SELECT lower(btrim($1::text)) AS email,CASE WHEN family($2::inet)=4 THEN host($2::inet) ELSE network(set_masklen($2::inet,64))::text END AS ip",[email,ip]));
+    const canonical=one(assertion?assertionIdentitySchema:identitySchema,await c.query("SELECT lower(btrim($1::text)) AS email,CASE WHEN family($2::inet)=4 THEN host($2::inet) ELSE network(set_masklen($2::inet,64))::text END AS ip",[email,ip]));
     const keys=[hash(secret,"account",canonical.email),hash(secret,"ip",canonical.ip)];
     // Expired state is removed under the same global lock; bounded by MAX_KEYS.
     await c.query("DELETE FROM fmr_auth_admission.buckets WHERE expires_at<=$1",[now]);
