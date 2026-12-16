@@ -105,6 +105,43 @@ test("ADM06D2C2 initial PostgreSQL password, tenant, capability and single-claim
    }
   }
   console.log("ADM06D2C2_AUTHORITY_ABA_CALLBACK_FAILURE_VERIFIED");
+  // Invalid assertions share the same IP bucket as ordinary password attempts.
+  await admission.query("DELETE FROM fmr_auth_admission.buckets");
+  let invalidCallbacks=0;
+  const inert=async()=>{invalidCallbacks++;};
+  for(let i=0;i<20;i++){
+   const invalid=i%2===0?{operationId:randomUUID(),preauthCredential:randomBytes(32).toString("base64url")}:{operationId:"malformed"};
+   assert.equal((await service.withClaim(invalid,req,inert)).status,401);
+  }
+  assert.equal((await service.withClaim({operationId:randomUUID(),preauthCredential:randomBytes(32).toString("base64url")},req,inert)).status,429);
+  assert.equal((await service.begin(input,req)).status,429);
+  assert.equal(invalidCallbacks,0);
+  assert.deepEqual((await admission.query("SELECT kind,attempts FROM fmr_auth_admission.buckets ORDER BY kind")).rows,[{kind:"ip",attempts:20}]);
+  assert.equal((await admission.query("SELECT count(*)::int n FROM fmr_auth_admission.leases")).rows[0].n,0);
+  // Exercise one-time account charging and the shared four-lease ceiling.
+  await admission.query("DELETE FROM fmr_auth_admission.buckets");
+  const {createAdmission}=require("../src/modules/auth/shared-auth-admission.mts");
+  const acquire=createAdmission({pool:admission,key});
+  const leases=[];
+  try{
+   for(let i=0;i<4;i++){
+    const lease=await acquire({operation:"assertion",email:undefined,sourceIp:"192.0.2.22"});
+    assert.equal(lease.status,200);leases.push(lease);
+   }
+   assert.equal((await acquire({operation:"login",email,sourceIp:"192.0.2.22"})).status,503);
+   assert.equal((await leases[0].chargeAccount(email)).status,200);
+   assert.equal((await leases[0].chargeAccount(email)).status,503);
+   assert.deepEqual((await admission.query("SELECT kind,attempts FROM fmr_auth_admission.buckets ORDER BY kind")).rows,[{kind:"account",attempts:1},{kind:"ip",attempts:4}]);
+   for(const lease of leases.slice(1))assert.equal((await lease.chargeAccount(email)).status,200);
+  }finally{await Promise.all(leases.map(lease=>lease.release()));}
+  const fifth=await acquire({operation:"assertion",email:undefined,sourceIp:"192.0.2.22"});
+  assert.equal(fifth.status,200);
+  try{assert.equal((await fifth.chargeAccount(email)).status,200);}finally{await fifth.release();}
+  const sixth=await acquire({operation:"assertion",email:undefined,sourceIp:"192.0.2.22"});
+  assert.equal(sixth.status,200);
+  try{assert.equal((await sixth.chargeAccount(email)).status,429);}finally{await sixth.release();}
+  assert.equal((await admission.query("SELECT count(*)::int n FROM fmr_auth_admission.leases")).rows[0].n,0);
+  console.log("ADM06D2C2_SHARED_ASSERTION_ADMISSION_VERIFIED");
  }finally{
   try{
    if(uid){await probe.query("DELETE FROM fmr_mfa.credential WHERE user_id=$1",[uid]);await owner.query("DELETE FROM public.organization_memberships WHERE user_id=$1",[uid]);await owner.query("DELETE FROM public.users WHERE id=$1",[uid]);}
