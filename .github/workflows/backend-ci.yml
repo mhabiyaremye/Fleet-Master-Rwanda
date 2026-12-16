@@ -537,6 +537,8 @@ jobs:
           grep -Fx 'ADM06D2C3_BOUNDED_REJECTION_CONTRACT_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -Fx 'ADM06D2C3_UNRELATED_TENANT_DENIED_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -Fx 'ADM06D2C3_AUTHENTICATOR_POLICY_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
+          grep -Fx 'ADM06D2C4_TRANSACTION_COMMIT_ROLLBACK_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
+          grep -Fx 'ADM06D2C4_TRANSACTION_UNCERTAINTY_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
 
       - name: Verify tenant responsive screenshot set
         run: |
