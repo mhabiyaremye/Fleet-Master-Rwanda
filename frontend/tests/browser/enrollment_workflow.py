@@ -54,7 +54,10 @@ def run():
             const proof=await navigator.credentials.get({publicKey:request}),p=proof.response;
             const assertion={id:proof.id,rawId:b64(proof.rawId),type:proof.type,clientExtensionResults:proof.getClientExtensionResults(),response:{clientDataJSON:b64(p.clientDataJSON),authenticatorData:b64(p.authenticatorData),signature:b64(p.signature),userHandle:p.userHandle?b64(p.userHandle):null}};
             const send=body=>fetch('/assertion-verify',{method:'POST',headers:{'Content-Type':'application/json','X-FMR-Request':'1'},body:JSON.stringify(body)});
-            if((await send(assertion)).status!==(completion?.status??204))throw Error('assertion-verification');
+            if(completion?.concurrent){
+              const responses=await Promise.all([send(assertion),send(assertion)]);
+              if(responses.map(r=>r.status).sort((a,b)=>a-b).join(',')!=='204,403')throw Error('single-session invariant');
+            }else if((await send(assertion)).status!==(completion?.status??204))throw Error('assertion-verification');
             if(completion){
               if(document.cookie.includes('__Host-fmr-c4='))throw Error('cookie readable');
               const witness=await fetch('/session-witness',{headers:{'X-FMR-Request':'1'}});

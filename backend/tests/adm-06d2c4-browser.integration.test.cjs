@@ -33,7 +33,7 @@ async function exercise(mode){
   const c=await finalizer.connect();
   return {query:async(sql,args)=>{
    if(sql.startsWith("SELECT fmr_mfa.finalize_preauth")){finalCalls++;finalArgs=args;}
-   if(sql==="COMMIT"&&mode!=="normal"){
+   if(sql==="COMMIT"&&mode!=="normal"&&mode!=="concurrent"){
     await c.query(mode==="rollback"?"ROLLBACK":"COMMIT");
     throw Error("Synthetic acknowledgement lost");
    }
@@ -49,7 +49,7 @@ async function exercise(mode){
    return c.query(sql,args);
   },release:destroy=>c.release(destroy)};
  }};
- const success=mode==="normal"||mode==="committed";
+ const success=mode==="normal"||mode==="committed"||mode==="concurrent";
  const persisted=mode!=="rollback";
  try{
   assert.equal((await admission.query("SELECT count(*)::int n FROM fmr_auth_admission.leases")).rows[0].n,0);
@@ -88,6 +88,7 @@ async function exercise(mode){
   app.post("/assertion-verify",async(req,res)=>{
    if(!allowed(req)||req.headers.origin!==origin||attempt?.status!==200)return res.sendStatus(403);
    const outcome=await service.finish(attempt,req.body,req);
+   if(mode==="concurrent"&&outcome.status===401)return res.sendStatus(403);
    if(result){assert.equal(outcome.status,401);return res.sendStatus(403);}
    result=outcome;
    if(outcome.status!==200)return res.sendStatus(outcome.status===503?503:403);
@@ -100,11 +101,11 @@ async function exercise(mode){
    const expected="__Host-fmr-c4="+result.credential;
    return res.sendStatus((req.headers.cookie??"").split(/;\s*/).includes(expected)?204:403);
   });
-  await browser({origin,pin,options:enroll.options,completion:{status:success?204:503,cookie:success}});
-  assert.equal(finalCalls,1);assert.equal(reconCalls,mode==="normal"?0:1);
-  assert.equal(reconQueries,mode==="normal"||mode==="unavailable"?0:1);
+  await browser({origin,pin,options:enroll.options,completion:{status:success?204:503,cookie:success,concurrent:mode==="concurrent"}});
+  assert.equal(finalCalls,1);assert.equal(reconCalls,mode==="normal"||mode==="concurrent"?0:1);
+  assert.equal(reconQueries,mode==="normal"||mode==="concurrent"||mode==="unavailable"?0:1);
   assert.equal(result.status,success?200:503);
-  if(success)assert.equal(result.outcome,mode==="normal"?"committed":"reconciled");
+  if(success)assert.equal(result.outcome,mode==="normal"||mode==="concurrent"?"committed":"reconciled");
   else assert.deepEqual(result,{status:503});
   const {rows}=await owner.query("SELECT id,session_version,token_digest,organization_id,membership_id,credential_kind,expires_at=created_at+interval '8 hours' lifetime FROM public.user_sessions WHERE user_id=$1",[user]);
   assert.equal(rows.length,persisted?1:0);
@@ -143,4 +144,8 @@ test("ADM06D2C4 Chromium assertion reconciles one committed acknowledgement loss
 test("ADM06D2C4 rolled back, unavailable and mismatched completion never deliver a cookie",{timeout:330000},async()=>{
  for(const mode of ["rollback","unavailable","mismatch"])await exercise(mode);
  console.log("ADM06D2C4_BROWSER_UNCERTAINTY_DENIED_VERIFIED");
+});
+
+test("ADM06D2C4 concurrent duplicate browser submission produces exactly one session",{timeout:120000},async()=>{
+ await exercise("concurrent");console.log("ADM06D2C4_BROWSER_SINGLE_SESSION_VERIFIED");
 });

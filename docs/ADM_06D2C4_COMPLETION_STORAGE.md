@@ -88,3 +88,12 @@ during authority locking, all authority-generation changes, session rotation
 or process-loss behavior. C5 consumer enforcement and release gates remain open.
 
 Additional rollback-only fixture checks cover an expired claim and restored account, membership and credential authority. Each requires denial with unchanged session, counter, claim consumption, receipt and assurance state. Organization generation changes, concurrent finalizer races, expiry during a lock wait, rotation and process loss remain outstanding; these checks do not establish complete C4 acceptance. CI verification pending.
+
+The concurrent browser fixture submits the same genuine assertion twice in
+the local HTTPS harness, requires one successful response and one denial,
+and independently checks one finalizer invocation, one stored session and
+no reconciliation on acknowledged commit. This is a same-claim service-level
+race witness, not a different-claim or multi-replica finalizer acceptance.
+CI pending. Session rotation, process loss, organization generation change
+and expiry during lock acquisition remain explicit gaps. Rotation is not
+introduced without a trusted prior-session binding contract.
