@@ -12,6 +12,17 @@ const decode=(s,min,max)=>{
 const originAllowed=s=>typeof s==="string"&&/^https:\/\/localhost:[1-9]\d{0,4}$/.test(s)&&Number(s.split(":").at(-1))<=65535;
 const sha=x=>createHash("sha256").update(x).digest();
 const digest=v=>createHash("sha256").update("fmr-preauth-v1:challenge\0","ascii").update(v,"ascii").digest();
+// Pure policy predicates, shared with disposable contract tests.
+// They validate metadata only; neither predicate establishes authentication.
+function clientDataPolicy(client,origin){
+ return (exact(client,["type","challenge","origin","crossOrigin"])||
+   (exact(client,["type","challenge","origin","crossOrigin","other_keys_can_be_added_here"])&&typeof client.other_keys_can_be_added_here==="string"))&&
+   client.type==="webauthn.get"&&client.crossOrigin===false&&client.origin===origin&&!!decode(client.challenge,32,32);
+}
+function authenticatorPolicy({rpHash,flags,counter,prior}){
+ return Buffer.isBuffer(rpHash)&&rpHash.length===32&&timingSafeEqual(rpHash,sha("localhost"))&&
+   flags===0x05&&Number.isInteger(counter)&&Number.isInteger(prior)&&prior>=0&&counter>prior&&counter<=4294967295;
+}
 function createAssertionVerifier({origin}){
  if(!enabled()||!originAllowed(origin))throw Error("Disposable assertion only");
  return async function verifyClaimedAssertion(snapshot,response){
@@ -30,14 +41,11 @@ function createAssertionVerifier({origin}){
    const raw=decode(r.clientDataJSON,1,2048),auth=decode(r.authenticatorData,37,37),signature=decode(r.signature,8,80);
    if(!raw||!auth||!signature)return null;
    const json=new TextDecoder("utf-8",{fatal:true}).decode(raw),client=JSON.parse(json);
-   if(!(exact(client,["type","challenge","origin","crossOrigin"])||
-     (exact(client,["type","challenge","origin","crossOrigin","other_keys_can_be_added_here"])&&typeof client.other_keys_can_be_added_here==="string"))||
-     JSON.stringify(client)!==json||client.type!=="webauthn.get"||client.crossOrigin!==false||client.origin!==origin||
-     !decode(client.challenge,32,32)||!timingSafeEqual(digest(client.challenge),snapshot.challengeDigest))return null;
+   if(!clientDataPolicy(client,origin)||JSON.stringify(client)!==json||
+     !timingSafeEqual(digest(client.challenge),snapshot.challengeDigest))return null;
    // Fixed profile: RP hash, UP+UV, no extensions, attested data or backup flags.
-   if(!timingSafeEqual(auth.subarray(0,32),sha("localhost"))||auth[32]!==0x05)return null;
    const counter=auth.readUInt32BE(33);
-   if(counter<=prior)return null;
+   if(!authenticatorPolicy({rpHash:auth.subarray(0,32),flags:auth[32],counter,prior}))return null;
    const key=createPublicKey({key:snapshot.publicKey,format:"der",type:"spki"});
    if(key.asymmetricKeyType!=="ec"||key.asymmetricKeyDetails?.namedCurve!=="prime256v1"||
      !key.export({format:"der",type:"spki"}).equals(snapshot.publicKey))return null;
@@ -54,4 +62,4 @@ function createAssertionVerifier({origin}){
   }catch{return null;}
  };
 }
-module.exports={createAssertionVerifier};
+module.exports={createAssertionVerifier,clientDataPolicy,authenticatorPolicy};

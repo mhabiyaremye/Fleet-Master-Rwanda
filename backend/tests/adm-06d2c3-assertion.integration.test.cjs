@@ -6,7 +6,7 @@ const {admissionIntegrationAllowed}=require("../src/modules/auth/shared-auth-adm
 if(!admissionIntegrationAllowed(process.env)||process.env.RUN_ADM06D2C3_INTEGRATION!=="1"||process.env.RUN_ADM06D2C2_INTEGRATION!=="1"||process.env.RUN_ADM06D2B2_INTEGRATION!=="1"||process.env.RUN_ADM06D1_INTEGRATION!=="1")throw Error("Disposable assertion only");
 process.env.TENANT_ONLY_MODE="true";
 const {createPreauthService}=require("../src/modules/auth/preauth-service.cjs");
-const {createAssertionVerifier}=require("../src/modules/auth/assertion-verification.cjs");
+const {createAssertionVerifier,clientDataPolicy,authenticatorPolicy}=require("../src/modules/auth/assertion-verification.cjs");
 const {registrationOptions,verifyEnrollment}=require("../src/modules/auth/enrollment-registration.cjs");
 const {createAdmissionIntegrationPool}=require("../src/modules/auth/admitted-credential-verifier.mts");
 const {mkdtempSync,readFileSync,rmSync}=require("node:fs"),{tmpdir}=require("node:os"),{join,resolve}=require("node:path");
@@ -14,6 +14,33 @@ const {execFileSync,spawn}=require("node:child_process");
 const https=require("node:https"),express=require("express");
 const config={host:"127.0.0.1",port:Number(process.env.db_port),database:"fleet_master_assignment_test",ssl:false,connectionTimeoutMillis:3000};
 const sha=v=>createHash("sha256").update(v).digest();
+test("ADM06D2C3 isolated client and authenticator metadata policy",()=>{
+ const origin="https://localhost:9443";
+ const client={type:"webauthn.get",challenge:randomBytes(32).toString("base64url"),origin,crossOrigin:false};
+ assert.equal(clientDataPolicy(client,origin),true);
+ for(const [label,metadata] of [
+  ["incorrect ceremony",{...client,type:"webauthn.create"}],
+  ["incorrect origin",{...client,origin:"https://localhost:9444"}],
+  ["cross-origin context",{...client,crossOrigin:true}],
+  ["malformed challenge",{...client,challenge:"invalid"}],
+  ["missing provenance",{type:client.type,challenge:client.challenge,origin}],
+  ["unexpected metadata",{...client,extra:true}]
+ ])assert.equal(clientDataPolicy(metadata,origin),false,label);
+ const policy={rpHash:sha("localhost"),flags:5,counter:2,prior:1};
+ assert.equal(authenticatorPolicy(policy),true);
+ for(const [label,metadata] of [
+  ["unrelated RP",{...policy,rpHash:sha("example.invalid")}],
+  ["missing presence",{...policy,flags:4}],
+  ["missing verification",{...policy,flags:1}],
+  ["backup eligible",{...policy,flags:13}],
+  ["backed up",{...policy,flags:29}],
+  ["unsupported extension",{...policy,flags:133}],
+  ["unchanged counter",{...policy,counter:1}],
+  ["counter rollback",{...policy,counter:0}],
+  ["counter out of range",{...policy,counter:4294967296}]
+ ])assert.equal(authenticatorPolicy(metadata),false,label);
+ console.log("ADM06D2C3_AUTHENTICATOR_POLICY_VERIFIED");
+});
 test("ADM06D2C3 genuine Chromium preauth claim and assertion, no business session",{timeout:120000},async()=>{
  const owner=new Pool({...config,user:"fleet_master_ci",password:"ci_only_app_password"});
  const probe=new Pool({...config,user:"fleet_master_mfa_probe",password:"ci_only_mfa_probe"});
