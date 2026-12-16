@@ -136,3 +136,14 @@ also confirm any required revocation. Missing, stale or mismatched prior-session
 identity must not silently convert rotation into fresh issuance. A same-tenant
 rotation contract should be explicitly reviewed before expanding the disposable
 finalizer owner's write permissions. No such permission change is made here.
+
+## Regression registration correction
+
+Backend CI #532 and #533 failed at the mandatory suite-registration check:
+"Mandatory integration suite not reachable: adm-06d2c4-contention". Neither
+run reached the contention or new worker-loss tests. Register the suite in
+package.json and append it to test:legacy; remove the separate workflow
+invocation to prevent double execution. Preserve the registration check,
+existing suites and all acceptance markers. CI verification is pending.
+Backend #531 and Frontend #511 passed at a6e6d087798518e647dd63b0c2b041f3786481ee.
+No finalizer or runtime permission changes in this correction.

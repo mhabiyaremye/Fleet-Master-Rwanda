@@ -534,7 +534,6 @@ jobs:
           docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 < database/test-fixtures/adm-06d2c4-reconciliation.sql | tee "$RUNNER_TEMP/preauth-reconciliation.log"
           grep -Fx ADM06D2C4_RECONCILIATION_CAPABILITY_VERIFIED "$RUNNER_TEMP/preauth-reconciliation.log"
           npm run test:legacy | tee -a "$RUNNER_TEMP/backend-tests.tap"
-          node scripts/run-integration-tests.cjs adm-06d2c4-contention | tee -a "$RUNNER_TEMP/backend-tests.tap"
           node ../scripts/assert-test-results.cjs "$RUNNER_TEMP/backend-tests.tap"
           grep -F 'ADM06D2B2_POSTGRES_CHROMIUM_ENROLLMENT_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -F 'ADM06D2C2_CAPABILITY_BOUNDARY_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
