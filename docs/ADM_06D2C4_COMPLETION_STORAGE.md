@@ -32,3 +32,16 @@ their unique changes before any deletion. Do not modify or delete them
 during C.4. Keep this checkpoint within PR #129, without a separate PR.
 
 Production release gates and B5 NO-GO remain unchanged.
+
+## Database finalizer candidate
+
+The subsequent candidate adds a dedicated NOLOGIN execute-only role and a
+separate NOLOGIN routine owner. The routine rechecks the claim, exact tenant
+authority, credential/key, four generations, current counter and expiration,
+and writes the session, counter, consumed timestamp, receipt and assurance in
+one transaction. The SQL witness uses synthetic trusted-evidence fields in a
+rolled-back fixture, not a real browser assertion or committed login. No login
+assignment is made. This is not an accepted finalizer or a complete C.4.
+The trusted verifier adapter, genuine browser-to-finalizer test, uncertainty
+reconciliation, concurrent/expiry/ABA and failure-at-each-write witnesses,
+network deadline and consumer gates remain open. No raw credentials returned.

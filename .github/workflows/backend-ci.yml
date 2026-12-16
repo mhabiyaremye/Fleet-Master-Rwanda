@@ -522,6 +522,11 @@ jobs:
           done
           docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 < database/test-fixtures/adm-06d2c4-completion-storage.sql | tee "$RUNNER_TEMP/preauth-completion-storage.log"
           grep -Fx ADM06D2C4_PRIVATE_COMPLETION_STORAGE_VERIFIED "$RUNNER_TEMP/preauth-completion-storage.log"
+          docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 < database/test-fixtures/adm-06d2c4-finalizer.sql | tee "$RUNNER_TEMP/preauth-finalizer.log"
+          grep -Fx ADM06D2C4_FINALIZER_CAPABILITY_VERIFIED "$RUNNER_TEMP/preauth-finalizer.log"
+          docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 < database/test-fixtures/adm-06d2c4-finalizer-check.sql | tee "$RUNNER_TEMP/preauth-finalizer-check.log"
+          grep -Fx ADM06D2C4_FINALIZER_ATOMIC_STORAGE_VERIFIED "$RUNNER_TEMP/preauth-finalizer-check.log"
+          grep -Fx ADM06D2C4_FINALIZER_ROLLBACK_VERIFIED "$RUNNER_TEMP/preauth-finalizer-check.log"
           npm run test:legacy | tee -a "$RUNNER_TEMP/backend-tests.tap"
           node ../scripts/assert-test-results.cjs "$RUNNER_TEMP/backend-tests.tap"
           grep -F 'ADM06D2B2_POSTGRES_CHROMIUM_ENROLLMENT_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
