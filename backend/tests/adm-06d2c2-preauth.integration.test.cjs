@@ -37,6 +37,27 @@ test("ADM06D2C2 initial PostgreSQL password, tenant, capability and single-claim
   const req={socket:{remoteAddress:"192.0.2.21"}},input={email,password,organizationId:String(org)};
   assert.equal((await service.begin({...input,password:"incorrect"},req)).status,401);
   assert.equal((await service.begin({...input,organizationId:String(peer)},req)).status,401);
+  // No privileged challenge for an unknown account, malformed input, absent
+  // credential, disabled credential or an ineligible membership.
+  assert.deepEqual(await service.begin({...input,email:randomUUID()+"@example.invalid"},req),{status:401});
+  assert.deepEqual(await service.begin({...input,organizationId:"0"},req),{status:401});
+  await probe.query("DELETE FROM fmr_mfa.credential WHERE user_id=$1",[uid]);
+  assert.deepEqual(await service.begin(input,req),{status:401});
+  await probe.query("INSERT INTO fmr_mfa.credential(user_id,credential_id,public_key,sign_count) VALUES($1,$2,$3,1)",[uid,id,spki]);
+  await probe.query("UPDATE fmr_mfa.credential SET disabled=true WHERE user_id=$1",[uid]);
+  assert.deepEqual(await service.begin(input,req),{status:401});
+  await probe.query("UPDATE fmr_mfa.credential SET disabled=false WHERE user_id=$1",[uid]);
+  // Reset synthetic buckets between independent denial witnesses.
+  await admission.query("DELETE FROM fmr_auth_admission.buckets");
+  await owner.query("UPDATE public.organization_memberships SET role='Driver' WHERE user_id=$1 AND organization_id=$2",[uid,org]);
+  assert.deepEqual(await service.begin(input,req),{status:401});
+  await owner.query("UPDATE public.organization_memberships SET status='pending',role=NULL WHERE user_id=$1 AND organization_id=$2",[uid,org]);
+  assert.deepEqual(await service.begin(input,req),{status:401});
+  await owner.query("UPDATE public.organization_memberships SET status='approved',role='admin' WHERE user_id=$1 AND organization_id=$2",[uid,org]);
+  assert.equal((await owner.query("SELECT count(*)::int n FROM public.user_sessions WHERE user_id=$1",[uid])).rows[0].n,0);
+  assert.equal((await admission.query("SELECT count(*)::int n FROM fmr_auth_admission.leases")).rows[0].n,0);
+  console.log("ADM06D2C2_INELIGIBLE_AUTHORITY_DENIED_VERIFIED");
+  await admission.query("DELETE FROM fmr_auth_admission.buckets");
   // Trusted CI issuer exercises stale/future database timestamps before normal issuance.
   const snap=(await issuer.query("SELECT * FROM fmr_mfa.preauth_password_snapshot($1)",[email])).rows[0];
   for(const delta of ["-121 seconds","1 day"]){
