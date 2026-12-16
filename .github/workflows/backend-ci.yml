@@ -442,6 +442,8 @@ jobs:
           node ../scripts/assert-test-results.cjs "$RUNNER_TEMP/backend-tests.tap"
           grep -F 'ADM06D2B2_POSTGRES_CHROMIUM_ENROLLMENT_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -F 'ADM06D2C2_CAPABILITY_BOUNDARY_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
+          grep -F 'ADM06D2C2_INPUT_SNAPSHOT_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
+          grep -F 'ADM06D2C2_INELIGIBLE_AUTHORITY_DENIED_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -F 'ADM06D2C2_PASSWORD_TENANT_NO_SESSION_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -F 'ADM06D2C2_ATOMIC_CLAIM_REPLAY_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -F 'ADM06D2C2_AUTHORITY_ABA_CALLBACK_FAILURE_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
