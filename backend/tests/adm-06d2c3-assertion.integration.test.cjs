@@ -1,7 +1,7 @@
 "use strict";
 const {test}=require("node:test"),assert=require("node:assert/strict");
 const {Pool}=require("pg"),bcrypt=require("bcryptjs");
-const {randomUUID,randomBytes,createHash,createPublicKey,verify,X509Certificate}=require("node:crypto");
+const {randomUUID,randomBytes,createHash,createPublicKey,generateKeyPairSync,verify,X509Certificate}=require("node:crypto");
 const {admissionIntegrationAllowed}=require("../src/modules/auth/shared-auth-admission.mts");
 if(!admissionIntegrationAllowed(process.env)||process.env.RUN_ADM06D2C3_INTEGRATION!=="1"||process.env.RUN_ADM06D2C2_INTEGRATION!=="1"||process.env.RUN_ADM06D2B2_INTEGRATION!=="1"||process.env.RUN_ADM06D1_INTEGRATION!=="1")throw Error("Disposable assertion only");
 process.env.TENANT_ONLY_MODE="true";
@@ -21,7 +21,7 @@ test("ADM06D2C3 genuine Chromium preauth claim and assertion, no business sessio
  const claim=new Pool({...config,user:"fleet_master_preauth_claim_ci",password:"ci_only_preauth_claim"});
  const admission=createAdmissionIntegrationPool();
  const dir=mkdtempSync(join(tmpdir(),"fmr-assertion-"));
- let server,user,org,registration,attempt,accepted=false,callbackCount=0,registrationCounter;
+ let server,user,org,foreignOrg,registration,attempt,accepted=false,callbackCount=0,registrationCounter,rejectionCount=0,tenantDenied=false;
  try{
   assert.equal((await admission.query("SELECT count(*)::int n FROM fmr_auth_admission.leases")).rows[0].n,0);
   // Independent synthetic suite: reset only admission fixture buckets, never leases.
@@ -31,6 +31,7 @@ test("ADM06D2C3 genuine Chromium preauth claim and assertion, no business sessio
   user=(await owner.query("INSERT INTO public.users(email,password,role,status) VALUES($1,$2,'Driver','approved') RETURNING id",[email,hash])).rows[0].id;
   org=(await owner.query("INSERT INTO public.organizations(display_name,slug,status) VALUES('Assertion fixture',$1,'active') RETURNING organization_id",[tag])).rows[0].organization_id;
   await owner.query("INSERT INTO public.organization_memberships(organization_id,user_id,role,status,employee_id) VALUES($1,$2,'admin','approved',$3)",[org,user,randomUUID()]);
+  foreignOrg=(await owner.query("INSERT INTO public.organizations(display_name,slug,status) VALUES('Unrelated assertion fixture',$1,'active') RETURNING organization_id",[randomUUID()])).rows[0].organization_id;
   const certPath=join(dir,"cert.pem"),keyPath=join(dir,"key.pem");
   execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-keyout",keyPath,"-out",certPath,"-days","1","-subj","/CN=localhost","-addext","subjectAltName=DNS:localhost"],{stdio:"ignore"});
   const cert=readFileSync(certPath),pin=sha(new X509Certificate(cert).publicKey.export({type:"spki",format:"der"})).toString("base64");
@@ -41,6 +42,7 @@ test("ADM06D2C3 genuine Chromium preauth claim and assertion, no business sessio
   const enroll=await registrationOptions({origin,userHandle:randomBytes(32),userName:email});
   const service=await createPreauthService({issuerPool:issuer,claimPool:claim,admissionPool:admission,admissionKey:randomBytes(32)});
   const verifyAssertion=createAssertionVerifier({origin});
+  assert.throws(()=>createAssertionVerifier({origin:"https://example.invalid"}),/Disposable assertion only/);
   const allowed=req=>req.secure&&req.headers["x-fmr-request"]==="1";
   // Loopback test harness only. Trusted synthetic fixture seeds the verified
   // browser registration; no business session or application route exists.
@@ -59,6 +61,10 @@ test("ADM06D2C3 genuine Chromium preauth claim and assertion, no business sessio
    if(!allowed(req)||!registration||attempt)return res.sendStatus(403);
    try{
     // Password is synthetic server-side fixture input, not browser login UI.
+    const unrelated=await service.begin({email,password,organizationId:String(foreignOrg)},req);
+    assert.equal(unrelated.status,401);
+    assert.deepEqual(Object.keys(unrelated),["status"]);
+    tenantDenied=true;
     attempt=await service.begin({email,password,organizationId:String(org)},req);
     if(attempt.status!==200)return res.sendStatus(403);
     return res.json(attempt.publicKey);
@@ -85,6 +91,29 @@ test("ADM06D2C3 genuine Chromium preauth claim and assertion, no business sessio
      assert.equal(await verifyAssertion({...snapshot,credentialId:randomBytes(32)},req.body),null);
      assert.equal(await verifyAssertion(snapshot,{...req.body,response:{...data,userHandle:randomBytes(32).toString("base64url")}}),null);
      assert.equal(await createAssertionVerifier({origin:"https://localhost:1"})(snapshot,req.body),null);
+     // All cases are in-process rejection checks using this ephemeral browser
+     // fixture. No requests to external services or production credentials.
+     const foreignKey=generateKeyPairSync("ec",{namedCurve:"prime256v1"}).publicKey.export({type:"spki",format:"der"});
+     const invalidCases=[
+      ["missing response",snapshot,null],
+      ["unexpected field",snapshot,{...req.body,unexpected:true}],
+      ["unsupported extension",snapshot,{...req.body,clientExtensionResults:{unexpected:true}}],
+      ["missing signature",snapshot,{...req.body,response:{...data,signature:""}}],
+      ["invalid signature encoding",snapshot,{...req.body,response:{...data,signature:"!"}}],
+      ["oversized client data",snapshot,{...req.body,response:{...data,clientDataJSON:Buffer.alloc(2049).toString("base64url")}}],
+      ["malformed authenticator data",snapshot,{...req.body,response:{...data,authenticatorData:"AA"}}],
+      ["unrelated public key",{...snapshot,publicKey:foreignKey},req.body],
+      ["invalid counter",{...snapshot,signCount:"4294967296"},req.body],
+      ["unsupported credential type",snapshot,{...req.body,type:"invalid"}],
+      ["missing user handle field",snapshot,{...req.body,response:Object.fromEntries(Object.entries(data).filter(([k])=>k!=="userHandle"))}]
+     ];
+     for(const [name,context,payload] of invalidCases){
+      assert.equal(await verifyAssertion(context,payload),null,name);
+      rejectionCount++;
+     }
+     assert.equal(rejectionCount,11);
+     // Confirm denial checks did not alter the original valid fixture.
+     assert.deepEqual(await verifyAssertion(snapshot,req.body),evidence);
     });
     if(outcome.status!==204||!evidence)return res.sendStatus(403);
     accepted=true;
@@ -100,6 +129,9 @@ test("ADM06D2C3 genuine Chromium preauth claim and assertion, no business sessio
    child.once("close",code=>{clearTimeout(timer);if(code===0&&out.includes("ADM06D2B2_CHROMIUM_REGISTRATION_PASSED"))ok();else fail(Error("Assertion browser failed: "+err.slice(-1000)));});
   });
   assert.equal(accepted,true);assert.equal(callbackCount,1);
+  assert.equal(tenantDenied,true);assert.equal(rejectionCount,11);
+  console.log("ADM06D2C3_BOUNDED_REJECTION_CONTRACT_VERIFIED");
+  console.log("ADM06D2C3_UNRELATED_TENANT_DENIED_VERIFIED");
   console.log("ADM06D2C3_CHROMIUM_CLAIM_ASSERTION_VERIFIED");
   assert.equal((await owner.query("SELECT count(*)::int n FROM public.user_sessions WHERE user_id=$1",[user])).rows[0].n,0);
   const stored=(await probe.query("SELECT sign_count FROM fmr_mfa.credential WHERE user_id=$1",[user])).rows[0];
@@ -112,6 +144,7 @@ test("ADM06D2C3 genuine Chromium preauth claim and assertion, no business sessio
   try{
    if(user){await probe.query("DELETE FROM fmr_mfa.credential WHERE user_id=$1",[user]);await owner.query("DELETE FROM public.organization_memberships WHERE user_id=$1",[user]);await owner.query("DELETE FROM public.users WHERE id=$1",[user]);}
    if(org)await owner.query("DELETE FROM public.organizations WHERE organization_id=$1",[org]);
+   if(foreignOrg)await owner.query("DELETE FROM public.organizations WHERE organization_id=$1",[foreignOrg]);
   }finally{await Promise.all([owner.end(),probe.end(),issuer.end(),claim.end(),admission.end()]);}
  }
 });
