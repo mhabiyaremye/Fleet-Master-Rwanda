@@ -494,7 +494,7 @@ jobs:
               WHERE n.nspname='fmr_mfa' AND p.proname IN ('issue_preauth','claim_preauth','preauth_claim_identity','preauth_password_matches','preauth_password_snapshot')
             LOOP
               IF NOT r.prosecdef OR r.rolcanlogin OR r.rolsuper OR r.rolbypassrls
-                 OR r.owner<>CASE WHEN r.proname IN ('preauth_password_matches','preauth_password_snapshot') THEN 'fleet_master_preauth_password_owner' ELSE 'fleet_master_mfa_owner' END
+                 OR r.owner<>(CASE WHEN r.proname IN ('preauth_password_matches','preauth_password_snapshot') THEN 'fleet_master_preauth_password_owner' ELSE 'fleet_master_mfa_owner' END)
                  OR NOT coalesce(r.proconfig @> ARRAY['search_path=pg_catalog, pg_temp'],false)
                  OR EXISTS (SELECT 1 FROM aclexplode(coalesce(r.proacl,acldefault('f',r.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE') THEN
                 RAISE EXCEPTION 'Unsafe preauth function owner, search path or PUBLIC execution: %',r.oid::regprocedure;
