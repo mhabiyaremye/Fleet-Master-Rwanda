@@ -447,6 +447,7 @@ jobs:
           grep -F 'ADM06D2C2_AUTHORITY_ABA_CALLBACK_FAILURE_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -F 'ADM06D2C2_STALE_FUTURE_ISSUANCE_DENIED_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -F 'ADM06D2C2_SHARED_ASSERTION_ADMISSION_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
+          grep -F 'ADM06D2C2_COMMIT_ACK_UNCERTAINTY_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
 
       - name: Verify tenant responsive screenshot set
         run: |
