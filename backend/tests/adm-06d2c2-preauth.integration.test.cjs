@@ -37,6 +37,14 @@ test("ADM06D2C2 initial PostgreSQL password, tenant, capability and single-claim
   const req={socket:{remoteAddress:"192.0.2.21"}},input={email,password,organizationId:String(org)};
   assert.equal((await service.begin({...input,password:"incorrect"},req)).status,401);
   assert.equal((await service.begin({...input,organizationId:String(peer)},req)).status,401);
+  // Trusted CI issuer exercises stale/future database timestamps before normal issuance.
+  const snap=(await issuer.query("SELECT * FROM fmr_mfa.preauth_password_snapshot($1)",[email])).rows[0];
+  for(const delta of ["-121 seconds","1 day"]){
+   const time=(await issuer.query("SELECT (clock_timestamp()+$1::interval)::text t",[delta])).rows[0].t;
+   const rejected=await issuer.query("SELECT * FROM fmr_mfa.issue_preauth($1,$2,$3,$4,$5,$6,$7,$8)",[uid,org,snap.account_generation,snap.password_hash,randomUUID(),randomBytes(32),randomBytes(32),time]);
+   assert.equal(rejected.rowCount,0);
+  }
+  console.log("ADM06D2C2_STALE_FUTURE_ISSUANCE_DENIED_VERIFIED");
   const candidate=await service.begin(input,req);assert.equal(candidate.status,200);
   assert.equal(candidate.publicKey.allowCredentials[0].id,id.toString("base64url"));
   assert.notEqual(candidate.preauthCredential,candidate.publicKey.challenge);
