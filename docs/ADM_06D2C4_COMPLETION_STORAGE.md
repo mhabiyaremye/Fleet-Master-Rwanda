@@ -113,3 +113,5 @@ prior-session binding/rotation (not implemented), distinct-claim concurrency,
 expiry during blocking lock acquisition, and actual process-loss scope.
 Do not count a same-claim replay test as any of those. C5 consumer enforcement
 and production release remain separate. No merge authorization inferred.
+
+Backend CI #530 and Frontend CI #510 passed at c6f5e80121719fb1d56b6f0225a31f37ebc05c3f; raw backend logs confirmed 15 C4 markers and 53 mandatory controls. The next candidate adds two PostgreSQL contention witnesses after the existing regression suite, seeded by the existing disposable CI administrator without any new grants. Two deliberately synthetic claims compete for the same counter, with one committed outcome expected. A separate witness requires an observed lock wait before expiry, releases the lock after expiry, and requires no session or counter change. These are not browser proof or real-world attacker simulations; the fixture digests have no deliverable token. CI pending. Prior-session binding/rotation and actual process death remain separate outstanding gates.
