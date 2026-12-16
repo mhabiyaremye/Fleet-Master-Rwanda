@@ -26,7 +26,7 @@
     "test:browser:tenant": "node scripts/run-integration-tests.cjs tenant-browser",
     "typecheck": "tsc --noEmit --project tsconfig.json",
     "test:integration:dbt-03a": "node scripts/run-integration-tests.cjs dbt-03a",
-    "test:legacy": "npm run test:unit && npm run test:integration && npm run test:api && npm run test:api:authentication && npm run test:api:tenant && npm run test:integration:rls && npm run test:browser:tenant && npm run test:integration:product-03b && npm run test:integration:product-03c && npm run test:integration:adm-04a2 && npm run test:integration:adm-05a && npm run test:integration:adm-06a && npm run test:integration:adm-06b && npm run test:integration:adm-06c && npm run test:integration:adm-06d1 && npm run test:integration:adm-06d2b2 && npm run test:integration:adm-06d2c2 && npm run test:integration:adm-06d2c3 && npm run test:integration:adm-06d2c4",
+    "test:legacy": "npm run test:unit && npm run test:integration && npm run test:api && npm run test:api:authentication && npm run test:api:tenant && npm run test:integration:rls && npm run test:browser:tenant && npm run test:integration:product-03b && npm run test:integration:product-03c && npm run test:integration:adm-04a2 && npm run test:integration:adm-05a && npm run test:integration:adm-06a && npm run test:integration:adm-06b && npm run test:integration:adm-06c && npm run test:integration:adm-06d1 && npm run test:integration:adm-06d2b2 && npm run test:integration:adm-06d2c2 && npm run test:integration:adm-06d2c3 && npm run test:integration:adm-06d2c4 && npm run test:integration:adm-06d2c4-browser",
     "test:integration:adm-04a2": "node scripts/run-integration-tests.cjs adm-04a2",
     "test:integration:adm-05a": "node scripts/run-integration-tests.cjs adm-05a",
     "test:integration:adm-06a": "node scripts/run-integration-tests.cjs adm-06a",
@@ -36,7 +36,8 @@
     "test:integration:adm-06d2b2": "node scripts/run-integration-tests.cjs adm-06d2b2",
     "test:integration:adm-06d2c2": "node scripts/run-integration-tests.cjs adm-06d2c2",
     "test:integration:adm-06d2c3": "node scripts/run-integration-tests.cjs adm-06d2c3",
-    "test:integration:adm-06d2c4": "node scripts/run-integration-tests.cjs adm-06d2c4"
+    "test:integration:adm-06d2c4": "node scripts/run-integration-tests.cjs adm-06d2c4",
+    "test:integration:adm-06d2c4-browser": "node scripts/run-integration-tests.cjs adm-06d2c4-browser"
   },
   "keywords": [],
   "author": "Habiyaremye Mustakim",

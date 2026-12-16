@@ -33,8 +33,8 @@ def run():
         command("/url",{"url":f["origin"]+"/"})
         cdp("WebAuthn.enable",{})
         auth=cdp("WebAuthn.addVirtualAuthenticator",{"options":{"protocol":"ctap2","transport":"internal","hasResidentKey":False,"hasUserVerification":True,"isUserVerified":True,"automaticPresenceSimulation":True}})["authenticatorId"]
-        result=command("/execute/async",{"args":[f["options"]],"script":"""
-          const opts=arguments[0],done=arguments[arguments.length-1];
+        result=command("/execute/async",{"args":[f["options"],f.get("completion")],"script":"""
+          const opts=arguments[0],completion=arguments[1],done=arguments[arguments.length-1];
           const bytes=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
           const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');
           async function post(body){return fetch('/finish',{method:'POST',headers:{'Content-Type':'application/json','X-FMR-Request':'1'},body:JSON.stringify(body)});}
@@ -54,7 +54,12 @@ def run():
             const proof=await navigator.credentials.get({publicKey:request}),p=proof.response;
             const assertion={id:proof.id,rawId:b64(proof.rawId),type:proof.type,clientExtensionResults:proof.getClientExtensionResults(),response:{clientDataJSON:b64(p.clientDataJSON),authenticatorData:b64(p.authenticatorData),signature:b64(p.signature),userHandle:p.userHandle?b64(p.userHandle):null}};
             const send=body=>fetch('/assertion-verify',{method:'POST',headers:{'Content-Type':'application/json','X-FMR-Request':'1'},body:JSON.stringify(body)});
-            if((await send(assertion)).status!==204)throw Error('assertion-verification');
+            if((await send(assertion)).status!==(completion?.status??204))throw Error('assertion-verification');
+            if(completion){
+              if(document.cookie.includes('__Host-fmr-c4='))throw Error('cookie readable');
+              const witness=await fetch('/session-witness',{headers:{'X-FMR-Request':'1'}});
+              if(witness.status!==(completion.cookie?204:403))throw Error('session delivery');
+            }
             if((await send(assertion)).status!==403)throw Error('assertion-replay');
             if(localStorage.length||sessionStorage.length)throw Error('storage');
             done({ok:true});

@@ -45,3 +45,28 @@ assignment is made. This is not an accepted finalizer or a complete C.4.
 The trusted verifier adapter, genuine browser-to-finalizer test, uncertainty
 reconciliation, concurrent/expiry/ABA and failure-at-each-write witnesses,
 network deadline and consumer gates remain open. No raw credentials returned.
+
+## Browser-to-session and reconciliation candidate
+
+The disposable composition owns its assertion verifier and holds the existing
+admission lease through finalization and any reconciliation. Only the exact
+trusted claim snapshot and verified counter reach the atomic finalizer. A
+separate execute-only reconciliation role has a read-only NOLOGIN owner. The
+receipt check is one consistent database statement checking exact identities,
+current authority and generations, receipt age, live session, assurance and
+counter. Uncertain COMMIT discards the original connection; there is at most
+one reconciliation attempt, no mutation retry, and no raw credential delivery
+if the outcome or admission release is not confirmed. Test pool connection and
+query timeouts are bounded; complete production network deadline handling is
+not accepted by this checkpoint.
+
+The existing Chromium registration/assertion harness retains its original
+behavior by default. New C4 tests cover acknowledged commit, committed lost
+acknowledgement, rolled back acknowledgement, unavailable and mismatched
+reconciliation. Cookie delivery is confined to a loopback witness; there is
+no business authorization route. Receipt fixtures are retained to disposable
+database teardown. Password and enrollment are still synthetic server-side
+fixture inputs, not the full administrator login UI. Concurrent claim races,
+expiry/ABA, per-write injected failures, rotation, process loss and all C5
+consumer gates still require review. No production grants, deployment, merge
+or B5 change. CI evidence is pending for this candidate.
