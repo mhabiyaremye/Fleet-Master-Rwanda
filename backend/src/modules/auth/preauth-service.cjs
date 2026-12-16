@@ -36,7 +36,7 @@ async function createPreauthService({issuerPool,claimPool,admissionPool,admissio
    has_database_privilege(current_user,current_database(),'CREATE') database_create,
    has_function_privilege(current_user,'fmr_mfa.claim_preauth(uuid,bytea,bytea)','EXECUTE') claim_access,
    has_function_privilege(current_user,'fmr_mfa.preauth_claim_identity(uuid,bytea)','EXECUTE') identity_access,
-   has_function_privilege(current_user,'fmr_mfa.issue_preauth(integer,bigint,bigint,text,uuid,bytea,bytea)','EXECUTE') issue_access,
+   has_function_privilege(current_user,'fmr_mfa.issue_preauth(integer,bigint,bigint,text,uuid,bytea,bytea,timestamptz)','EXECUTE') issue_access,
    has_function_privilege(current_user,'fmr_mfa.preauth_password_snapshot(text)','EXECUTE') snapshot_access,
    has_function_privilege(current_user,'fmr_mfa.preauth_password_matches(integer,text)','EXECUTE') helper_access,
    has_function_privilege(current_user,'fmr_mfa.issue_enrollment_bootstrap(bytea,uuid,bytea)','EXECUTE') enrollment_access
@@ -63,11 +63,11 @@ async function createPreauthService({issuerPool,claimPool,admissionPool,admissio
   let result=denied();
   try{
    const row=await execute("SELECT * FROM fmr_mfa.preauth_password_snapshot($1)",[email]);
-   const valid=!!row&&Number.isSafeInteger(row.user_id)&&row.user_id>0&&row.user_id<=2147483647&&generation(row.account_generation)&&hashFormat(row.password_hash);
+   const valid=!!row&&Number.isSafeInteger(row.user_id)&&row.user_id>0&&row.user_id<=2147483647&&generation(row.account_generation)&&hashFormat(row.password_hash)&&typeof row.snapshot_at==="string"&&Number.isFinite(Date.parse(row.snapshot_at));
    const match=await bcrypt.compare(input.password,valid?row.password_hash:dummy);
    if(valid&&match){
     const token=generateSessionCredential(),challenge=generateSessionCredential(),operationId=randomUUID();
-    const issued=await execute("SELECT * FROM fmr_mfa.issue_preauth($1,$2,$3,$4,$5,$6,$7)",[row.user_id,input.organizationId,row.account_generation,row.password_hash,operationId,digest("token",token),digest("challenge",challenge)]);
+    const issued=await execute("SELECT * FROM fmr_mfa.issue_preauth($1,$2,$3,$4,$5,$6,$7,$8)",[row.user_id,input.organizationId,row.account_generation,row.password_hash,operationId,digest("token",token),digest("challenge",challenge),row.snapshot_at]);
     if(issued){
      if(!credentialId(issued.credential_id))throw Error("Invalid credential snapshot");
      result=Object.freeze({status:200,preauthCredential:token,operationId,publicKey:Object.freeze({challenge,rpId:"localhost",timeout:120000,userVerification:"required",allowCredentials:[{type:"public-key",id:issued.credential_id.toString("base64url")} ]})});
