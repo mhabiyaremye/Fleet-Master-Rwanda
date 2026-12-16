@@ -82,28 +82,37 @@ async function createPreauthService({issuerPool,claimPool,admissionPool,admissio
  // trusted verifier's work. No caller-facing HTTP response or session is created.
  // Future D.2C.3 must provide the actual trusted verifier; C2 tests use inert witnesses.
  async function withClaim(input,req,work){
-  if(!enabled()||!input||typeof input.operationId!=="string"||!uuid.test(input.operationId)||
-   !isSessionCredential(input.preauthCredential)||typeof work!=="function")return denied();
+  if(!enabled()||typeof work!=="function")return denied();
   const ip=trustedDirectSourceIp(req);if(!ip)return unavailable();
-  const tokenDigest=digest("token",input.preauthCredential);
-  let identity;
-  try{identity=await execute("SELECT * FROM fmr_mfa.preauth_claim_identity($1,$2)",[input.operationId,tokenDigest],true);}
-  catch{return unavailable();}
-  if(!identity||typeof identity.email!=="string"||!/^[^\s@\x00-\x1f\x7f]+@example\.invalid$/.test(identity.email))return denied();
-  // Reuse existing aggregate account/IP admission budgets, not a separate budget.
-  const admission=await acquire({operation:"login",email:identity.email,sourceIp:ip});
+  const operationId=input?.operationId,credential=input?.preauthCredential;
+  const admission=await acquire({operation:"assertion",email:undefined,sourceIp:ip});
   if(admission.status!==200)return Object.freeze({...admission});
   let result=denied();
   try{
+   if(typeof operationId!=="string"||!uuid.test(operationId)||!isSessionCredential(credential)){
+    result=denied();
+   }else{
+    const tokenDigest=digest("token",credential);
+    const identity=await execute("SELECT * FROM fmr_mfa.preauth_claim_identity($1,$2)",[operationId,tokenDigest],true);
+    if(!identity||typeof identity.email!=="string"||!/^[^\s@\x00-\x1f\x7f]+@example\.invalid$/.test(identity.email)){
+     result=denied();
+    }else{
+     if(typeof admission.chargeAccount!=="function")throw Error("Missing assertion admission capability");
+     const charge=await admission.chargeAccount(identity.email);
+     if(charge.status!==200){result=Object.freeze({...charge});}
+     else{
    const fence=generateSessionCredential();
-   const row=await execute("SELECT * FROM fmr_mfa.claim_preauth($1,$2,$3)",[input.operationId,tokenDigest,digest("claim",fence)],true);
+   const row=await execute("SELECT * FROM fmr_mfa.claim_preauth($1,$2,$3)",[operationId,tokenDigest,digest("claim",fence)],true);
    if(row){
     if(!Buffer.isBuffer(row.challenge_digest)||row.challenge_digest.length!==32||
      !credentialId(row.credential_id)||!Buffer.isBuffer(row.public_key)||row.public_key.length<64||row.public_key.length>256||
      !generation(row.sign_count)||BigInt(row.sign_count)>4294967295n)throw Error("Invalid claim snapshot");
     // No proof result is returned as authorization. The lease covers all callback work.
-    await work(Object.freeze({operationId:input.operationId,claimFence:fence,challengeDigest:row.challenge_digest,credentialId:row.credential_id,publicKey:row.public_key,signCount:row.sign_count}));
+    await work(Object.freeze({operationId,claimFence:fence,challengeDigest:row.challenge_digest,credentialId:row.credential_id,publicKey:row.public_key,signCount:row.sign_count}));
     result=Object.freeze({status:204});
+   }
+     }
+    }
    }
   }catch{result=unavailable();}
   try{await admission.release();}catch{return unavailable();}
