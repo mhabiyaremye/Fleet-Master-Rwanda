@@ -554,6 +554,7 @@ jobs:
           grep -Fx 'ADM06D2C4_TRANSACTION_COMMIT_ROLLBACK_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -Fx 'ADM06D2C4_TRANSACTION_UNCERTAINTY_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -Fx 'ADM06D2C4_LOCK_CONTENTION_ROLLBACK_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
+          grep -Fx 'ADM06D2C4_INERT_WORKER_PROCESS_LOSS_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -Fx 'ADM06D2C4_BROWSER_SESSION_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -Fx 'ADM06D2C4_BROWSER_RECONCILIATION_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -Fx 'ADM06D2C4_BROWSER_UNCERTAINTY_DENIED_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"

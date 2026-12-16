@@ -115,3 +115,24 @@ Do not count a same-claim replay test as any of those. C5 consumer enforcement
 and production release remain separate. No merge authorization inferred.
 
 Backend CI #530 and Frontend CI #510 passed at c6f5e80121719fb1d56b6f0225a31f37ebc05c3f; raw backend logs confirmed 15 C4 markers and 53 mandatory controls. The next candidate adds two PostgreSQL contention witnesses after the existing regression suite, seeded by the existing disposable CI administrator without any new grants. Two deliberately synthetic claims compete for the same counter, with one committed outcome expected. A separate witness requires an observed lock wait before expiry, releases the lock after expiry, and requires no session or counter change. These are not browser proof or real-world attacker simulations; the fixture digests have no deliverable token. CI pending. Prior-session binding/rotation and actual process death remain separate outstanding gates.
+
+## Worker-loss and rotation review
+
+The new worker-loss witness kills only its own disposable Node child, before
+and after a real commit of an inert organization display-name update. A fresh
+transaction independently checks that the row lock is released and the expected
+state is durable. No PostgreSQL backend termination, credential issuance,
+production access or secret recovery is involved. This is actual worker death
+at the transaction boundary, not full authentication-process-loss acceptance.
+CI pending.
+
+Existing opaque-session rotation binds an exact previous credential digest and
+version, and only replaces a session belonging to the freshly verified account.
+The C4 finalizer cannot simply call that repository: doing so would create a
+second transaction. Rotation must bind the trusted prior session to the claim,
+lock and validate the exact previous session after the authority locks, then
+revoke it atomically with all five finalization writes. Reconciliation must
+also confirm any required revocation. Missing, stale or mismatched prior-session
+identity must not silently convert rotation into fresh issuance. A same-tenant
+rotation contract should be explicitly reviewed before expanding the disposable
+finalizer owner's write permissions. No such permission change is made here.

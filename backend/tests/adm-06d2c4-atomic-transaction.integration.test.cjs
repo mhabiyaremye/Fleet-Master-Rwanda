@@ -88,3 +88,51 @@ test("ADM06D2C4 bounded lock contention rolls back without affecting another tra
  });
  console.log("ADM06D2C4_LOCK_CONTENTION_ROLLBACK_VERIFIED");
 });
+
+test("ADM06D2C4 actual local worker exit before and after commit preserves transaction outcome",{timeout:30000},async()=>{
+ const {spawn}=require("node:child_process");
+ const {once}=require("node:events");
+ const {resolve}=require("node:path");
+ // Only an inert organization display-name update; no authentication or
+ // raw credentials in the child process. Exit the test worker, never a DB backend.
+ const childSource=[
+ 'const {Pool}=require("pg");',
+ 'const {runAtomicTransaction}=require(process.argv[1]);',
+ 'const mode=process.argv[2], id=process.argv[3];',
+ 'const pool=new Pool({host:"127.0.0.1",port:Number(process.env.db_port),database:"fleet_master_assignment_test",user:"fleet_master_ci",password:"ci_only_app_password",ssl:false,connectionTimeoutMillis:3000});',
+ 'const wrapped={connect:async()=>{const c=await pool.connect();return {query:async(sql,args)=>{',
+ 'if(sql==="COMMIT"){if(mode==="after")await c.query("COMMIT");process.stdout.write("INERT_WORKER_BOUNDARY\\n");return new Promise(()=>{});}',
+ 'return c.query(sql,args);},release:destroy=>c.release(destroy)};}};',
+ 'runAtomicTransaction(wrapped,async c=>{await c.query("UPDATE public.organizations SET display_name=$1 WHERE organization_id=$2",["Worker "+mode,id]);return "inert";}).then(()=>process.exit(91));'
+ ].join("\n");
+ for(const mode of ["before","after"])await fixture(async({pool,id,observe})=>{
+  const child=spawn(process.execPath,["-e",childSource,resolve(__dirname,"../src/modules/auth/atomic-session-transaction.cjs"),mode,String(id)],{env:{...process.env,TENANT_ONLY_MODE:"true"},stdio:["ignore","pipe","pipe"]});
+  const closed=once(child,"close");
+  let timer,output="";
+  try{
+   await new Promise((ok,fail)=>{
+    timer=setTimeout(()=>fail(Error("Inert worker boundary not observed")),6000);
+    child.stdout.on("data",chunk=>{output+=chunk.toString();if(output.includes("INERT_WORKER_BOUNDARY\n"))ok();});
+    child.once("error",fail);
+    child.once("close",()=>fail(Error("Inert worker exited before boundary")));
+   });
+   assert.equal(child.kill("SIGKILL"),true);
+   const [code,signal]=await closed;
+   assert.equal(code,null);assert.equal(signal,"SIGKILL");
+   // A fresh transaction acquires the row lock after the child socket closes.
+   // This witnesses cleanup without terminating any PostgreSQL backend.
+   const result=await runAtomicTransaction(pool,async c=>{
+    const {rows}=await c.query("SELECT display_name FROM public.organizations WHERE organization_id=$1 FOR UPDATE",[id]);
+    assert.equal(rows.length,1);
+    return rows[0].display_name;
+   });
+   const expected=mode==="before"?"Atomic fixture initial":"Worker after";
+   assert.deepEqual(result,{status:"committed",value:expected});
+   assert.equal(await observe(),expected);
+  }finally{
+   clearTimeout(timer);
+   if(child.exitCode===null&&child.signalCode===null){child.kill("SIGKILL");await closed;}
+  }
+ });
+ console.log("ADM06D2C4_INERT_WORKER_PROCESS_LOSS_VERIFIED");
+});
