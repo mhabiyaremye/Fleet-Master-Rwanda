@@ -86,3 +86,5 @@ SQL transaction; no grant or production migration is added. New CI evidence
 is pending. This does not yet establish concurrent finalizer races, expiry
 during authority locking, all authority-generation changes, session rotation
 or process-loss behavior. C5 consumer enforcement and release gates remain open.
+
+Additional rollback-only fixture checks cover an expired claim and restored account, membership and credential authority. Each requires denial with unchanged session, counter, claim consumption, receipt and assurance state. Organization generation changes, concurrent finalizer races, expiry during a lock wait, rotation and process loss remain outstanding; these checks do not establish complete C4 acceptance. CI verification pending.

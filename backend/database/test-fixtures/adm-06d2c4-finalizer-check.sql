@@ -204,7 +204,115 @@ SELECT (
  SELECT 1/0;
 \endif
 RELEASE SAVEPOINT fixture_fault;
+
+-- Expiry and restored-authority regression witnesses on synthetic rows only.
+SAVEPOINT fixture_state;
+-- Shift all three timestamps equally, preserving the original lifetime constraint.
+UPDATE fmr_mfa.preauth_operation SET created_at=created_at-interval '3 minutes',
+ expires_at=expires_at-interval '3 minutes',claimed_at=claimed_at-interval '3 minutes'
+ WHERE operation_id=:'op';
+
+SET SESSION AUTHORIZATION fleet_master_preauth_final_ci;
+SELECT NOT fmr_mfa.finalize_preauth(:'op',decode(:'claim','hex'),decode(:'challenge','hex'),decode(:'cred','hex'),decode(:'keyhash','hex'),1,2,:'sid',:'version',decode(:'digest','hex')) AS denied \gset
+RESET SESSION AUTHORIZATION;
+\if :denied
+\else
+ SELECT 1/0;
+\endif
+SELECT (
+ (SELECT count(*) FROM public.user_sessions WHERE id=:'sid')=0
+ AND (SELECT sign_count FROM fmr_mfa.credential WHERE user_id=:uid)=1
+ AND (SELECT consumed_at IS NULL FROM fmr_mfa.preauth_operation WHERE operation_id=:'op')
+ AND (SELECT count(*) FROM fmr_mfa.preauth_completion_receipt WHERE operation_id=:'op')=0
+ AND (SELECT count(*) FROM fmr_mfa.preauth_session_assurance WHERE operation_id=:'op')=0
+ ) AS unchanged \gset
+\if :unchanged
+\else
+ SELECT 1/0;
+\endif
+ROLLBACK TO SAVEPOINT fixture_state;
+RELEASE SAVEPOINT fixture_state;
+
+SAVEPOINT fixture_state;
+SELECT email AS previous_email FROM public.users WHERE id=:uid \gset
+UPDATE public.users SET email=gen_random_uuid()::text||'@example.invalid' WHERE id=:uid;
+UPDATE public.users SET email=:'previous_email' WHERE id=:uid;
+
+SET SESSION AUTHORIZATION fleet_master_preauth_final_ci;
+SELECT NOT fmr_mfa.finalize_preauth(:'op',decode(:'claim','hex'),decode(:'challenge','hex'),decode(:'cred','hex'),decode(:'keyhash','hex'),1,2,:'sid',:'version',decode(:'digest','hex')) AS denied \gset
+RESET SESSION AUTHORIZATION;
+\if :denied
+\else
+ SELECT 1/0;
+\endif
+SELECT (
+ (SELECT count(*) FROM public.user_sessions WHERE id=:'sid')=0
+ AND (SELECT sign_count FROM fmr_mfa.credential WHERE user_id=:uid)=1
+ AND (SELECT consumed_at IS NULL FROM fmr_mfa.preauth_operation WHERE operation_id=:'op')
+ AND (SELECT count(*) FROM fmr_mfa.preauth_completion_receipt WHERE operation_id=:'op')=0
+ AND (SELECT count(*) FROM fmr_mfa.preauth_session_assurance WHERE operation_id=:'op')=0
+ ) AS unchanged \gset
+\if :unchanged
+\else
+ SELECT 1/0;
+\endif
+ROLLBACK TO SAVEPOINT fixture_state;
+RELEASE SAVEPOINT fixture_state;
+
+SAVEPOINT fixture_state;
+SELECT employee_id AS previous_employee FROM public.organization_memberships WHERE membership_id=:member \gset
+UPDATE public.organization_memberships SET employee_id=gen_random_uuid()::text WHERE membership_id=:member;
+UPDATE public.organization_memberships SET employee_id=:'previous_employee' WHERE membership_id=:member;
+
+SET SESSION AUTHORIZATION fleet_master_preauth_final_ci;
+SELECT NOT fmr_mfa.finalize_preauth(:'op',decode(:'claim','hex'),decode(:'challenge','hex'),decode(:'cred','hex'),decode(:'keyhash','hex'),1,2,:'sid',:'version',decode(:'digest','hex')) AS denied \gset
+RESET SESSION AUTHORIZATION;
+\if :denied
+\else
+ SELECT 1/0;
+\endif
+SELECT (
+ (SELECT count(*) FROM public.user_sessions WHERE id=:'sid')=0
+ AND (SELECT sign_count FROM fmr_mfa.credential WHERE user_id=:uid)=1
+ AND (SELECT consumed_at IS NULL FROM fmr_mfa.preauth_operation WHERE operation_id=:'op')
+ AND (SELECT count(*) FROM fmr_mfa.preauth_completion_receipt WHERE operation_id=:'op')=0
+ AND (SELECT count(*) FROM fmr_mfa.preauth_session_assurance WHERE operation_id=:'op')=0
+ ) AS unchanged \gset
+\if :unchanged
+\else
+ SELECT 1/0;
+\endif
+ROLLBACK TO SAVEPOINT fixture_state;
+RELEASE SAVEPOINT fixture_state;
+
+SAVEPOINT fixture_state;
+UPDATE fmr_mfa.credential SET disabled=true WHERE user_id=:uid;
+UPDATE fmr_mfa.credential SET disabled=false WHERE user_id=:uid;
+
+SET SESSION AUTHORIZATION fleet_master_preauth_final_ci;
+SELECT NOT fmr_mfa.finalize_preauth(:'op',decode(:'claim','hex'),decode(:'challenge','hex'),decode(:'cred','hex'),decode(:'keyhash','hex'),1,2,:'sid',:'version',decode(:'digest','hex')) AS denied \gset
+RESET SESSION AUTHORIZATION;
+\if :denied
+\else
+ SELECT 1/0;
+\endif
+SELECT (
+ (SELECT count(*) FROM public.user_sessions WHERE id=:'sid')=0
+ AND (SELECT sign_count FROM fmr_mfa.credential WHERE user_id=:uid)=1
+ AND (SELECT consumed_at IS NULL FROM fmr_mfa.preauth_operation WHERE operation_id=:'op')
+ AND (SELECT count(*) FROM fmr_mfa.preauth_completion_receipt WHERE operation_id=:'op')=0
+ AND (SELECT count(*) FROM fmr_mfa.preauth_session_assurance WHERE operation_id=:'op')=0
+ ) AS unchanged \gset
+\if :unchanged
+\else
+ SELECT 1/0;
+\endif
+ROLLBACK TO SAVEPOINT fixture_state;
+RELEASE SAVEPOINT fixture_state;
 ROLLBACK;
 \echo ADM06D2C4_FINALIZER_ATOMIC_STORAGE_VERIFIED
 \echo ADM06D2C4_FINALIZER_ROLLBACK_VERIFIED
 \echo ADM06D2C4_FINALIZER_PER_WRITE_ROLLBACK_VERIFIED
+
+\echo ADM06D2C4_EXPIRED_CLAIM_FINALIZATION_DENIED_VERIFIED
+\echo ADM06D2C4_RESTORED_AUTHORITY_FINALIZATION_DENIED_VERIFIED
