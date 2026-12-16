@@ -1,0 +1,77 @@
+name: SEC-DEP-01 dependency evidence
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - '.github/workflows/sec-dep-01-evidence.yml'
+permissions:
+  contents: read
+jobs:
+  evidence:
+    if: github.head_ref == 'security/sec-dep-01-semver' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Resolve exact patches and verify minimal lockfile diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/sec-dep-01"
+          for side in backend frontend; do
+            if [ "$side" = backend ]; then version=7.8.6; old=7.8.5; else version=6.3.2; old=6.3.1; fi
+            (
+              cd "$side"
+              npm view "semver@$version" --registry=https://registry.npmjs.org --json > "$RUNNER_TEMP/sec-dep-01/$side-registry.json"
+              cp package-lock.json "$RUNNER_TEMP/sec-dep-01/$side-original.json"
+              export version old side
+              node <<'NODE'
+          const fs=require('node:fs'),assert=require('node:assert/strict');
+          const {version,old,side,RUNNER_TEMP}=process.env;
+          const meta=JSON.parse(fs.readFileSync(RUNNER_TEMP+'/sec-dep-01/'+side+'-registry.json'));
+          assert.equal(meta.name,'semver');assert.equal(meta.version,version);
+          assert.equal(meta.dist.tarball,'https://registry.npmjs.org/semver/-/semver-'+version+'.tgz');
+          assert.match(meta.dist.integrity,/^sha512-[A-Za-z0-9+/]+={0,2}$/);
+          assert.equal(Object.keys(meta.dependencies||{}).length,0);
+          const lock=JSON.parse(fs.readFileSync('package-lock.json'));
+          const entry=lock.packages['node_modules/semver'];
+          assert.equal(entry.version,old);
+          assert.deepEqual(Object.keys(lock.packages).filter(k=>k.endsWith('/semver')),['node_modules/semver']);
+          entry.version=version;entry.resolved=meta.dist.tarball;entry.integrity=meta.dist.integrity;
+          if(meta.engines)entry.engines=meta.engines;else delete entry.engines;
+          if(meta.bin)entry.bin=meta.bin;
+          fs.writeFileSync('package-lock.json',JSON.stringify(lock,null,2)+'\n');
+          console.log('SEC_DEP_01_REGISTRY_ENTRY '+side+' '+JSON.stringify(entry));
+          NODE
+              npm ci --ignore-scripts --registry=https://registry.npmjs.org
+              node -e 'const a=require("node:assert/strict");a.equal(require("semver/package.json").version,process.env.version)'
+              npm audit --audit-level=moderate --registry=https://registry.npmjs.org
+              node <<'NODE'
+          const fs=require('node:fs'),assert=require('node:assert/strict');
+          const {side,RUNNER_TEMP}=process.env;
+          const before=JSON.parse(fs.readFileSync(RUNNER_TEMP+'/sec-dep-01/'+side+'-original.json'));
+          const after=JSON.parse(fs.readFileSync('package-lock.json'));
+          const entry=after.packages['node_modules/semver'];
+          after.packages['node_modules/semver']=before.packages['node_modules/semver'];
+          assert.deepEqual(after,before);
+          console.log('SEC_DEP_01_ONLY_SEMVER_CHANGED '+side+' '+entry.version);
+          NODE
+              cp package-lock.json "$RUNNER_TEMP/sec-dep-01/$side-package-lock.json"
+            )
+          done
+          git diff --exit-code -- backend/package.json frontend/package.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sec-dep-01-lockfile-evidence
+          path: |
+            ${{ runner.temp }}/sec-dep-01/backend-package-lock.json
+            ${{ runner.temp }}/sec-dep-01/frontend-package-lock.json
+            ${{ runner.temp }}/sec-dep-01/backend-registry.json
+            ${{ runner.temp }}/sec-dep-01/frontend-registry.json
+          if-no-files-found: error
+          retention-days: 7
