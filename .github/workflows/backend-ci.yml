@@ -434,6 +434,88 @@ jobs:
           ALTER ROLE fleet_master_preauth_claim_ci LOGIN PASSWORD 'ci_only_preauth_claim';
           GRANT CONNECT ON DATABASE fleet_master_assignment_test TO fleet_master_preauth_issuer_ci,fleet_master_preauth_claim_ci;
           SQL
+          # Catalog-wide effective ACL audit; no privilege changes or production connections.
+          docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 <<'SQL' | tee "$RUNNER_TEMP/preauth-acl.log"
+          BEGIN READ ONLY;
+          DO $audit$
+          DECLARE
+            r record;
+            unexpected text;
+            expected text[];
+            actual text[];
+          BEGIN
+            IF current_database()<>'fleet_master_assignment_test' OR session_user<>'postgres' THEN
+              RAISE EXCEPTION 'Disposable preauth ACL audit only';
+            END IF;
+            FOR r IN SELECT * FROM pg_roles WHERE rolname IN ('fleet_master_preauth_issuer_ci','fleet_master_preauth_claim_ci') LOOP
+              IF NOT r.rolcanlogin OR r.rolsuper OR r.rolinherit OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls
+                 OR EXISTS (SELECT 1 FROM pg_roles p WHERE p.oid<>r.oid AND pg_has_role(r.oid,p.oid,'MEMBER'))
+                 OR has_database_privilege(r.oid,current_database(),'CREATE')
+                 OR NOT has_database_privilege(r.oid,current_database(),'CONNECT') THEN
+                RAISE EXCEPTION 'Unsafe role or database privileges: %',r.rolname;
+              END IF;
+              SELECT string_agg(n.nspname,', ' ORDER BY n.nspname) INTO unexpected
+              FROM pg_namespace n WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname<>'information_schema'
+              AND has_schema_privilege(r.oid,n.oid,'CREATE');
+              IF unexpected IS NOT NULL THEN RAISE EXCEPTION 'Unexpected schema CREATE for %: %',r.rolname,unexpected; END IF;
+              SELECT string_agg(format('%I.%I',n.nspname,c.relname),', ' ORDER BY n.nspname,c.relname) INTO unexpected
+              FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+              WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname<>'information_schema'
+              AND CASE WHEN c.relkind='S' THEN has_sequence_privilege(r.oid,c.oid,'USAGE,SELECT,UPDATE')
+                       WHEN c.relkind IN ('r','p','v','m','f') THEN
+                         has_table_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                         OR has_any_column_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
+                       ELSE false END;
+              IF unexpected IS NOT NULL THEN RAISE EXCEPTION 'Unexpected relation or sequence access for %: %',r.rolname,unexpected; END IF;
+              IF r.rolname='fleet_master_preauth_issuer_ci' THEN
+                expected:=ARRAY['issue_preauth','preauth_password_snapshot'];
+              ELSE
+                expected:=ARRAY['claim_preauth','preauth_claim_identity'];
+              END IF;
+              SELECT coalesce(array_agg(p.proname::text ORDER BY p.proname),ARRAY[]::text[]) INTO actual
+              FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+              WHERE n.nspname='fmr_mfa' AND has_function_privilege(r.oid,p.oid,'EXECUTE')
+              AND has_schema_privilege(r.oid,n.oid,'USAGE');
+              IF actual IS DISTINCT FROM expected THEN RAISE EXCEPTION 'Unexpected MFA execution set for %: %',r.rolname,actual; END IF;
+              SELECT string_agg(p.oid::regprocedure::text,', ' ORDER BY p.oid) INTO unexpected
+              FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+              WHERE n.nspname NOT IN ('pg_catalog','information_schema','fmr_mfa')
+              AND n.nspname NOT LIKE 'pg_%' AND p.prosecdef
+              AND has_schema_privilege(r.oid,n.oid,'USAGE') AND has_function_privilege(r.oid,p.oid,'EXECUTE');
+              IF unexpected IS NOT NULL THEN RAISE EXCEPTION 'Unexpected external definer execution for %: %',r.rolname,unexpected; END IF;
+              RAISE NOTICE 'Effective role % MFA execute: %',r.rolname,actual;
+            END LOOP;
+            IF (SELECT count(*) FROM pg_roles WHERE rolname IN ('fleet_master_preauth_issuer_ci','fleet_master_preauth_claim_ci'))<>2 THEN
+              RAISE EXCEPTION 'Missing preauth role';
+            END IF;
+            FOR r IN
+              SELECT p.oid,p.proname,p.prosecdef,p.proconfig,o.rolname AS owner,o.rolcanlogin,o.rolsuper,o.rolbypassrls,p.proacl,p.proowner
+              FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN pg_roles o ON o.oid=p.proowner
+              WHERE n.nspname='fmr_mfa' AND p.proname IN ('issue_preauth','claim_preauth','preauth_claim_identity','preauth_password_matches','preauth_password_snapshot')
+            LOOP
+              IF NOT r.prosecdef OR r.rolcanlogin OR r.rolsuper OR r.rolbypassrls
+                 OR r.owner<>CASE WHEN r.proname IN ('preauth_password_matches','preauth_password_snapshot') THEN 'fleet_master_preauth_password_owner' ELSE 'fleet_master_mfa_owner' END
+                 OR NOT coalesce(r.proconfig @> ARRAY['search_path=pg_catalog, pg_temp'],false)
+                 OR EXISTS (SELECT 1 FROM aclexplode(coalesce(r.proacl,acldefault('f',r.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+                RAISE EXCEPTION 'Unsafe preauth function owner, search path or PUBLIC execution: %',r.oid::regprocedure;
+              END IF;
+            END LOOP;
+            IF (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='fmr_mfa'
+                AND p.proname IN ('issue_preauth','claim_preauth','preauth_claim_identity','preauth_password_matches','preauth_password_snapshot'))<>5 THEN
+              RAISE EXCEPTION 'Missing or overloaded preauth function';
+            END IF;
+          END $audit$;
+          -- Emit effective user-schema routine inventory, including non-definer routines.
+          SELECT r.rolname,n.nspname,p.oid::regprocedure AS routine,p.prosecdef
+          FROM pg_roles r CROSS JOIN pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+          WHERE r.rolname IN ('fleet_master_preauth_issuer_ci','fleet_master_preauth_claim_ci')
+          AND n.nspname NOT LIKE 'pg_%' AND n.nspname<>'information_schema'
+          AND has_schema_privilege(r.oid,n.oid,'USAGE') AND has_function_privilege(r.oid,p.oid,'EXECUTE')
+          ORDER BY r.rolname,n.nspname,routine;
+          ROLLBACK;
+          \echo ADM06D2C2_EFFECTIVE_ACL_VERIFIED
+          SQL
+          grep -Fx ADM06D2C2_EFFECTIVE_ACL_VERIFIED "$RUNNER_TEMP/preauth-acl.log"
           docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 < database/test-fixtures/adm-06d2c2-capacity-check.sql | tee "$RUNNER_TEMP/preauth-capacity.log"
           for marker in EXPIRED_CLAIM_DENIED GLOBAL_CAPACITY_BOUNDARY RETENTION_CAPACITY_FENCE CAPACITY_FIXTURE_ROLLBACK; do
             grep -Fx "ADM06D2C2_${marker}_VERIFIED" "$RUNNER_TEMP/preauth-capacity.log"
