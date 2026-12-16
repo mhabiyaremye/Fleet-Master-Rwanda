@@ -60,6 +60,151 @@ SELECT (
 \else
  SELECT 1/0;
 \endif
+
+-- Exercise transactional failure recovery at each write in the synthetic
+-- fixture only. The function and all triggers disappear with this rollback.
+CREATE FUNCTION fmr_mfa.c4_fixture_abort() RETURNS trigger
+ LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $fault$
+BEGIN
+ RAISE EXCEPTION 'Synthetic finalizer write failure' USING ERRCODE='P4091';
+END $fault$;
+REVOKE ALL ON FUNCTION fmr_mfa.c4_fixture_abort() FROM PUBLIC;
+
+SAVEPOINT fixture_fault;
+CREATE TRIGGER c4_fixture_abort AFTER UPDATE ON fmr_mfa.credential
+ FOR EACH ROW EXECUTE FUNCTION fmr_mfa.c4_fixture_abort();
+SET SESSION AUTHORIZATION fleet_master_preauth_final_ci;
+\set ON_ERROR_STOP off
+SELECT fmr_mfa.finalize_preauth(:'op',decode(:'claim','hex'),decode(:'challenge','hex'),decode(:'cred','hex'),decode(:'keyhash','hex'),1,2,:'sid',:'version',decode(:'digest','hex'));
+\set fixture_error :SQLSTATE
+\set ON_ERROR_STOP on
+ROLLBACK TO SAVEPOINT fixture_fault;
+SELECT :'fixture_error'='P4091' AS injected_failure \gset
+\if :injected_failure
+\else
+ SELECT 1/0;
+\endif
+SELECT (
+ (SELECT count(*) FROM public.user_sessions WHERE id=:'sid')=0
+ AND (SELECT sign_count FROM fmr_mfa.credential WHERE user_id=:uid)=1
+ AND (SELECT consumed_at IS NULL FROM fmr_mfa.preauth_operation WHERE operation_id=:'op')
+ AND (SELECT count(*) FROM fmr_mfa.preauth_completion_receipt WHERE operation_id=:'op')=0
+ AND (SELECT count(*) FROM fmr_mfa.preauth_session_assurance WHERE operation_id=:'op')=0
+ ) AS fault_rolled_back \gset
+\if :fault_rolled_back
+\else
+ SELECT 1/0;
+\endif
+RELEASE SAVEPOINT fixture_fault;
+
+SAVEPOINT fixture_fault;
+CREATE TRIGGER c4_fixture_abort AFTER UPDATE ON fmr_mfa.preauth_operation
+ FOR EACH ROW EXECUTE FUNCTION fmr_mfa.c4_fixture_abort();
+SET SESSION AUTHORIZATION fleet_master_preauth_final_ci;
+\set ON_ERROR_STOP off
+SELECT fmr_mfa.finalize_preauth(:'op',decode(:'claim','hex'),decode(:'challenge','hex'),decode(:'cred','hex'),decode(:'keyhash','hex'),1,2,:'sid',:'version',decode(:'digest','hex'));
+\set fixture_error :SQLSTATE
+\set ON_ERROR_STOP on
+ROLLBACK TO SAVEPOINT fixture_fault;
+SELECT :'fixture_error'='P4091' AS injected_failure \gset
+\if :injected_failure
+\else
+ SELECT 1/0;
+\endif
+SELECT (
+ (SELECT count(*) FROM public.user_sessions WHERE id=:'sid')=0
+ AND (SELECT sign_count FROM fmr_mfa.credential WHERE user_id=:uid)=1
+ AND (SELECT consumed_at IS NULL FROM fmr_mfa.preauth_operation WHERE operation_id=:'op')
+ AND (SELECT count(*) FROM fmr_mfa.preauth_completion_receipt WHERE operation_id=:'op')=0
+ AND (SELECT count(*) FROM fmr_mfa.preauth_session_assurance WHERE operation_id=:'op')=0
+ ) AS fault_rolled_back \gset
+\if :fault_rolled_back
+\else
+ SELECT 1/0;
+\endif
+RELEASE SAVEPOINT fixture_fault;
+
+SAVEPOINT fixture_fault;
+CREATE TRIGGER c4_fixture_abort AFTER INSERT ON public.user_sessions
+ FOR EACH ROW EXECUTE FUNCTION fmr_mfa.c4_fixture_abort();
+SET SESSION AUTHORIZATION fleet_master_preauth_final_ci;
+\set ON_ERROR_STOP off
+SELECT fmr_mfa.finalize_preauth(:'op',decode(:'claim','hex'),decode(:'challenge','hex'),decode(:'cred','hex'),decode(:'keyhash','hex'),1,2,:'sid',:'version',decode(:'digest','hex'));
+\set fixture_error :SQLSTATE
+\set ON_ERROR_STOP on
+ROLLBACK TO SAVEPOINT fixture_fault;
+SELECT :'fixture_error'='P4091' AS injected_failure \gset
+\if :injected_failure
+\else
+ SELECT 1/0;
+\endif
+SELECT (
+ (SELECT count(*) FROM public.user_sessions WHERE id=:'sid')=0
+ AND (SELECT sign_count FROM fmr_mfa.credential WHERE user_id=:uid)=1
+ AND (SELECT consumed_at IS NULL FROM fmr_mfa.preauth_operation WHERE operation_id=:'op')
+ AND (SELECT count(*) FROM fmr_mfa.preauth_completion_receipt WHERE operation_id=:'op')=0
+ AND (SELECT count(*) FROM fmr_mfa.preauth_session_assurance WHERE operation_id=:'op')=0
+ ) AS fault_rolled_back \gset
+\if :fault_rolled_back
+\else
+ SELECT 1/0;
+\endif
+RELEASE SAVEPOINT fixture_fault;
+
+SAVEPOINT fixture_fault;
+CREATE TRIGGER c4_fixture_abort AFTER INSERT ON fmr_mfa.preauth_completion_receipt
+ FOR EACH ROW EXECUTE FUNCTION fmr_mfa.c4_fixture_abort();
+SET SESSION AUTHORIZATION fleet_master_preauth_final_ci;
+\set ON_ERROR_STOP off
+SELECT fmr_mfa.finalize_preauth(:'op',decode(:'claim','hex'),decode(:'challenge','hex'),decode(:'cred','hex'),decode(:'keyhash','hex'),1,2,:'sid',:'version',decode(:'digest','hex'));
+\set fixture_error :SQLSTATE
+\set ON_ERROR_STOP on
+ROLLBACK TO SAVEPOINT fixture_fault;
+SELECT :'fixture_error'='P4091' AS injected_failure \gset
+\if :injected_failure
+\else
+ SELECT 1/0;
+\endif
+SELECT (
+ (SELECT count(*) FROM public.user_sessions WHERE id=:'sid')=0
+ AND (SELECT sign_count FROM fmr_mfa.credential WHERE user_id=:uid)=1
+ AND (SELECT consumed_at IS NULL FROM fmr_mfa.preauth_operation WHERE operation_id=:'op')
+ AND (SELECT count(*) FROM fmr_mfa.preauth_completion_receipt WHERE operation_id=:'op')=0
+ AND (SELECT count(*) FROM fmr_mfa.preauth_session_assurance WHERE operation_id=:'op')=0
+ ) AS fault_rolled_back \gset
+\if :fault_rolled_back
+\else
+ SELECT 1/0;
+\endif
+RELEASE SAVEPOINT fixture_fault;
+
+SAVEPOINT fixture_fault;
+CREATE TRIGGER c4_fixture_abort AFTER INSERT ON fmr_mfa.preauth_session_assurance
+ FOR EACH ROW EXECUTE FUNCTION fmr_mfa.c4_fixture_abort();
+SET SESSION AUTHORIZATION fleet_master_preauth_final_ci;
+\set ON_ERROR_STOP off
+SELECT fmr_mfa.finalize_preauth(:'op',decode(:'claim','hex'),decode(:'challenge','hex'),decode(:'cred','hex'),decode(:'keyhash','hex'),1,2,:'sid',:'version',decode(:'digest','hex'));
+\set fixture_error :SQLSTATE
+\set ON_ERROR_STOP on
+ROLLBACK TO SAVEPOINT fixture_fault;
+SELECT :'fixture_error'='P4091' AS injected_failure \gset
+\if :injected_failure
+\else
+ SELECT 1/0;
+\endif
+SELECT (
+ (SELECT count(*) FROM public.user_sessions WHERE id=:'sid')=0
+ AND (SELECT sign_count FROM fmr_mfa.credential WHERE user_id=:uid)=1
+ AND (SELECT consumed_at IS NULL FROM fmr_mfa.preauth_operation WHERE operation_id=:'op')
+ AND (SELECT count(*) FROM fmr_mfa.preauth_completion_receipt WHERE operation_id=:'op')=0
+ AND (SELECT count(*) FROM fmr_mfa.preauth_session_assurance WHERE operation_id=:'op')=0
+ ) AS fault_rolled_back \gset
+\if :fault_rolled_back
+\else
+ SELECT 1/0;
+\endif
+RELEASE SAVEPOINT fixture_fault;
 ROLLBACK;
 \echo ADM06D2C4_FINALIZER_ATOMIC_STORAGE_VERIFIED
 \echo ADM06D2C4_FINALIZER_ROLLBACK_VERIFIED
+\echo ADM06D2C4_FINALIZER_PER_WRITE_ROLLBACK_VERIFIED

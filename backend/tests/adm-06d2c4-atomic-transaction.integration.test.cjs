@@ -63,3 +63,28 @@ test("ADM06D2C4 real PostgreSQL commit acknowledgement loss fails closed without
  });
  console.log("ADM06D2C4_TRANSACTION_UNCERTAINTY_VERIFIED");
 });
+
+test("ADM06D2C4 bounded lock contention rolls back without affecting another transaction",{timeout:20000},async()=>{
+ await fixture(async({pool,id,observe})=>{
+  const locker=await pool.connect();
+  try{
+   await locker.query("BEGIN");
+   await locker.query("SELECT organization_id FROM public.organizations WHERE organization_id=$1 FOR UPDATE",[id]);
+   let calls=0;
+   const result=await runAtomicTransaction(pool,async c=>{
+    calls++;
+    await c.query("UPDATE public.organizations SET display_name=$1 WHERE organization_id=$2",["Must remain uncommitted",id]);
+    return "not deliverable";
+   },{reportUncertain:true});
+   assert.deepEqual(result,{status:"unavailable"});
+   assert.equal(calls,1);
+   assert.equal(await observe(),"Atomic fixture initial");
+   await locker.query("UPDATE public.organizations SET display_name=$1 WHERE organization_id=$2",["Independent confirmed change",id]);
+   await locker.query("COMMIT");
+   assert.equal(await observe(),"Independent confirmed change");
+  }finally{
+   try{await locker.query("ROLLBACK");}finally{locker.release();}
+  }
+ });
+ console.log("ADM06D2C4_LOCK_CONTENTION_ROLLBACK_VERIFIED");
+});

@@ -70,3 +70,19 @@ fixture inputs, not the full administrator login UI. Concurrent claim races,
 expiry/ABA, per-write injected failures, rotation, process loss and all C5
 consumer gates still require review. No production grants, deployment, merge
 or B5 change. CI evidence is pending for this candidate.
+
+## Acceptance checkpoint — 16 December 2026
+
+Backend CI #527 and Frontend CI #507 passed at 0c4211bec91a1ef8d71baf5d7e008703b84825d8.
+The raw backend log contained all 10 C4 markers, 19 C2/C3 markers and 53
+mandatory negative-control executions with the existing suite counts retained.
+The three browser test cases cover five scenarios. This is scoped evidence,
+not complete mandatory privileged MFA consumer enforcement.
+
+The next candidate adds failure-injection witnesses at all five finalizer
+writes and a real PostgreSQL lock-contention rollback test on an inert fixture.
+The injection function and triggers exist only inside a rolled-back disposable
+SQL transaction; no grant or production migration is added. New CI evidence
+is pending. This does not yet establish concurrent finalizer races, expiry
+during authority locking, all authority-generation changes, session rotation
+or process-loss behavior. C5 consumer enforcement and release gates remain open.
