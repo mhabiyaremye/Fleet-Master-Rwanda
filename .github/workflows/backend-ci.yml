@@ -428,9 +428,18 @@ jobs:
           GRANT USAGE ON SCHEMA fmr_mfa TO fleet_master_enrollment_issuer_ci;
           GRANT EXECUTE ON FUNCTION fmr_mfa.issue_enrollment_bootstrap(bytea,uuid,bytea),fmr_mfa.cleanup_expired_enrollment(bytea,uuid,bytea) TO fleet_master_enrollment_issuer_ci;
           SQL
+          docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 < database/test-fixtures/adm-06d2c2-preauth.sql
+          docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 <<'SQL'
+          ALTER ROLE fleet_master_preauth_issuer_ci LOGIN PASSWORD 'ci_only_preauth_issuer';
+          ALTER ROLE fleet_master_preauth_claim_ci LOGIN PASSWORD 'ci_only_preauth_claim';
+          GRANT CONNECT ON DATABASE fleet_master_assignment_test TO fleet_master_preauth_issuer_ci,fleet_master_preauth_claim_ci;
+          SQL
           npm run test:legacy | tee -a "$RUNNER_TEMP/backend-tests.tap"
           node ../scripts/assert-test-results.cjs "$RUNNER_TEMP/backend-tests.tap"
           grep -F 'ADM06D2B2_POSTGRES_CHROMIUM_ENROLLMENT_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
+          grep -F 'ADM06D2C2_CAPABILITY_BOUNDARY_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
+          grep -F 'ADM06D2C2_PASSWORD_TENANT_NO_SESSION_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
+          grep -F 'ADM06D2C2_ATOMIC_CLAIM_REPLAY_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
 
       - name: Verify tenant responsive screenshot set
         run: |
