@@ -20,6 +20,7 @@ const integrationSuites = {
   "adm-06c": { file: "tests/adm-06c-recovery.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_ADM06A_INTEGRATION: "1", RUN_ADM06C_INTEGRATION: "1" } },
   "adm-06d1": { file: "tests/adm-06d1-step-up.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_ADM06A_INTEGRATION: "1", RUN_ADM06D1_INTEGRATION: "1" } },
   "adm-06d2b2": { file: "tests/adm-06d2b2-enrollment.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_ADM06A_INTEGRATION: "1", RUN_ADM06D1_INTEGRATION: "1", RUN_ADM06D2B2_INTEGRATION: "1" } },
+  "adm-06d2c2": { file: "tests/adm-06d2c2-preauth.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_ADM06A_INTEGRATION: "1", RUN_ADM06D1_INTEGRATION: "1", RUN_ADM06D2C2_INTEGRATION: "1" } },
   "product-03b": { file: "tests/product-03b-membership.integration.test.cjs", database: "fleet_master_product03b_test", environment: { RUN_PRODUCT03B_INTEGRATION: "1" } },
   "tenant-api": { file: "tests/tenant-api.integration.test.cjs", database: "fleet_master_assignment_test", environment: { RUN_TENANT_API_INTEGRATION: "1" } },
   administration: {
