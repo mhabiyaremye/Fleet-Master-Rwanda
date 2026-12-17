@@ -61,6 +61,7 @@ after(async()=>{try{
  await Promise.all([executor.end(),rival.end(),runtime.end()]);
  if(verified&&orgs.length){
   await owner.query("DELETE FROM fmr_onboarding.invitation_delivery WHERE organization_id=ANY($1::bigint[])",[orgs]);
+  await owner.query("DELETE FROM fmr_onboarding.email_challenges WHERE organization_id=ANY($1::bigint[])",[orgs]);
   await owner.query("DELETE FROM fmr_onboarding.identity_verifications WHERE organization_id=ANY($1::bigint[])",[orgs]);
   await owner.query("DELETE FROM fmr_onboarding.invitations WHERE organization_id=ANY($1::bigint[])",[orgs]);
   await owner.query("DELETE FROM fmr_membership.decisions WHERE organization_id=ANY($1::bigint[])",[orgs]);
@@ -370,4 +371,65 @@ test("ADMIN invitation issuance and encrypted delivery are atomic with scope-bou
   await assert.rejects(runtime.query("SELECT fmr_onboarding.enqueue_invitation(NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL)"),e=>e.code==="42501");
   console.log("ADMIN_ONBOARDING_ENCRYPTED_DELIVERY_OUTBOX_VERIFIED");
  }finally{await p.end();}
+});
+
+test("ADMIN separate one-time email challenge activates a new global identity and preserves pending tenant approval",async()=>{
+ const {issueTenantInvitation}=require("../src/modules/accounts/tenant-invitation-issue.cjs");
+ const {registerInvitedEmployee}=require("../src/modules/accounts/tenant-invitation-register.cjs");
+ const {issueEmailChallenge,consumeEmailChallenge}=require("../src/modules/accounts/tenant-email-challenge.cjs");
+ const {invitationDigest}=require("../src/modules/accounts/tenant-invitation-credential.cjs");
+ const inv=new Pool({...config,user:"fleet_master_invitation_executor",password:"ci_only_invitation_executor",max:1});
+ const reg=new Pool({...config,user:"fleet_master_invite_register_executor",password:"ci_only_invite_register_executor",max:1});
+ const issue=new Pool({...config,user:"fleet_master_email_challenge_issuer",password:"ci_only_email_challenge_issuer",max:2});
+ const consume=new Pool({...config,user:"fleet_master_email_challenge_consumer",password:"ci_only_email_challenge_consumer",max:2});
+ const denied={ok:false,code:"EMAIL_CHALLENGE_DENIED"};
+ async function create(suffix){
+  const email=tag+"-email-"+suffix+"@example.invalid";
+  const i=await issueTenantInvitation(inv,secret,token(admin),{email,employeeId:"EMAIL-"+suffix+"-"+tag,role:"Driver"});assert.equal(i.ok,true);
+  const registered=await registerInvitedEmployee(reg,{invitationId:i.invitationId,secret:i.secret,firstname:"Email",lastname:"Synthetic",password:randomBytes(24).toString("base64url")});
+  const accounts=await rows("SELECT id FROM public.users WHERE email=$1",[email]);for(const a of accounts)users.push(a.id);
+  assert.equal(registered.ok,true);assert.equal(accounts.length,1);
+  return {scope:{organizationId:A,invitationId:i.invitationId},user:accounts[0].id,membershipId:registered.membershipId,email,invitationSecret:i.secret};
+ }
+ const claim=c=>({challengeId:c.challengeId,secret:c.secret});
+ try{
+  const a=await create("valid");
+  assert.deepEqual(await issueEmailChallenge(issue,{...a.scope,organizationId:B}),denied);
+  const issued=await Promise.all([issueEmailChallenge(issue,a.scope),issueEmailChallenge(issue,a.scope)]);
+  assert.equal(issued.filter(r=>r.ok).length,1);
+  const c=issued.find(r=>r.ok);assert.equal(c.email,a.email);assert.notEqual(c.secret,a.invitationSecret);
+  const stored=(await rows("SELECT credential_digest,consumed_at,expires_at=issued_at+interval '10 minutes' AS ttl FROM fmr_onboarding.email_challenges WHERE challenge_id=$1",[c.challengeId]))[0];
+  assert.deepEqual(stored,{credential_digest:invitationDigest(c.secret),consumed_at:null,ttl:true});
+  assert.deepEqual(await consumeEmailChallenge(consume,{...claim(c),organizationId:B}),denied);
+  assert.deepEqual(await consumeEmailChallenge(consume,{challengeId:c.challengeId,secret:a.invitationSecret}),denied);
+  assert.deepEqual(await consumeEmailChallenge(consume,{challengeId:c.challengeId,secret:randomBytes(32).toString("base64url")}),denied);
+  const race=await Promise.all([consumeEmailChallenge(consume,claim(c)),consumeEmailChallenge(consume,claim(c))]);
+  assert.equal(race.filter(r=>r.ok).length,1);assert.deepEqual(race.find(r=>!r.ok),denied);
+  assert.deepEqual(race.find(r=>r.ok),{ok:true,organizationId:A,membershipId:a.membershipId,accountStatus:"approved",membershipStatus:"pending"});
+  assert.equal((await rows("SELECT status FROM public.users WHERE id=$1",[a.user]))[0].status,"approved");
+  assert.equal((await get({org:A,id:a.membershipId})).status,"pending");
+  assert.ok((await rows("SELECT consumed_at FROM fmr_onboarding.email_challenges WHERE challenge_id=$1",[c.challengeId]))[0].consumed_at);
+  assert.equal((await rows("SELECT count(*)::int n FROM fmr_onboarding.identity_verifications WHERE proof_id=$1 AND user_id=$2",[c.challengeId,a.user]))[0].n,1);
+  assert.equal((await rows("SELECT count(*)::int n FROM public.user_sessions WHERE user_id=$1",[a.user]))[0].n,0);
+  assert.deepEqual(await consumeEmailChallenge(consume,claim(c)),denied);
+  assert.deepEqual(await issueEmailChallenge(issue,a.scope),denied);
+  assert.equal((await decideTenantMembership(executor,secret,token(admin),a.membershipId,{action:"approve",role:"Driver"})).ok,true);
+  const b=await create("expired"),expired=await issueEmailChallenge(issue,b.scope);assert.equal(expired.ok,true);
+  await owner.query("UPDATE fmr_onboarding.email_challenges SET issued_at=statement_timestamp()-interval '11 minutes',expires_at=statement_timestamp()-interval '1 minute' WHERE challenge_id=$1",[expired.challengeId]);
+  assert.deepEqual(await consumeEmailChallenge(consume,claim(expired)),denied);
+  assert.equal((await rows("SELECT status FROM public.users WHERE id=$1",[b.user]))[0].status,"pending");
+  const d=await create("revoked"),revoked=await issueEmailChallenge(issue,d.scope);assert.equal(revoked.ok,true);
+  await owner.query("UPDATE fmr_onboarding.email_challenges SET revoked_at=clock_timestamp() WHERE challenge_id=$1",[revoked.challengeId]);
+  assert.deepEqual(await consumeEmailChallenge(consume,claim(revoked)),denied);
+  assert.equal((await rows("SELECT status FROM public.users WHERE id=$1",[d.user]))[0].status,"pending");
+  for(const p of [issue,consume]){
+   await assert.rejects(p.query("SELECT * FROM fmr_onboarding.email_challenges"),e=>e.code==="42501");
+   await assert.rejects(p.query("UPDATE public.users SET status='approved'"),e=>e.code==="42501");
+   await assert.rejects(p.query("SET ROLE fleet_master_email_challenge_owner"),e=>e.code==="42501");
+  }
+  await assert.rejects(issue.query("SELECT fmr_onboarding.consume_email_challenge(NULL,NULL)"),e=>e.code==="42501");
+  await assert.rejects(consume.query("SELECT fmr_onboarding.issue_email_challenge(NULL,NULL,NULL,NULL)"),e=>e.code==="42501");
+  await assert.rejects(runtime.query("SELECT fmr_onboarding.consume_email_challenge(NULL,NULL)"),e=>e.code==="42501");
+  console.log("ADMIN_ONBOARDING_ONE_TIME_EMAIL_CHALLENGE_VERIFIED");
+ }finally{await Promise.all([inv.end(),reg.end(),issue.end(),consume.end()]);}
 });
