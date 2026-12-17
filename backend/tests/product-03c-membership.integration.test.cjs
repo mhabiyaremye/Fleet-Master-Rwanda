@@ -60,6 +60,7 @@ before(async()=>{
 after(async()=>{try{
  await Promise.all([executor.end(),rival.end(),runtime.end()]);
  if(verified&&orgs.length){
+  await owner.query("DELETE FROM fmr_onboarding.identity_verifications WHERE organization_id=ANY($1::bigint[])",[orgs]);
   await owner.query("DELETE FROM fmr_onboarding.invitations WHERE organization_id=ANY($1::bigint[])",[orgs]);
   await owner.query("DELETE FROM fmr_membership.decisions WHERE organization_id=ANY($1::bigint[])",[orgs]);
   await owner.query("DELETE FROM public.user_sessions WHERE organization_id=ANY($1::bigint[])",[orgs]);
@@ -291,4 +292,44 @@ test("ADMIN new employee registration atomically creates pending identity and me
   await assert.rejects(runtime.query("SELECT fmr_onboarding.register_new(NULL,NULL,NULL,NULL,NULL)"),e=>e.code==="42501");
   console.log("ADMIN_ONBOARDING_NEW_ACCOUNT_REGISTRATION_VERIFIED");
  }finally{await Promise.all([issuerPool.end(),registerPool.end()]);}
+});
+
+test("ADMIN trusted synthetic identity verification activates only the registered global account and leaves membership pending",async()=>{
+ const {issueTenantInvitation}=require("../src/modules/accounts/tenant-invitation-issue.cjs");
+ const {registerInvitedEmployee}=require("../src/modules/accounts/tenant-invitation-register.cjs");
+ const {activateVerifiedIdentity}=require("../src/modules/accounts/tenant-identity-activation.cjs");
+ const issuerPool=new Pool({...config,user:"fleet_master_invitation_executor",password:"ci_only_invitation_executor",max:1});
+ const registerPool=new Pool({...config,user:"fleet_master_invite_register_executor",password:"ci_only_invite_register_executor",max:1});
+ const verifyPool=new Pool({...config,user:"fleet_master_identity_verify_executor",password:"ci_only_identity_verify_executor",max:2});
+ const key=randomBytes(48),wrongKey=randomBytes(48),denied={ok:false,code:"IDENTITY_VERIFICATION_DENIED"};
+ try{
+  const email=tag+"-verified-new@example.invalid",employeeId="VERIFY-"+tag;
+  const invitation=await issueTenantInvitation(issuerPool,secret,token(admin),{email,employeeId,role:"Driver"});assert.equal(invitation.ok,true);
+  const registered=await registerInvitedEmployee(registerPool,{invitationId:invitation.invitationId,secret:invitation.secret,firstname:"Verified",lastname:"Synthetic",password:randomBytes(24).toString("base64url")});
+  const accounts=await rows("SELECT id,status,role,employee_id FROM public.users WHERE email=$1",[email]);for(const row of accounts)users.push(row.id);
+  assert.equal(registered.ok,true);assert.equal(accounts.length,1);
+  const user=accounts[0].id;
+  const now=Math.floor(Date.now()/1000);
+  const claims={iss:"fmr-disposable-identity-verifier",aud:"fmr-disposable-new-account-activation",jti:randomUUID(),sub:String(user),iat:now,exp:now+180,invitationId:invitation.invitationId,organizationId:A,membershipId:registered.membershipId,email,emailVerified:true};
+  const sign=(changes={},signingKey=key)=>jwt.sign({...claims,...changes},signingKey,{algorithm:"HS256"});
+  const verify=(proof)=>activateVerifiedIdentity(verifyPool,key,proof);
+  assert.deepEqual(await verify(sign({},wrongKey)),denied);
+  for(const changes of [{emailVerified:false},{email:"other@example.invalid"},{organizationId:B},{membershipId:peer.id},{sub:String(peer.user)},{invitationId:randomUUID()},{iat:now-120,exp:now-1},{exp:now+600},{aud:"wrong-purpose"},{iss:"wrong-issuer"}])assert.deepEqual(await verify(sign(changes)),denied);
+  assert.equal((await rows("SELECT status FROM public.users WHERE id=$1",[user]))[0].status,"pending");
+  assert.deepEqual(await decideTenantMembership(executor,secret,token(admin),registered.membershipId,{action:"approve",role:"Driver"}),{ok:false,code:"MEMBERSHIP_STATE_CONFLICT"});
+  const signed=sign(),race=await Promise.all([verify(signed),verify(signed)]);
+  assert.equal(race.filter(x=>x.ok).length,1);assert.deepEqual(race.find(x=>!x.ok),denied);
+  assert.deepEqual(race.find(x=>x.ok),{ok:true,organizationId:A,membershipId:registered.membershipId,accountStatus:"approved",membershipStatus:"pending"});
+  assert.deepEqual((await rows("SELECT status,role,employee_id FROM public.users WHERE id=$1",[user]))[0],{status:"approved",role:null,employee_id:null});
+  assert.equal((await get({org:A,id:registered.membershipId})).status,"pending");
+  assert.deepEqual((await rows("SELECT proof_id::text,organization_id::text,membership_id::text,user_id FROM fmr_onboarding.identity_verifications WHERE invitation_id=$1",[invitation.invitationId]))[0],{proof_id:claims.jti,organization_id:A,membership_id:registered.membershipId,user_id:user});
+  assert.equal((await rows("SELECT count(*)::int n FROM public.user_sessions WHERE user_id=$1",[user]))[0].n,0);
+  assert.deepEqual(await verify(sign({jti:randomUUID()})),denied);
+  assert.equal((await decideTenantMembership(executor,secret,token(admin),registered.membershipId,{action:"approve",role:"Driver"})).ok,true);
+  assert.equal((await get({org:A,id:registered.membershipId})).status,"approved");
+  assert.equal((await rows("SELECT status FROM public.users WHERE id=$1",[peer.user]))[0].status,"approved");
+  for(const sql of ["SELECT * FROM fmr_onboarding.identity_verifications","SELECT password FROM public.users","UPDATE public.users SET status='approved'","SET ROLE fleet_master_identity_verify_owner"])await assert.rejects(verifyPool.query(sql),e=>e.code==="42501");
+  await assert.rejects(runtime.query("SELECT fmr_onboarding.activate_verified_identity(NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL)"),e=>e.code==="42501");
+  console.log("ADMIN_ONBOARDING_SYNTHETIC_IDENTITY_ACTIVATION_VERIFIED");
+ }finally{await Promise.all([issuerPool.end(),registerPool.end(),verifyPool.end()]);}
 });

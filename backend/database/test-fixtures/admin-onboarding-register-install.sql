@@ -5,6 +5,8 @@ BEGIN
  IF current_database()<>'fleet_master_assignment_test' OR session_user<>'postgres'
  OR current_setting('server_encoding')<>'UTF8' THEN RAISE EXCEPTION 'Disposable registration installation only'; END IF;
 END $guard$;
+ALTER TABLE fmr_onboarding.invitations ADD COLUMN registered_user_id integer REFERENCES public.users(id),
+ ADD CONSTRAINT invitation_registration_provenance CHECK (registered_user_id IS NULL OR accepted_membership_id IS NOT NULL);
 CREATE ROLE fleet_master_invite_register_owner NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
 CREATE ROLE fleet_master_invite_register_executor LOGIN PASSWORD 'ci_only_invite_register_executor' NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
 GRANT CONNECT ON DATABASE fleet_master_assignment_test TO fleet_master_invite_register_executor;
@@ -40,7 +42,7 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'Registration membership conflict' USING ERRCODE='FM001'; END IF;
  v_at:=clock_timestamp();
  IF v.expires_at<=v_at THEN RAISE EXCEPTION 'Invitation expired during registration' USING ERRCODE='FM001'; END IF;
- UPDATE fmr_onboarding.invitations SET accepted_at=v_at,accepted_membership_id=v_membership
+ UPDATE fmr_onboarding.invitations SET accepted_at=v_at,accepted_membership_id=v_membership,registered_user_id=v_user
  WHERE organization_id=v.organization_id AND invitation_id=p_invite AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>v_at;
  GET DIAGNOSTICS v_count=ROW_COUNT;
  IF v_count<>1 THEN RAISE EXCEPTION 'Invitation registration mismatch'; END IF;
@@ -55,7 +57,7 @@ GRANT USAGE ON SEQUENCE public.users_id_seq TO fleet_master_invite_register_owne
 GRANT SELECT(organization_id,status),UPDATE(display_name) ON public.organizations TO fleet_master_invite_register_owner;
 GRANT SELECT(membership_id),INSERT(organization_id,user_id,employee_id,role,status) ON public.organization_memberships TO fleet_master_invite_register_owner;
 GRANT USAGE ON SEQUENCE public.organization_memberships_membership_id_seq TO fleet_master_invite_register_owner;
-GRANT SELECT(organization_id,invitation_id,email,employee_id,requested_role,credential_digest,expires_at,revoked_at,accepted_at),UPDATE(accepted_at,accepted_membership_id) ON fmr_onboarding.invitations TO fleet_master_invite_register_owner;
+GRANT SELECT(organization_id,invitation_id,email,employee_id,requested_role,credential_digest,expires_at,revoked_at,accepted_at),UPDATE(accepted_at,accepted_membership_id,registered_user_id) ON fmr_onboarding.invitations TO fleet_master_invite_register_owner;
 ALTER FUNCTION fmr_onboarding.register_new(uuid,text,text,text,text) OWNER TO fleet_master_invite_register_owner;
 ALTER FUNCTION fmr_onboarding.register_new(uuid,text,text,text,text) SECURITY DEFINER;
 REVOKE CREATE ON SCHEMA fmr_onboarding FROM fleet_master_invite_register_owner;
