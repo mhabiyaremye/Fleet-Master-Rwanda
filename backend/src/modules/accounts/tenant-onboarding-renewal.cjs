@@ -16,7 +16,7 @@ const challengeScope=z.strictObject({organizationId:positiveBigintIdSchema,chall
 function allowed(role){
  const e=process.env;
  const isolated=e.CI==="true"&&e.RUN_PRODUCT03C_INTEGRATION==="1"&&e.NODE_ENV!=="production"&&!e.DATABASE_URL&&e.db_host==="127.0.0.1"&&e.db_name==="fleet_master_assignment_test";
- return isolated||(role==="fleet_master_invitation_executor"&&e.ONB08_RENEWAL_INTEGRATION==="true"&&invitationIntegrationEnabled(e));
+ return isolated||(e.ONB08_RENEWAL_INTEGRATION==="true"&&(role==="fleet_master_invitation_executor"&&invitationIntegrationEnabled(e)||role==="fleet_master_email_challenge_issuer"&&require("../../config/email-verification-integration-executor.cjs").enabled(e)));
 }
 async function execute(pool,role,work){
  if(!allowed(role))throw Error("Disposable credential renewal only");
@@ -63,7 +63,7 @@ async function renewExpiredInvitation(pool,jwtSecret,token,previousId,delivery=n
  return result.ok?(delivery===null?{...result,secret}:{...result,deliveryStatus:"queued"}):result;
 }
 async function renewExpiredEmailChallenge(pool,scope){
- if(!allowed())throw Error("Disposable credential renewal only");
+ if(!allowed("fleet_master_email_challenge_issuer"))throw Error("Disposable credential renewal only");
  const input=challengeScope.safeParse(scope);if(!input.success)return deny();
  const {organizationId,challengeId:previousId}=input.data,challengeId=randomUUID(),secret=randomBytes(32).toString("base64url");
  const result=await execute(pool,"fleet_master_email_challenge_issuer",async client=>{
