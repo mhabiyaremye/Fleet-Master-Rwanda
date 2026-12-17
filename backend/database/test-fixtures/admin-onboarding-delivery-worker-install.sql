@@ -65,6 +65,8 @@ ALTER FUNCTION fmr_onboarding.finish_delivery(bigint,uuid,uuid,text) OWNER TO fl
 ALTER FUNCTION fmr_onboarding.claim_delivery(bigint,uuid,uuid) SECURITY DEFINER;
 ALTER FUNCTION fmr_onboarding.finish_delivery(bigint,uuid,uuid,text) SECURITY DEFINER;
 REVOKE CREATE ON SCHEMA fmr_onboarding FROM fleet_master_delivery_worker_owner;
+-- The existing tenant-admin list capability reads metadata only.
+GRANT SELECT(organization_id,invitation_id,state,queued_at,claimed_at,finished_at) ON fmr_onboarding.invitation_delivery TO fleet_master_invitation_owner;
 GRANT USAGE ON SCHEMA fmr_onboarding TO fleet_master_delivery_worker_executor;
 GRANT EXECUTE ON FUNCTION fmr_onboarding.claim_delivery(bigint,uuid,uuid), fmr_onboarding.finish_delivery(bigint,uuid,uuid,text) TO fleet_master_delivery_worker_executor;
 COMMIT;

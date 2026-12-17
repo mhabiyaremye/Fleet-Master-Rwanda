@@ -50,13 +50,20 @@ BEGIN
  ELSE
   v_at:=clock_timestamp();
   WITH candidates AS (
-   SELECT invitation_id,email,employee_id,requested_role,issued_at,expires_at,revoked_at,accepted_at
-   FROM fmr_onboarding.invitations WHERE organization_id=p_org AND (p_after IS NULL OR invitation_id>p_after)
-   ORDER BY invitation_id LIMIT 26
+   SELECT i.invitation_id,i.email,i.employee_id,i.requested_role,i.issued_at,i.expires_at,i.revoked_at,i.accepted_at,
+    COALESCE(d.state,'not_queued') AS delivery_state,d.queued_at,d.claimed_at,d.finished_at
+   FROM fmr_onboarding.invitations i
+   LEFT JOIN fmr_onboarding.invitation_delivery d ON (d.organization_id,d.invitation_id)=(i.organization_id,i.invitation_id)
+   WHERE i.organization_id=p_org AND (p_after IS NULL OR i.invitation_id>p_after)
+   ORDER BY i.invitation_id LIMIT 26
   ), visible AS (SELECT * FROM candidates ORDER BY invitation_id LIMIT 25)
   SELECT COALESCE(jsonb_agg(jsonb_build_object('invitationId',invitation_id::text,'email',email,'employeeId',employee_id,'role',requested_role,
    'issuedAt',to_char(issued_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
    'expiresAt',to_char(expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+   'deliveryStatus',delivery_state,
+   'deliveryQueuedAt',to_char(queued_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+   'deliveryClaimedAt',to_char(claimed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+   'deliveryFinishedAt',to_char(finished_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
    'status',CASE WHEN accepted_at IS NOT NULL THEN 'accepted' WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN expires_at<=v_at THEN 'expired' ELSE 'pending' END) ORDER BY invitation_id),'[]'::jsonb),
    CASE WHEN (SELECT count(*) FROM candidates)>25 THEN (array_agg(invitation_id ORDER BY invitation_id DESC))[1] ELSE NULL END
   INTO v_rows,v_next FROM visible;
