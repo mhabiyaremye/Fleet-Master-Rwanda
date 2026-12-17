@@ -642,6 +642,20 @@ def run():
             wait(lambda:js("return !!document.querySelector(arguments[0])",selector),"tenant record visible")
             capture_record_preview(js,cdp,preview_dir,"register-"+who+"-390",selector)
             logout()
+        # Exercise the existing-account recipient flow only after legacy
+        # directory and responsive assertions, without changing their fixtures.
+        viewport(390,844,True)
+        login("foreign")
+        click("Accept organization invitation")
+        field("acceptInvitationId")
+        fill("acceptInvitationId",fixture["acceptance"]["invitationId"])
+        fill("acceptInvitationCredential",fixture["acceptance"]["secret"])
+        geometry(390,"invitation acceptance")
+        click("Submit invitation acceptance")
+        text_present("Invitation accepted. Your membership is pending Administrator approval.")
+        text_present("Organization "+fixture["foreign"]["organizationId"])
+        assert js("return location.pathname==='/fleet-manager' && !document.querySelector('[name=acceptInvitationCredential]')")
+        logout()
         assert checks==36 and wide_checks==8
         print("TENANT_WIDE_RESPONSIVE_PASS",wide_checks,flush=True)
         print("TENANT_RESPONSIVE_CHECKS_PASSED 36",flush=True)
