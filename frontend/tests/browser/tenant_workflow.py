@@ -481,12 +481,42 @@ def run():
             """)
             assert result["viewport"]==w and result["scroll"]<=result["width"]+1 and result["inside"] and result["footerAfter"] and result["touch"],(label,w,result)
             assert_workspace_design(js,label,w)
+        # Exercise the actual tenant login before supplying synthetic credentials.
+        command("/url",{"url":origin+"/login"})
+        field("organizationId")
+        login_sizes=[(320,568,True),(390,844,True),(768,1024,False),(1157,768,False),(1280,800,False),(1366,768,False),(1440,900,False),(1920,1080,False),(2560,1440,False)]
+        for w,h,mobile in login_sizes:
+            viewport(w,h,mobile)
+            js("window.scrollTo(0,0)")
+            assert js("""
+              const f=document.querySelector('.fmr-login-form'), width=document.documentElement.clientWidth;
+              const controls=[...f.querySelectorAll('input,button')];
+              return innerWidth===arguments[0] && document.documentElement.scrollWidth<=width+1 &&
+                document.querySelectorAll('main').length===1 && document.querySelectorAll('form').length===1 &&
+                controls.every(e=>{const r=e.getBoundingClientRect();return r.left>=-1&&r.right<=width+1&&r.height>=44;}) &&
+                [...f.querySelectorAll('input')].every(e=>e.value===''&&parseFloat(getComputedStyle(e).fontSize)>=16) &&
+                f.querySelector('button[type=submit]').getBoundingClientRect().bottom<=innerHeight;
+            """,w),(w,h,"tenant login geometry")
+        print("TENANT_LOGIN_RESPONSIVE_PASS",len(login_sizes),flush=True)
         checks=0
+        wide_checks=0
         for who,route,section in [("admin","/admin","Employees"),("fleet","/fleet-manager","Overview"),("driver","/driver","Overview"),("finance","/finance-manager","Overview")]:
             viewport(1440,900,False)
             login(who)
             if who=="admin":
                 expect_counts(24,1,21,1,1)
+                # Check the real overview separately from the long employee register.
+                for w,h,mobile in login_sizes:
+                    viewport(w,h,mobile)
+                    js("window.scrollTo(0,0)")
+                    geometry(w,"admin overview")
+                    assert js("""
+                      const grid=document.querySelector('[aria-label="Membership statistics"]'),cards=[...grid.children];
+                      return cards.length===5 && cards.every(e=>{const r=e.getBoundingClientRect(),g=grid.getBoundingClientRect();
+                        return r.left>=g.left-1&&r.right<=g.right+1&&r.width>=Math.min(240,g.width)-1;});
+                    """),(w,"admin metric grid")
+                    capture("admin-overview-"+str(w)+"x"+str(h))
+                viewport(1440,900,False)
                 nav("Employees")
             wait(lambda:js("return location.pathname===arguments[0] && document.querySelector('.fmr-dashboard__profile-name')?.textContent.includes('Synthetic Browser Employee')",route),"tenant role and profile")
             for w,h,mobile in [(320,568,True),(390,844,True),(430,932,True),(844,390,True),(768,1024,False),(1023,768,False),(1024,768,False),(1280,800,False),(1440,900,False)]:
@@ -517,6 +547,13 @@ def run():
                     wait(lambda:js("return document.querySelector('.fmr-dashboard').dataset.sidebarCollapsed==='false'"),"tenant expanded")
                 checks+=1
                 print("TENANT_RESPONSIVE_PASS",who,w,flush=True)
+            for w,h in [(1920,1080),(2560,1440)]:
+                viewport(w,h,False)
+                wait(lambda:js("return !!document.querySelector('.fmr-dashboard__sidebar-toggle')"),"wide desktop navigation")
+                js("window.scrollTo(0,0)")
+                geometry(w,who+" wide desktop")
+                capture(who+"-"+str(w)+"x"+str(h))
+                wide_checks+=1
             for boundary in (1157,1158,1280,1366):
                 viewport(boundary,800,False)
                 geometry(boundary,who+" action boundary")
@@ -560,7 +597,8 @@ def run():
             wait(lambda:js("return !!document.querySelector(arguments[0])",selector),"tenant record visible")
             capture_record_preview(js,cdp,preview_dir,"register-"+who+"-390",selector)
             logout()
-        assert checks==36
+        assert checks==36 and wide_checks==8
+        print("TENANT_WIDE_RESPONSIVE_PASS",wide_checks,flush=True)
         print("TENANT_RESPONSIVE_CHECKS_PASSED 36",flush=True)
         print("TENANT_BROWSER_WORKFLOW_PASSED",flush=True)
     finally:

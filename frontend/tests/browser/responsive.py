@@ -326,7 +326,7 @@ def run():
             assert result["footerAfter"],(label,"footer overlap",result)
             assert_workspace_design(js,label,width)
             print("PASS",label,width,json.dumps(result),flush=True)
-        sizes=[(320,568,True),(360,800,True),(390,844,True),(430,932,True),(844,390,True),(768,1024,False),(1024,768,False),(1440,900,False)]
+        sizes=[(320,568,True),(360,800,True),(390,844,True),(430,932,True),(844,390,True),(768,1024,False),(1024,768,False),(1157,768,False),(1280,800,False),(1366,768,False),(1440,900,False),(1920,1080,False),(2560,1440,False)]
         for w,h,mobile in sizes:
             viewport(w,h,mobile)
             for path in ("/login","/create-account"):
@@ -341,7 +341,7 @@ def run():
                     rect.left>=-1 && rect.right<=document.documentElement.clientWidth+1;
                 """), (path,w,"copyright notice missing or not visible")
                 screenshot_dir = os.environ.get("FMR_AUTH_SCREENSHOT_DIR")
-                if screenshot_dir and w in (320,390,430,844,1440):
+                if screenshot_dir and w in (320,390,430,844,1157,1280,1366,1440,1920,2560):
                     js("window.scrollTo(0,0)")
                     until(lambda: js("return document.fonts.status === 'loaded'"), "authentication fonts loaded")
                     assert js("return [...document.querySelectorAll('.fmr-auth-panel input')].every(e=>['radio','checkbox'].includes(e.type)?!e.checked:!e.value)"), "Only empty authentication forms may be captured"
@@ -731,7 +731,7 @@ def run():
             js("sessionStorage.setItem('role',arguments[0]);sessionStorage.setItem('token',arguments[1]);",role,token)
             page(path,selector)
             until(lambda:js("return document.querySelector('.fmr-dashboard__profile-name')?.textContent.includes('Sample Employee')"),"synthetic profile ready")
-            for w,h,mobile in [(320,568,True),(390,844,True),(430,932,True),(844,390,True),(768,1024,False),(1023,768,False),(1024,768,False),(1280,800,False),(1440,900,False)]:
+            for w,h,mobile in [(320,568,True),(390,844,True),(430,932,True),(844,390,True),(768,1024,False),(1023,768,False),(1024,768,False),(1280,800,False),(1440,900,False),(1920,1080,False),(2560,1440,False)]:
                 viewport(w,h,mobile)
                 compact=w<1024
                 until(lambda:js("return !!document.querySelector('.fmr-dashboard__menu-toggle')===arguments[0] && !!document.querySelector('.fmr-dashboard__sidebar-toggle')!==arguments[0]",compact),"shared navigation breakpoint")
@@ -757,7 +757,7 @@ def run():
                 if role=="admin":
                     assert density["emptyAlertCount"]>=3,(path,w,"persistent accessible feedback regions",density)
                 directory=os.environ.get("FMR_DASHBOARD_SCREENSHOT_DIR")
-                if directory and w in (390,844,1440):
+                if directory and w in (390,844,1440,1920,2560):
                     target=pathlib.Path(directory)
                     target.mkdir(parents=True,exist_ok=True)
                     until(lambda:js("return document.fonts.status==='loaded'"),"dashboard fonts")

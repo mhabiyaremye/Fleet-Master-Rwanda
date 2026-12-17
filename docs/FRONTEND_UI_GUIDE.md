@@ -2,6 +2,16 @@
 
 **Foundation checkpoint:** 2026-12-01, commit dfbbc8b. This records implemented component contracts and outstanding validation work, not production readiness.
 
+## Commit and branch hygiene
+
+Use accurate Conventional Commit types: feat, fix, refactor, style, build, test, ci, docs and chore. Start focused branches from the integrated baseline; merge accepted exact-head PRs after required checks, independently verify master and remove safely merged branches. Do not delete unmerged work or weaken release gates.
+
+## Responsive acceptance
+
+One sign-in screen and one dedicated workspace per role. Preserve server-side role and organization authorization; presentation never grants access. Test continuous layouts with representative CSS viewport widths from 320px through 2560px, including portrait/landscape phones, tablets, 1157–1440px laptops and 1920–2560px desktops. Require visible controls, no document horizontal overflow, readable text, keyboard navigation, 44px touch targets, real data and unambiguous empty/error states. Test the tenant login and Administrator overview in disposable browser integration; legacy compatibility remains until separately authorized cutover.
+
+Use prefixed Tailwind utilities (tw:) with existing semantic tokens. No global Preflight reset. Choose content-width grids rather than assuming the viewport width is available beside navigation.
+
 ## Design system
 
 The existing Fleet Manager palette is the basis of the application design system. Shared semantic variables are declared in frontend/src/shared/styles/tokens.css and imported once through index.css along with base.css. Existing fleet --fm-* names are compatibility aliases for shared --fmr-* values; responsive overrides remain feature-owned.
