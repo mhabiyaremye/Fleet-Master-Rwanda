@@ -42,6 +42,7 @@ test("tenant-only HTTP workflow: company isolation, trip authorization, driver e
   }
   const fleet=await member(a,"fleet","Fleet Manager"),driver=await member(a,"driver","Driver"),finance=await member(a,"finance","Finance Manager"),foreign=await member(b,"foreign","Fleet Manager");
   const admin=await member(a,"admin","admin"),foreignAdmin=await member(b,"peer-admin","admin");
+  await require("./helpers/onboarding-invitation-probe.cjs").verifyInvitationPersistence(pool,a,b,admin.membership);
   const directory="/api/tenant/employees";
   const first=await call(directory+"?limit=2",{token:admin.token});
   assert.equal(first.employees.length,2);assert.equal(first.nextCursor,first.employees.at(-1).membership_id);
