@@ -7,7 +7,11 @@ const {invitationDigest}=require("./tenant-invitation-credential.cjs");
 const scopeSchema=z.strictObject({organizationId:positiveBigintIdSchema,invitationId:z.uuid()});
 const claimSchema=z.discriminatedUnion("ok",[z.strictObject({ok:z.literal(false)}),z.strictObject({ok:z.literal(true),organizationId:positiveBigintIdSchema,invitationId:z.uuid(),attemptId:z.uuid(),email:z.string(),digest:z.string().regex(/^[0-9a-f]{64}$/),expiresAt:z.iso.datetime(),envelope:z.unknown()})]);
 const guardSchema=z.strictObject({effective:z.literal("fleet_master_delivery_worker_executor"),login:z.literal("fleet_master_delivery_worker_executor"),rolsuper:z.literal(false),rolbypassrls:z.literal(false),rolcreaterole:z.literal(false),rolcreatedb:z.literal(false),rolreplication:z.literal(false),rolinherit:z.literal(false),inherited:z.literal(false)});
-function allowed(){return process.env.CI==="true"&&process.env.RUN_PRODUCT03C_INTEGRATION==="1"&&process.env.NODE_ENV!=="production"&&!process.env.DATABASE_URL&&process.env.db_host==="127.0.0.1"&&process.env.db_name==="fleet_master_assignment_test";}
+function allowed(){
+ const env=process.env;
+ const isolated=env.CI==="true"&&env.RUN_PRODUCT03C_INTEGRATION==="1"&&env.NODE_ENV!=="production"&&!env.DATABASE_URL&&env.db_host==="127.0.0.1"&&env.db_name==="fleet_master_assignment_test";
+ return isolated||(env.ONB08_RENEWAL_INTEGRATION==="true"&&require("../../config/email-verification-integration-executor.cjs").enabled(env));
+}
 // Explicit one-shot synthetic mailbox delivery. No provider, network, worker
 // loop or retry. A claim acknowledged ambiguously is never sent.
 async function processSyntheticDelivery(pool,key,keyId,input,mailbox){

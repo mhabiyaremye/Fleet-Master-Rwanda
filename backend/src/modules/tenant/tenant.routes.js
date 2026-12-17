@@ -65,6 +65,7 @@ if(process.env.ONB04_INTEGRATION==="true"){
  router.get("/invitations",invitationHttp("list"));
  router.post("/invitations",invitationHttp("issue"));
  router.post("/invitations/:invitationId/revoke",invitationHttp("revoke"));
+ if(process.env.ONB08_RENEWAL_INTEGRATION==="true")router.post("/invitations/:invitationId/renew",invitationHttp("renew"));
 }
 router.get("/employees",endpoint((r,a)=>employees.listTenantEmployees(pool,a,{...page(r),search:r.query.search,status:r.query.status,membershipRole:r.query.membershipRole})));
 router.get("/employees/summary",endpoint((r,a)=>employees.getTenantEmployeeSummary(pool,a),{key:"summary"}));

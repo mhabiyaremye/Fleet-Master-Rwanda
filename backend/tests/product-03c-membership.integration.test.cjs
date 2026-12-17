@@ -511,3 +511,67 @@ test("ADMIN separate one-time email challenge activates a new global identity an
   console.log("ADMIN_ONBOARDING_ONE_TIME_EMAIL_CHALLENGE_VERIFIED");
  }finally{await Promise.all([inv.end(),reg.end(),issue.end(),consume.end()]);}
 });
+
+test("ADMIN expired invitation and verification renewal preserves old generations and admits only one successor",async()=>{
+ const {issueTenantInvitation}=require("../src/modules/accounts/tenant-invitation-issue.cjs");
+ const {registerInvitedEmployee}=require("../src/modules/accounts/tenant-invitation-register.cjs");
+ const {issueEmailChallenge,consumeEmailChallenge}=require("../src/modules/accounts/tenant-email-challenge.cjs");
+ const {renewExpiredInvitation,renewExpiredEmailChallenge}=require("../src/modules/accounts/tenant-onboarding-renewal.cjs");
+ const {invitationDigest}=require("../src/modules/accounts/tenant-invitation-credential.cjs");
+ const inv=new Pool({...config,user:"fleet_master_invitation_executor",password:"ci_only_invitation_executor",max:2});
+ const reg=new Pool({...config,user:"fleet_master_invite_register_executor",password:"ci_only_invite_register_executor",max:1});
+ const issue=new Pool({...config,user:"fleet_master_email_challenge_issuer",password:"ci_only_email_challenge_issuer",max:2});
+ const consume=new Pool({...config,user:"fleet_master_email_challenge_consumer",password:"ci_only_email_challenge_consumer",max:1});
+ const denied={ok:false,code:"CREDENTIAL_RENEWAL_DENIED"};
+ const email=tag+"-renewal@example.invalid",employeeId="RENEWAL-"+tag;
+ const input={email,employeeId,role:"Driver"};
+ const renew=(id,actor=admin)=>renewExpiredInvitation(inv,secret,token(actor),id);
+ const renewChallenge=(id,org=A)=>renewExpiredEmailChallenge(issue,{organizationId:org,challengeId:id});
+ try{
+  const old=await issueTenantInvitation(inv,secret,token(admin),input);assert.equal(old.ok,true);
+  assert.deepEqual(await renew(old.invitationId),denied);
+  await owner.query("UPDATE fmr_onboarding.invitations SET issued_at=statement_timestamp()-interval '25 hours',expires_at=statement_timestamp()-interval '1 hour' WHERE invitation_id=$1",[old.invitationId]);
+  assert.deepEqual(await renew(old.invitationId,peer),denied);
+  assert.deepEqual(await renew(old.invitationId,driver),denied);
+  const oldRow=(await rows("SELECT credential_digest,expires_at FROM fmr_onboarding.invitations WHERE invitation_id=$1",[old.invitationId]))[0];
+  const race=await Promise.all([renew(old.invitationId),renew(old.invitationId,other)]);
+  assert.equal(race.filter(r=>r.ok).length,1);assert.deepEqual(race.find(r=>!r.ok),denied);
+  const next=race.find(r=>r.ok);assert.notEqual(next.secret,old.secret);assert.notEqual(next.invitationId,old.invitationId);assert.equal(next.email,email);
+  const generations=await rows("SELECT invitation_id::text,renewed_from_invitation_id::text,superseded_at,credential_digest,expires_at,employee_id,email,requested_role FROM fmr_onboarding.invitations WHERE organization_id=$1 AND employee_id=$2 ORDER BY issued_at",[A,employeeId]);
+  assert.equal(generations.length,2);assert.ok(generations[0].superseded_at);assert.equal(generations[0].credential_digest,oldRow.credential_digest);assert.deepEqual(generations[0].expires_at,oldRow.expires_at);
+  assert.equal(generations[1].renewed_from_invitation_id,old.invitationId);assert.equal(generations[1].credential_digest,invitationDigest(next.secret));assert.equal(generations[1].superseded_at,null);
+  assert.equal(generations[1].employee_id,employeeId);assert.equal(generations[1].email,email);assert.equal(generations[1].requested_role,"Driver");
+  assert.deepEqual(await renew(old.invitationId),denied);
+  assert.equal((await issueTenantInvitation(inv,secret,token(admin),input)).ok,false);
+  const registration=credential=>({invitationId:credential.invitationId,secret:credential.secret,firstname:"Renewed",lastname:"Employee",password:randomBytes(24).toString("base64url")});
+  assert.equal((await registerInvitedEmployee(reg,registration(old))).ok,false);
+  const created=await registerInvitedEmployee(reg,registration(next));
+  const user=(await rows("SELECT id FROM public.users WHERE email=$1",[email]))[0];if(user)users.push(user.id);
+  assert.equal(created.ok,true);
+  assert.deepEqual(await renew(next.invitationId),denied);
+  const first=await issueEmailChallenge(issue,{organizationId:A,invitationId:next.invitationId});assert.equal(first.ok,true);
+  assert.deepEqual(await renewChallenge(first.challengeId),denied);
+  await owner.query("UPDATE fmr_onboarding.email_challenges SET issued_at=statement_timestamp()-interval '11 minutes',expires_at=statement_timestamp()-interval '1 minute' WHERE challenge_id=$1",[first.challengeId]);
+  assert.deepEqual(await renewChallenge(first.challengeId,B),denied);
+  const secondRace=await Promise.all([renewChallenge(first.challengeId),renewChallenge(first.challengeId)]);
+  assert.equal(secondRace.filter(r=>r.ok).length,1);assert.deepEqual(secondRace.find(r=>!r.ok),denied);
+  const second=secondRace.find(r=>r.ok);assert.notEqual(first.secret,second.secret);assert.notEqual(first.challengeId,second.challengeId);
+  const history=await rows("SELECT challenge_id::text,renewed_from_challenge_id::text,superseded_at,credential_digest FROM fmr_onboarding.email_challenges WHERE organization_id=$1 AND invitation_id=$2 ORDER BY issued_at",[A,next.invitationId]);
+  assert.equal(history.length,2);assert.ok(history[0].superseded_at);assert.equal(history[0].credential_digest,invitationDigest(first.secret));
+  assert.equal(history[1].renewed_from_challenge_id,first.challengeId);assert.equal(history[1].credential_digest,invitationDigest(second.secret));assert.equal(history[1].superseded_at,null);
+  assert.deepEqual(await renewChallenge(first.challengeId),denied);
+  assert.equal((await issueEmailChallenge(issue,{organizationId:A,invitationId:next.invitationId})).ok,false);
+  assert.equal((await consumeEmailChallenge(consume,{challengeId:first.challengeId,secret:first.secret})).ok,false);
+  assert.equal((await consumeEmailChallenge(consume,{challengeId:second.challengeId,secret:second.secret})).ok,true);
+  assert.equal((await get({org:A,id:created.membershipId})).status,"pending");
+  assert.deepEqual(await renewChallenge(second.challengeId),denied);
+  const revoked=await issueTenantInvitation(inv,secret,token(admin),{...input,employeeId:"REV-RENEW-"+tag});assert.equal(revoked.ok,true);
+  await owner.query("UPDATE fmr_onboarding.invitations SET issued_at=statement_timestamp()-interval '25 hours',expires_at=statement_timestamp()-interval '1 hour',revoked_at=clock_timestamp(),revoked_by_membership_id=$2 WHERE invitation_id=$1",[revoked.invitationId,admin.id]);
+  assert.deepEqual(await renew(revoked.invitationId),denied);
+  await assert.rejects(inv.query("UPDATE fmr_onboarding.invitations SET superseded_at=clock_timestamp()"),e=>e.code==="42501");
+  await assert.rejects(issue.query("UPDATE fmr_onboarding.email_challenges SET superseded_at=clock_timestamp()"),e=>e.code==="42501");
+  await assert.rejects(runtime.query("SELECT fmr_onboarding.renew_invitation(NULL,NULL,NULL,NULL,NULL,NULL)"),e=>e.code==="42501");
+  await assert.rejects(consume.query("SELECT fmr_onboarding.renew_email_challenge(NULL,NULL,NULL,NULL)"),e=>e.code==="42501");
+  console.log("ADMIN_ONBOARDING_EXPIRED_CREDENTIAL_RENEWAL_VERIFIED");
+ }finally{await Promise.all([inv.end(),reg.end(),issue.end(),consume.end()]);}
+});

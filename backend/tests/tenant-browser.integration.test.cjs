@@ -15,13 +15,13 @@ test("real Chromium tenant workflow persists records and isolates organizations"
  process.env.TENANT_ONLY_MODE="true";process.env.SERVE_FRONTEND="true";
  process.env.PRODUCT03D_INTEGRATION="true";process.env.ADM04B_INTEGRATION="true";process.env.ADM05B_INTEGRATION="true";
  process.env.TEST_MEMBERSHIP_EXECUTOR_PASSWORD="ci_only_membership_executor";
- process.env.ONB04_INTEGRATION="true";process.env.ONB05_INTEGRATION="true";process.env.ONB06_REGISTRATION_INTEGRATION="true";process.env.ONB07_VERIFICATION_INTEGRATION="true";
+ process.env.ONB04_INTEGRATION="true";process.env.ONB05_INTEGRATION="true";process.env.ONB06_REGISTRATION_INTEGRATION="true";process.env.ONB07_VERIFICATION_INTEGRATION="true";process.env.ONB08_RENEWAL_INTEGRATION="true";
  assert.ok(process.env.TEST_TENANT_RUNTIME_PASSWORD,"Dedicated test runtime password required");
  const {Pool}=require("pg");
  const pool=new Pool({host:process.env.db_host,port:Number(process.env.db_port||5432),database:process.env.db_name,user:process.env.db_user,password:process.env.db_password});
  process.env.DB_USER="fleet_master_runtime";process.env.DB_PASSWORD=process.env.TEST_TENANT_RUNTIME_PASSWORD;
  const runtimePool=require("../src/config/database.js"),bcrypt=require("bcryptjs");
- const orgs=[],users=[];let server,app,verified=false,newAccountEmail,verificationEmail,challengeIssuer;
+ const orgs=[],users=[];let server,app,verified=false,newAccountEmail,verificationEmail,challengeIssuer,renewalEmail,deliveryWorker;
  const tag=randomBytes(8).toString("hex"),password=randomBytes(24).toString("hex");
  try{
   assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name,"fleet_master_assignment_test");verified=true;
@@ -60,6 +60,12 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   await get("/invitations",null,401);
   await get("/invitations?organizationId="+b,adminToken,400);
   assert.deepEqual((await get("/invitations",peerToken)).invitation.rows,[]);
+  renewalEmail=tag+"-browser-renew@example.invalid";
+  const expiredInvite=await require("../src/modules/accounts/tenant-invitation-issue.cjs").issueTenantInvitation(app.locals.invitationExecutor,process.env.JWT_SECRET,adminToken,{email:renewalEmail,employeeId:"browser-expired",role:"Driver"});
+  assert.equal(expiredInvite.ok,true);
+  await pool.query("UPDATE fmr_onboarding.invitations SET issued_at=statement_timestamp()-interval '25 hours',expires_at=statement_timestamp()-interval '1 hour' WHERE invitation_id=$1",[expiredInvite.invitationId]);
+  const deniedRenewal=await fetch(origin+"/api/tenant/invitations/"+expiredInvite.invitationId+"/renew",{method:"POST",headers:{Authorization:"Bearer "+peerToken,"Content-Type":"application/json"},body:"{}"});
+  assert.equal(deniedRenewal.status,409);
   const targetAdminToken=await login(fixture.invitationAdmin);
   const created=await require("../src/modules/accounts/tenant-invitation-issue.cjs").issueTenantInvitation(app.locals.invitationExecutor,process.env.JWT_SECRET,targetAdminToken,{email:fixture.foreign.email,employeeId:"browser-acceptance",role:"Driver"});
   assert.equal(created.ok,true);
@@ -329,6 +335,57 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   const adminDeliveryView=(await get("/invitations",adminToken)).invitation.rows.find(r=>r.employeeId==="browser-invitation");
   assert.equal(adminDeliveryView.deliveryStatus,"not_queued");assert.equal(adminDeliveryView.deliveryQueuedAt,null);
   assert.equal(adminDeliveryView.deliveryClaimedAt,null);assert.equal(adminDeliveryView.deliveryFinishedAt,null);
+  const replacement=(await pool.query("SELECT i.invitation_id::text,i.email,i.employee_id,i.requested_role,i.superseded_at,d.state FROM fmr_onboarding.invitations i JOIN fmr_onboarding.invitation_delivery d USING(organization_id,invitation_id) WHERE i.organization_id=$1 AND i.renewed_from_invitation_id=$2",[a,expiredInvite.invitationId])).rows;
+  assert.equal(replacement.length,1);assert.equal(replacement[0].state,"queued");assert.equal(replacement[0].employee_id,"browser-expired");assert.equal(replacement[0].email,tag+"-browser-renew@example.invalid");assert.equal(replacement[0].requested_role,"Driver");
+  assert.ok((await pool.query("SELECT superseded_at FROM fmr_onboarding.invitations WHERE invitation_id=$1",[expiredInvite.invitationId])).rows[0].superseded_at);
+  const renewalView=(await get("/invitations",adminToken)).invitation.rows;
+  assert.equal(renewalView.find(r=>r.invitationId===expiredInvite.invitationId).renewalEligible,false);
+  assert.equal(renewalView.find(r=>r.invitationId===replacement[0].invitation_id).deliveryStatus,"queued");
+  console.log("ADMIN_INVITATION_RENEWAL_BROWSER_DATABASE_VERIFIED");
+  // A single employee crosses every boundary using the actual renewed
+  // credential, not a separately created account for each subsystem.
+  deliveryWorker=new Pool({host:"127.0.0.1",port:Number(process.env.db_port),database:"fleet_master_assignment_test",user:"fleet_master_delivery_worker_executor",password:"ci_only_delivery_worker_executor",ssl:false,max:1,connectionTimeoutMillis:3000});
+  const mailbox=new Map(),delivery=app.locals.invitationRenewalDelivery;
+  const scope={organizationId:a,invitationId:replacement[0].invitation_id};
+  const processed=await require("../src/modules/accounts/invitation-delivery-worker.cjs").processSyntheticDelivery(deliveryWorker,delivery.key,delivery.keyId,scope,mailbox);
+  assert.equal(processed.status,"simulated_delivered");assert.equal(mailbox.size,1);
+  const message=mailbox.get(processed.attemptId);assert.equal(message.email,renewalEmail);
+  assert.equal((await get("/invitations",adminToken)).invitation.rows.find(r=>r.invitationId===scope.invitationId).deliveryStatus,"simulated_delivered");
+  const sendJson=(url,body)=>fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const registerBody=credential=>({invitationId:credential.invitationId,secret:credential.secret,firstname:"Renewed",lastname:"Employee",password});
+  assert.equal((await sendJson(registrationUrl,registerBody(expiredInvite))).status,403);
+  const registeredResponse=await sendJson(registrationUrl,registerBody(message));
+  assert.equal(registeredResponse.status,201);
+  const registration=(await registeredResponse.json()).registration;
+  assert.equal(registration.organizationId,a);assert.equal(registration.status,"pending");
+  mailbox.clear();
+  const renewedAccount=(await pool.query("SELECT id,status FROM public.users WHERE email=$1",[renewalEmail])).rows[0];
+  assert.equal(renewedAccount.status,"pending");
+  const loginBody={email:renewalEmail,password,organizationId:a};
+  const loginUrl=origin+"/api/tenant/auth/login";
+  assert.equal((await sendJson(loginUrl,loginBody)).status,401);
+  const freshAdmin=await login(fixture.admin);
+  await post(registration.membershipId,{action:"approve",role:"Driver"},freshAdmin,409);
+  const {issueEmailChallenge}=require("../src/modules/accounts/tenant-email-challenge.cjs");
+  const {renewExpiredEmailChallenge}=require("../src/modules/accounts/tenant-onboarding-renewal.cjs");
+  const first=await issueEmailChallenge(challengeIssuer,scope);assert.equal(first.ok,true);
+  await pool.query("UPDATE fmr_onboarding.email_challenges SET issued_at=statement_timestamp()-interval '11 minutes',expires_at=statement_timestamp()-interval '1 minute' WHERE challenge_id=$1",[first.challengeId]);
+  const renewed=await renewExpiredEmailChallenge(challengeIssuer,{organizationId:a,challengeId:first.challengeId});assert.equal(renewed.ok,true);
+  assert.equal((await sendJson(verificationUrl,{challengeId:first.challengeId,secret:first.secret})).status,403);
+  const proof=await sendJson(verificationUrl,{challengeId:renewed.challengeId,secret:renewed.secret});
+  assert.equal(proof.status,200);
+  const verifiedResult=(await proof.json()).verification;
+  assert.equal(verifiedResult.membershipId,registration.membershipId);assert.equal(verifiedResult.membershipStatus,"pending");
+  assert.equal((await pool.query("SELECT status FROM public.users WHERE id=$1",[renewedAccount.id])).rows[0].status,"approved");
+  assert.equal((await pool.query("SELECT count(*)::int n FROM fmr_onboarding.identity_verifications WHERE proof_id=$1 AND user_id=$2",[renewed.challengeId,renewedAccount.id])).rows[0].n,1);
+  assert.equal((await sendJson(loginUrl,loginBody)).status,401);
+  await post(registration.membershipId,{action:"approve",role:"Driver"},peerToken,404);
+  await post(registration.membershipId,{action:"approve",role:"Driver"},freshAdmin,200);
+  const activated=await login({email:renewalEmail,organizationId:a});
+  const profile=(await get("/auth/me",activated)).profile;
+  assert.equal(profile.organizationId,a);assert.equal(profile.membershipId,registration.membershipId);assert.equal(profile.role,"Driver");
+  assert.equal((await sendJson(loginUrl,{...loginBody,organizationId:b})).status,401);
+  console.log("ADMIN_ONBOARDING_SINGLE_ACCOUNT_JOURNEY_VERIFIED");
   console.log("ADMIN_INVITATION_DELIVERY_STATUS_BROWSER_VERIFIED");
   console.log("ADMIN_INVITATION_MANAGEMENT_BROWSER_DATABASE_VERIFIED");
   console.log("PRODUCT03D_MEMBERSHIP_BROWSER_DATABASE_VERIFIED");
@@ -336,14 +393,16 @@ test("real Chromium tenant workflow persists records and isolates organizations"
  }finally{
   try{if(server?.listening)await new Promise(resolve=>server.close(resolve));if(verified&&orgs.length){
    if(newAccountEmail){const registered=(await pool.query("SELECT id FROM public.users WHERE email=$1",[newAccountEmail])).rows;for(const row of registered)users.push(row.id);}
+   if(renewalEmail){const registered=(await pool.query("SELECT id FROM public.users WHERE email=$1",[renewalEmail])).rows;for(const row of registered)users.push(row.id);}
    if(verificationEmail){const registered=(await pool.query("SELECT id FROM public.users WHERE email=$1",[verificationEmail])).rows;for(const row of registered)users.push(row.id);}
    await pool.query("DELETE FROM fmr_onboarding.email_challenges WHERE organization_id=ANY($1::bigint[])",[orgs]);
    await pool.query("DELETE FROM fmr_onboarding.identity_verifications WHERE organization_id=ANY($1::bigint[])",[orgs]);
+   await pool.query("DELETE FROM fmr_onboarding.invitation_delivery WHERE organization_id=ANY($1::bigint[])",[orgs]);
    await pool.query("DELETE FROM fmr_onboarding.invitations WHERE organization_id=ANY($1::bigint[])",[orgs]);
    await pool.query("DELETE FROM fmr_membership.lifecycle_events WHERE organization_id=ANY($1::bigint[])",[orgs]);
    await pool.query("DELETE FROM fmr_membership.decisions WHERE organization_id=ANY($1::bigint[])",[orgs]);
    for(const table of ["trip_expense_evidence_claims","trip_advance_settlements","trip_expense_payments","trip_expense_requests","trip_execution","trip_dispatches","trip_authorizations","trips","vehicle_assignment_history","vehicles","user_sessions","organization_memberships","organizations"])await pool.query("DELETE FROM public."+table+" WHERE organization_id=ANY($1::bigint[])",[orgs]);
    if(users.length)await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);
-  }}finally{await Promise.all([runtimePool.end(),pool.end(),app?.locals.membershipExecutor?.end(),app?.locals.auditReader?.end(),app?.locals.invitationExecutor?.end(),app?.locals.invitationAcceptanceExecutor?.end(),app?.locals.invitationRegistrationExecutor?.end(),app?.locals.emailVerificationExecutor?.end(),challengeIssuer?.end()]);}
+  }}finally{await Promise.all([runtimePool.end(),pool.end(),app?.locals.membershipExecutor?.end(),app?.locals.auditReader?.end(),app?.locals.invitationExecutor?.end(),app?.locals.invitationAcceptanceExecutor?.end(),app?.locals.invitationRegistrationExecutor?.end(),app?.locals.emailVerificationExecutor?.end(),challengeIssuer?.end(),deliveryWorker?.end()]);}
  }
 });
