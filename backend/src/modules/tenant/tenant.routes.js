@@ -55,6 +55,12 @@ router.get("/vehicles",endpoint((r,a)=>vehicles.listTenantVehicles(pool,a,page(r
 router.get("/vehicles/:vehicleId",endpoint((r,a)=>vehicles.getTenantVehicle(pool,a,r.params.vehicleId),{key:"vehicle"}));
 router.post("/vehicles",endpoint((r,a)=>vehicles.createTenantVehicle(pool,a,r.body),{status:201,key:"vehicle"}));
 router.get("/drivers",endpoint((r,a)=>employees.listTenantDrivers(pool,a,page(r))));
+if(process.env.ONB04_INTEGRATION==="true"){
+ const {invitationHttp}=require("../accounts/tenant-invitation-management-http.cjs");
+ router.get("/invitations",invitationHttp("list"));
+ router.post("/invitations",invitationHttp("issue"));
+ router.post("/invitations/:invitationId/revoke",invitationHttp("revoke"));
+}
 router.get("/employees",endpoint((r,a)=>employees.listTenantEmployees(pool,a,{...page(r),search:r.query.search,status:r.query.status,membershipRole:r.query.membershipRole})));
 router.get("/employees/summary",endpoint((r,a)=>employees.getTenantEmployeeSummary(pool,a),{key:"summary"}));
 router.get("/employees/:membershipId",endpoint(async(r,a)=>{

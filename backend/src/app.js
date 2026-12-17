@@ -39,6 +39,9 @@ if(tenantOnly || tenantIntegration) {
   if(process.env.ADM05B_INTEGRATION==="true"){
     app.locals.auditReader=require("./config/audit-integration-reader.js").createAuditIntegrationReader();
   }
+  if(process.env.ONB04_INTEGRATION==="true"){
+    app.locals.invitationExecutor=require("./config/invitation-integration-executor.cjs").createInvitationExecutor();
+  }
   app.use("/api/tenant",require("./modules/tenant/tenant.routes.js"));
   app.use("/api/tenant",(req,res)=>res.status(404).json({success:false,code:"NOT_FOUND"}));
 }
