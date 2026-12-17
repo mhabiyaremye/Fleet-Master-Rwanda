@@ -80,3 +80,9 @@ test("arbitrary message and title text are escaped by React", () => {
   assert.ok(!html.includes("<script>"));
   assert.ok(!html.includes("<img"));
 });
+
+test("only dismissible messages expose an explicitly named dismissal button", () => {
+  assert.match(render({ variant: "success", onDismiss: () => {} }), /type="button"[^>]*aria-label="Dismiss message"/);
+  assert.doesNotMatch(render({ variant: "error" }), /Dismiss message/);
+  assert.doesNotMatch(render({ onDismiss: () => {} }, ""), /Dismiss message/);
+});

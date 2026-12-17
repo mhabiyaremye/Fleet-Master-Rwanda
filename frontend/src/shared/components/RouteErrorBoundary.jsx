@@ -18,7 +18,7 @@ export default class RouteErrorBoundary extends Component {
       <main className="fmr-route-recovery" aria-label="Workspace recovery">
         <Card className="fmr-route-recovery__card">
           <h1>Unable to open this page</h1>
-          <Alert variant="error">The page could not be displayed. Reload to recover. If you were saving changes, check the relevant records before repeating the operation.</Alert>
+          <Alert variant="error" title="Recovery required">Reload this page to try again. If you were saving changes, check the relevant records before repeating the operation.</Alert>
           <Button onClick={() => window.location.reload()}>Reload page</Button>
         </Card>
       </main>

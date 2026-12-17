@@ -18,6 +18,7 @@ export default function Alert({
   variant = "info",
   title,
   className = "",
+  onDismiss,
   ...props
 }) {
   const tone = variants.has(variant) ? variant : "info";
@@ -39,6 +40,7 @@ export default function Alert({
             <div className="fmr-alert__title">{title || titles[tone]}</div>
             <div className="fmr-alert__message">{children}</div>
           </div>
+          {onDismiss && <button type="button" className="fmr-alert__dismiss" aria-label="Dismiss message" onClick={onDismiss}>×</button>}
         </div>
       )}
     </div>

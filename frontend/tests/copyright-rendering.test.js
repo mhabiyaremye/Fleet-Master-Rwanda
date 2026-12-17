@@ -90,6 +90,7 @@ for (const [path, role, heading] of [
       if (role) {
         assert.match(html, />Log out<\/span>/);
         assert.ok(html.includes("fmr-dashboard__header"));
+        assert.equal((html.match(/data-brand="fleet-master"/g) || []).length, 1);
         assert.ok(html.includes('class="fmr-dashboard__sidebar" aria-label="Workspace sections"'));
         assert.ok(html.includes('aria-label="Signed-in employee"'));
         assert.ok(html.includes('data-icon="user"'));

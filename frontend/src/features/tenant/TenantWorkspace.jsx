@@ -7,6 +7,7 @@ import DataTable from "../../shared/components/DataTable.jsx";
 import StatusBadge from "../../shared/components/StatusBadge.jsx";
 import Button from "../../shared/components/Button.jsx";
 import Alert from "../../shared/components/Alert.jsx";
+import Feedback from "../../shared/components/Feedback.jsx";
 import {apiFetch} from "../../services/api.js";
 import {tenantRequest,tripPayload,employeeDirectoryPath,membershipStatuses,parseEmployeeSummary} from "./tenant-client.js";
 import {employeeDetailsPath,parseEmployeeDetail} from "./employee-details.ts";
@@ -134,12 +135,13 @@ export default function TenantWorkspace({role}){
  const inFlight=useRef(false);
  const [employeeQuery,setEmployeeQuery]=useState({search:"",cursors:["0"]});
  const [employeeDraft,setEmployeeDraft]=useState("");
+ const [loadFailed,setLoadFailed]=useState(false);
  const [employeeId,setEmployeeId]=useState(null);
- function openEmployee(id){setData(null);setError("");setEmployeeId(id);}
- function closeEmployee(){if(inFlight.current)return;setData(null);setError("");setNotice("");setEmployeeId(null);}
+ function openEmployee(id){setLoadFailed(false);setData(null);setError("");setEmployeeId(id);}
+ function closeEmployee(){if(inFlight.current)return;setLoadFailed(false);setData(null);setError("");setNotice("");setEmployeeId(null);}
  const employeeCursor=employeeQuery.cursors.at(-1);
  const statusFilter=membershipStatuses.includes(section)?section:undefined;
- function changeEmployeePage(next){setData(null);setError("");setEmployeeQuery(next);}
+ function changeEmployeePage(next){setLoadFailed(false);setData(null);setError("");setEmployeeQuery(next);}
  function searchEmployees(e){
   e.preventDefault();const search=employeeDraft.trim();
   if(search===employeeQuery.search&&employeeQuery.cursors.length===1){refresh();return;}
@@ -187,8 +189,8 @@ export default function TenantWorkspace({role}){
     }
    if(["Fleet Manager","Driver","Finance Manager"].includes(role)&&["overview","trips","expenses"].includes(section))await loadPage("/trips","trips");
    if(selected){await loadPage("/trips/"+selected.trip_id+"/expenses","expenses");next.balance=(await call("/trips/"+selected.trip_id+"/balance",{signal})).balance;}
-   if(active)setData(next);
-  }catch(e){if(active)setError(e.message);}}
+   if(active){setLoadFailed(false);setData(next);}
+  }catch{if(active)setLoadFailed(true);}}
   load();return()=>{active=false;controller.abort();};
  },[role,section,attempt,selected,employeeQuery,employeeCursor,employeeId,statusFilter]);
  function navigate(id){
@@ -198,9 +200,9 @@ export default function TenantWorkspace({role}){
   // When a record detail is open, the same section still returns to its list.
   if(id===section&&selected===null&&employeeId===null)return;
   if(role==="admin"&&id!==section){setEmployeeQuery({search:"",cursors:["0"]});setEmployeeDraft("");}
-  setSection(id);setSelected(null);setEmployeeId(null);setData(null);setError("");setNotice("");
+  setSection(id);setSelected(null);setEmployeeId(null);setLoadFailed(false);setData(null);setError("");setNotice("");
  }
- function refresh(){setData(null);setError("");setAttempt(x=>x+1);}
+ function refresh(){setLoadFailed(false);setData(null);setError("");setAttempt(x=>x+1);}
  async function run(work){if(inFlight.current)return;inFlight.current=true;setBusy(true);setError("");setNotice("");try{await work();setNotice("Operation recorded.");refresh();}catch(e){setError(e.message+" Refresh records before repeating a write.");}finally{inFlight.current=false;setBusy(false);}}
  async function decideEmployee(input){
   if(inFlight.current||!data?.membershipDecisionEnabled||!data.employeeDetail||data.employeeDetail.status!=="pending")return;
@@ -211,9 +213,9 @@ export default function TenantWorkspace({role}){
    sessionStorage.setItem(marker,"pending");
    const outcome=await submitMembershipDecision(apiFetch,sessionStorage.getItem("token")||"",org,id,data.profile.membershipId,input);
    if(outcome.kind==="confirmed"){sessionStorage.removeItem(marker);setNotice("Membership decision recorded.");refresh();}
-   else if(outcome.kind==="denied"){sessionStorage.removeItem(marker);setError(outcome.message);setData(null);setAttempt(x=>x+1);}
-   else {setData(null);setAttempt(x=>x+1);setError(outcome.message);}
-  }catch{setError("Decision could not be confirmed. Do not submit again.");setData(null);setAttempt(x=>x+1);}
+   else if(outcome.kind==="denied"){sessionStorage.removeItem(marker);setError(outcome.message);setLoadFailed(false);setData(null);setAttempt(x=>x+1);}
+   else {setLoadFailed(false);setData(null);setAttempt(x=>x+1);setError(outcome.message);}
+  }catch{setError("Decision could not be confirmed. Do not submit again.");setLoadFailed(false);setData(null);setAttempt(x=>x+1);}
   finally{inFlight.current=false;setBusy(false);}
  }
  async function changeLifecycle(action,reconcile=false){
@@ -243,24 +245,26 @@ export default function TenantWorkspace({role}){
     else setError(outcome.message);
    }else setError(outcome.message);
    });
-   setData(null);setAttempt(x=>x+1);
-  }catch(e){setError(e.message||"Lifecycle outcome unconfirmed. Do not submit again.");setData(null);setAttempt(x=>x+1);}
+   setLoadFailed(false);setData(null);setAttempt(x=>x+1);
+  }catch(e){setError(e.message||"Lifecycle outcome unconfirmed. Do not submit again.");setLoadFailed(false);setData(null);setAttempt(x=>x+1);}
   finally{inFlight.current=false;setBusy(false);}
  }
- function showExpense(trip){setSelected(trip);setData(null);setError("");setNotice("");}
+ function showExpense(trip){setSelected(trip);setLoadFailed(false);setData(null);setError("");setNotice("");}
  const heading=items.find(i=>i.id===section)?.label||"Workspace";
- return <DashboardLayout title={role==="admin"?"Administrator Dashboard":role+" Dashboard"} currentSection={heading} workspaceLabel="Organization operations" busy={busy} navigation={close=><DashboardNavigation items={items} active={section} disabled={busy} onChange={id=>{navigate(id);close();}}/>}>
+ return <DashboardLayout title={role==="admin"?"Administrator Dashboard":role+" Dashboard"} className={role==="admin"?"fmr-tenant-admin":""} currentSection={heading} workspaceLabel={role==="admin"?"Employee administration":"Organization operations"} busy={busy} navigation={close=><DashboardNavigation items={items} active={section} disabled={busy} onChange={id=>{navigate(id);close();}}/>}>
  <section className="fmr-trip-workspace" aria-label={heading}>
- {role==="admin"?<header className="tw:flex tw:min-w-0 tw:flex-wrap tw:items-center tw:justify-between tw:gap-3">
+ {role==="admin"?<header className="fmr-tenant-admin__heading tw:flex tw:min-w-0 tw:flex-wrap tw:items-center tw:justify-between tw:gap-4">
    <div><h2>{heading}</h2><p className="tw:text-sm tw:text-fmr-muted">{section==="overview"?"Manage employee access and membership in your organization.":"Review organization membership records."}</p></div>
    <Button variant="secondary" icon="refresh" disabled={busy} onClick={refresh}>Refresh records</Button>
  </header>:<h2>{heading}</h2>}
- <Alert variant="info">Tenant integration environment. Only connected operations are enabled.</Alert>
- {error&&<Alert variant="error">{error}</Alert>}{notice&&<Alert variant="success">{notice}</Alert>}
+ <p className="tw:m-0 tw:text-sm tw:text-fmr-muted">Tenant integration environment · Connected operations only.</p>
+ <Alert variant="error" title="Action required">{error}</Alert>
+ <Alert variant="error" title="Records unavailable">{loadFailed?"Unable to load organization records. Refresh records to try again.":""}</Alert>
+ <Feedback message={notice} clear={setNotice} title="Completed" />
  {role!=="admin"&&<Button variant="secondary" disabled={busy} onClick={refresh}>Refresh records</Button>}
  {role==="admin"&&employeeSection(section)&&employeeId!==null&&<Button variant="secondary" disabled={busy} onClick={closeEmployee}>Back to employees</Button>}
  {role==="admin"&&employeeSection(section)&&employeeId===null&&<AdminEmployeeSearch value={employeeDraft} onChange={setEmployeeDraft} onSubmit={searchEmployees} onClear={()=>{setEmployeeDraft("");if(employeeQuery.search||employeeQuery.cursors.length>1)changeEmployeePage({search:"",cursors:["0"]});else refresh();}}/>}
- {!data&&!error&&<p role="status">Loading organization records…</p>}
+ {!data&&!loadFailed&&<p role="status">Loading organization records…</p>}
  {data&&<><p>Organization {data.profile.organizationId} · {data.profile.employeeId}</p>{data.truncated&&<Alert variant="warning">First 100 records shown. Further pagination is not yet connected.</Alert>}
  {!supported[role]?.includes(section)?<Card><p>This workspace is not connected in tenant-only mode.</p></Card>:selected?<><Button variant="secondary" disabled={busy} onClick={()=>{setSelected(null);refresh();}}>Back to trips</Button><Expenses trip={selected} records={data.expenses} balance={data.balance} role={role} run={run} busy={busy}/></>:<>
  {["communications","messages"].includes(section)&&<TenantMessages profile={data.profile} call={call}/>}

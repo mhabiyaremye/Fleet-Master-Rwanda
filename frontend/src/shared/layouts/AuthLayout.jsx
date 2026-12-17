@@ -11,7 +11,10 @@ export default function AuthLayout({ title, description, children, footer, mode 
       <header className="fmr-auth-brand">
         <div className="fmr-auth-brand__identity">
           <FleetMasterLogo className="fmr-auth-brand__mark" />
-          <div><strong>Fleet Master Rwanda</strong><span>Fleet management system</span></div>
+          <div>
+            <strong>Fleet Master Rwanda</strong>
+            <span>Fleet management system</span>
+          </div>
         </div>
       </header>
       <div className="fmr-auth-main">
