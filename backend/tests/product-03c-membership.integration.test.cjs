@@ -60,6 +60,7 @@ before(async()=>{
 after(async()=>{try{
  await Promise.all([executor.end(),rival.end(),runtime.end()]);
  if(verified&&orgs.length){
+  await owner.query("DELETE FROM fmr_onboarding.invitations WHERE organization_id=ANY($1::bigint[])",[orgs]);
   await owner.query("DELETE FROM fmr_membership.decisions WHERE organization_id=ANY($1::bigint[])",[orgs]);
   await owner.query("DELETE FROM public.user_sessions WHERE organization_id=ANY($1::bigint[])",[orgs]);
   await owner.query("DELETE FROM public.organization_memberships WHERE organization_id=ANY($1::bigint[])",[orgs]);
@@ -162,4 +163,31 @@ test("PRODUCT03C unmounted interface preserves audit and denies duplicate decisi
  assert.equal((await audit(approveTarget)).length,1);
  assert.deepEqual(await audit(unchangedTarget),[]);
  console.log("PRODUCT03C_APPLICATION_MEMBERSHIP_MUTATION_VERIFIED");
+});
+
+test("ADMIN onboarding durable issuance is restricted, tenant scoped and concurrency safe for duplicate invitations",async()=>{
+ const {issueTenantInvitation}=require("../src/modules/accounts/tenant-invitation-issue.cjs");
+ const {invitationDigest}=require("../src/modules/accounts/tenant-invitation-credential.cjs");
+ const p=new Pool({...config,user:"fleet_master_invitation_executor",password:"ci_only_invitation_executor",max:2});
+ try{
+  const input={email:"onboarding@example.invalid",employeeId:"INVITE-"+tag,role:"Driver"};
+  const run=(actor,body=input)=>issueTenantInvitation(p,secret,token(actor),body);
+  for(const actor of [driver,suspended,globalBad])assert.deepEqual(await run(actor),{ok:false,code:"ONBOARDING_ACCESS_DENIED"});
+  assert.deepEqual(await run(admin,{...input,employeeId:"admin"}),{ok:false,code:"INVITATION_CONFLICT"});
+  assert.deepEqual(await run(admin,{...input,organizationId:B}),{ok:false,code:"INVALID_INVITATION_INPUT"});
+  const race=await Promise.all([run(admin),run(other)]);
+  assert.equal(race.filter(x=>x.ok).length,1);
+  assert.deepEqual(race.find(x=>!x.ok),{ok:false,code:"INVITATION_CONFLICT"});
+  const issued=race.find(x=>x.ok);
+  assert.equal(issued.organizationId,A);
+  const peerIssued=await run(peer);assert.equal(peerIssued.ok,true);assert.equal(peerIssued.organizationId,B);
+  const records=await rows("SELECT organization_id::text,invitation_id::text,credential_digest,actor_membership_id::text FROM fmr_onboarding.invitations WHERE employee_id=$1",[input.employeeId]);
+  assert.equal(records.length,2);
+  assert.equal(records.find(x=>x.organization_id===A).credential_digest,invitationDigest(issued.secret));
+  assert.ok(!JSON.stringify(records).includes(issued.secret));
+  assert.equal((await rows("SELECT count(*)::int n FROM public.organization_memberships WHERE employee_id=$1",[input.employeeId]))[0].n,0);
+  for(const sql of ["SELECT * FROM fmr_onboarding.invitations","UPDATE fmr_onboarding.invitations SET email='x'","SELECT password FROM public.users","SET ROLE fleet_master_invitation_owner"])await assert.rejects(p.query(sql),e=>e.code==="42501");
+  await assert.rejects(runtime.query("SELECT fmr_onboarding.issue(NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL)"),e=>e.code==="42501");
+  console.log("ADMIN_ONBOARDING_DURABLE_ISSUANCE_VERIFIED");
+ }finally{await p.end();}
 });
