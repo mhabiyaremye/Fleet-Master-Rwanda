@@ -234,3 +234,61 @@ test("ADMIN existing-account invitation acceptance creates only a pending member
   console.log("ADMIN_ONBOARDING_EXISTING_ACCOUNT_ACCEPTANCE_VERIFIED");
  }finally{await Promise.all([issuerPool.end(),acceptPool.end()]);}
 });
+
+test("ADMIN new employee registration atomically creates pending identity and membership without changing existing accounts",async()=>{
+ const bcrypt=require("bcryptjs");
+ const {issueTenantInvitation}=require("../src/modules/accounts/tenant-invitation-issue.cjs");
+ const {registerInvitedEmployee}=require("../src/modules/accounts/tenant-invitation-register.cjs");
+ const issuerPool=new Pool({...config,user:"fleet_master_invitation_executor",password:"ci_only_invitation_executor",max:1});
+ const registerPool=new Pool({...config,user:"fleet_master_invite_register_executor",password:"ci_only_invite_register_executor",max:2});
+ const denial={ok:false,code:"INVITATION_REGISTRATION_DENIED"};
+ const password=randomBytes(24).toString("base64url");
+ const issue=async(email,employeeId)=>issueTenantInvitation(issuerPool,secret,token(admin),{email,employeeId,role:"Driver"});
+ const body=invitation=>({invitationId:invitation.invitationId,secret:invitation.secret,firstname:"Synthetic",lastname:"Employee",password});
+ try{
+  const email=tag+"-new-account@example.invalid",employeeId="NEW-"+tag;
+  const invitation=await issue(email,employeeId);assert.equal(invitation.ok,true);
+  const input=body(invitation);
+  assert.deepEqual(await registerInvitedEmployee(registerPool,{...input,organizationId:B}),denial);
+  assert.deepEqual(await registerInvitedEmployee(registerPool,{...input,email:"other@example.invalid"}),denial);
+  assert.deepEqual(await registerInvitedEmployee(registerPool,{...input,role:"admin"}),denial);
+  assert.deepEqual(await registerInvitedEmployee(registerPool,{...input,password:"short"}),denial);
+  assert.deepEqual(await registerInvitedEmployee(registerPool,{...input,secret:randomBytes(32).toString("base64url")}),denial);
+  const race=await Promise.all([registerInvitedEmployee(registerPool,input),registerInvitedEmployee(registerPool,input)]);
+  // Track newly created fixture identities before checking assertions so cleanup runs.
+  const accounts=await rows("SELECT id,email,password,role,status,employee_id,firstname,lastname FROM public.users WHERE email=$1",[email]);
+  for(const account of accounts)users.push(account.id);
+  assert.equal(race.filter(x=>x.ok).length,1);assert.deepEqual(race.find(x=>!x.ok),denial);
+  const registered=race.find(x=>x.ok);
+  assert.equal(accounts.length,1);
+  const {id,password:hash,...account}=accounts[0];
+  assert.deepEqual(account,{email,role:null,status:"pending",employee_id:null,firstname:"Synthetic",lastname:"Employee"});
+  assert.equal(bcrypt.getRounds(hash),12);assert.equal(await bcrypt.compare(password,hash),true);
+  assert.equal(registered.organizationId,A);assert.equal(registered.status,"pending");
+  assert.deepEqual((await rows("SELECT organization_id::text,user_id,employee_id,role,status FROM public.organization_memberships WHERE membership_id=$1",[registered.membershipId]))[0],{organization_id:A,user_id:id,employee_id:employeeId,role:"Driver",status:"pending"});
+  assert.equal((await rows("SELECT count(*)::int AS n FROM public.user_sessions WHERE user_id=$1",[id]))[0].n,0);
+  assert.equal((await rows("SELECT accepted_membership_id::text AS id FROM fmr_onboarding.invitations WHERE invitation_id=$1",[invitation.invitationId]))[0].id,registered.membershipId);
+  assert.deepEqual(await registerInvitedEmployee(registerPool,input),denial);
+  const existingEmail=tag+"-peer@example.invalid";
+  const existingBefore=(await rows("SELECT to_jsonb(u) AS row FROM public.users u WHERE email=$1",[existingEmail]))[0];
+  const existing=await issue(existingEmail,"EXIST-"+tag);assert.equal(existing.ok,true);
+  assert.deepEqual(await registerInvitedEmployee(registerPool,body(existing)),denial);
+  assert.deepEqual((await rows("SELECT to_jsonb(u) AS row FROM public.users u WHERE email=$1",[existingEmail]))[0],existingBefore);
+  const conflictEmail=tag+"-conflict-account@example.invalid",conflictId="LATE-"+tag;
+  const collision=await issue(conflictEmail,conflictId);assert.equal(collision.ok,true);
+  await member(A,"late-conflict",{employee:conflictId,role:"Driver",status:"pending"});
+  assert.deepEqual(await registerInvitedEmployee(registerPool,body(collision)),denial);
+  assert.equal((await rows("SELECT count(*)::int n FROM public.users WHERE email=$1",[conflictEmail]))[0].n,0);
+  assert.equal((await rows("SELECT accepted_at FROM fmr_onboarding.invitations WHERE invitation_id=$1",[collision.invitationId]))[0].accepted_at,null);
+  const expired=await issue(tag+"-expired-new@example.invalid","EXPNEW-"+tag);
+  await owner.query("UPDATE fmr_onboarding.invitations SET issued_at=statement_timestamp()-interval '25 hours',expires_at=statement_timestamp()-interval '1 hour' WHERE invitation_id=$1",[expired.invitationId]);
+  assert.deepEqual(await registerInvitedEmployee(registerPool,body(expired)),denial);
+  const revoked=await issue(tag+"-revoked-new@example.invalid","REVNEW-"+tag);
+  await owner.query("UPDATE fmr_onboarding.invitations SET revoked_at=clock_timestamp(),revoked_by_membership_id=$2 WHERE invitation_id=$1",[revoked.invitationId,admin.id]);
+  assert.deepEqual(await registerInvitedEmployee(registerPool,body(revoked)),denial);
+  assert.deepEqual(await decideTenantMembership(executor,secret,token(admin),registered.membershipId,{action:"approve",role:"Driver"}),{ok:false,code:"MEMBERSHIP_STATE_CONFLICT"});
+  for(const q of ["SELECT password FROM public.users","SELECT * FROM fmr_onboarding.invitations","INSERT INTO public.users(email,password) VALUES('x','y')","SET ROLE fleet_master_invite_register_owner"])await assert.rejects(registerPool.query(q),e=>e.code==="42501");
+  await assert.rejects(runtime.query("SELECT fmr_onboarding.register_new(NULL,NULL,NULL,NULL,NULL)"),e=>e.code==="42501");
+  console.log("ADMIN_ONBOARDING_NEW_ACCOUNT_REGISTRATION_VERIFIED");
+ }finally{await Promise.all([issuerPool.end(),registerPool.end()]);}
+});
