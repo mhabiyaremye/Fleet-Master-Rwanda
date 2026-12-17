@@ -15,7 +15,7 @@ test("real Chromium tenant workflow persists records and isolates organizations"
  process.env.TENANT_ONLY_MODE="true";process.env.SERVE_FRONTEND="true";
  process.env.PRODUCT03D_INTEGRATION="true";process.env.ADM04B_INTEGRATION="true";process.env.ADM05B_INTEGRATION="true";
  process.env.TEST_MEMBERSHIP_EXECUTOR_PASSWORD="ci_only_membership_executor";
- process.env.ONB04_INTEGRATION="true";
+ process.env.ONB04_INTEGRATION="true";process.env.ONB05_INTEGRATION="true";
  assert.ok(process.env.TEST_TENANT_RUNTIME_PASSWORD,"Dedicated test runtime password required");
  const {Pool}=require("pg");
  const pool=new Pool({host:process.env.db_host,port:Number(process.env.db_port||5432),database:process.env.db_name,user:process.env.db_user,password:process.env.db_password});
@@ -47,6 +47,8 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   fixture.pendingUnknown=await member(a,"pending-unknown",null,"Pending Unknown","pending");
   fixture.pendingPeer=await member(b,"pending-peer",null,"Pending Peer","pending");
   fixture.deactivated=await member(a,"inactive-employee","Driver","Inactive Employee","deactivated");
+  const c=await org("accept-target");
+  fixture.invitationAdmin=await member(c,"accept-admin","admin");
   // Actual HTTP boundary checks with independently obtained sessions.
   async function login(record){const response=await fetch(origin+"/api/tenant/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:record.email,password,organizationId:record.organizationId})});assert.equal(response.status,200);return (await response.json()).token;}
   const adminToken=await login(fixture.admin),fleetToken=await login(fixture.fleet),peerToken=await login(fixture.foreignAdmin);
@@ -58,6 +60,22 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   await get("/invitations",null,401);
   await get("/invitations?organizationId="+b,adminToken,400);
   assert.deepEqual((await get("/invitations",peerToken)).invitation.rows,[]);
+  const targetAdminToken=await login(fixture.invitationAdmin);
+  const created=await require("../src/modules/accounts/tenant-invitation-issue.cjs").issueTenantInvitation(app.locals.invitationExecutor,process.env.JWT_SECRET,targetAdminToken,{email:fixture.foreign.email,employeeId:"browser-acceptance",role:"Driver"});
+  assert.equal(created.ok,true);
+  // Synthetic one-time credential is passed only to the disposable browser fixture.
+  fixture.acceptance={invitationId:created.invitationId,secret:created.secret};
+  assert.deepEqual(await get("/invitations/acceptance",fleetToken),{success:true,available:true});
+  await get("/invitations/acceptance",null,401);
+  async function acceptHttp(token,body,expected){
+   const response=await fetch(origin+"/api/tenant/invitations/acceptance",{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify(body)});
+   assert.equal(response.status,expected);assert.equal(response.headers.get("cache-control"),"no-store");return response.json();
+  }
+  await acceptHttp(null,fixture.acceptance,401);
+  await acceptHttp(fleetToken,fixture.acceptance,403);
+  await acceptHttp(peerToken,{...fixture.acceptance,organizationId:c},403);
+  process.env.ONB05_INTEGRATION="false";
+  try{await get("/invitations/acceptance",fleetToken,404);await acceptHttp(fleetToken,fixture.acceptance,404);}finally{process.env.ONB05_INTEGRATION="true";}
   // Independent owner-side aggregate is the oracle, never the HTTP count.
   async function expectedSummary(organizationId){
    const {rows}=await pool.query("SELECT status,count(*)::text AS n FROM public.organization_memberships WHERE organization_id=$1 GROUP BY status",[organizationId]);
@@ -234,6 +252,22 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   const inviteRows=(await pool.query("SELECT employee_id,revoked_at,revoked_by_membership_id::text FROM fmr_onboarding.invitations WHERE organization_id=$1 AND employee_id=$2",[a,"browser-invitation"])).rows;
   assert.equal(inviteRows.length,1);assert.ok(inviteRows[0].revoked_at);assert.equal(inviteRows[0].revoked_by_membership_id,fixture.admin.membershipId);
   assert.deepEqual((await get("/invitations",peerToken)).invitation.rows,[]);
+  const accepted=(await pool.query("SELECT membership_id::text,organization_id::text,user_id,employee_id,role,status FROM public.organization_memberships WHERE organization_id=$1 AND employee_id='browser-acceptance'",[c])).rows;
+  assert.equal(accepted.length,1);
+  const acceptedId=accepted[0].membership_id;
+  assert.deepEqual(accepted[0],{membership_id:acceptedId,organization_id:c,user_id:fixture.foreign.userId,employee_id:"browser-acceptance",role:"Driver",status:"pending"});
+  assert.equal((await pool.query("SELECT accepted_membership_id::text AS id FROM fmr_onboarding.invitations WHERE invitation_id=$1",[fixture.acceptance.invitationId])).rows[0].id,acceptedId);
+  assert.equal((await pool.query("SELECT count(*)::int n FROM public.user_sessions WHERE organization_id=$1 AND user_id=$2",[c,fixture.foreign.userId])).rows[0].n,0);
+  const pendingLogin=await fetch(origin+"/api/tenant/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:fixture.foreign.email,password,organizationId:c})});
+  assert.equal(pendingLogin.status,401);
+  const recipientToken=await login(fixture.foreign);
+  await acceptHttp(recipientToken,fixture.acceptance,403);
+  const freshTargetAdmin=await login(fixture.invitationAdmin);
+  await post(acceptedId,{action:"approve",role:"Driver"},freshTargetAdmin,200);
+  const approvedToken=await login({...fixture.foreign,organizationId:c});
+  const approvedProfile=(await get("/auth/me",approvedToken)).profile;
+  assert.equal(approvedProfile.organizationId,c);assert.equal(approvedProfile.membershipId,acceptedId);assert.equal(approvedProfile.role,"Driver");
+  console.log("ADMIN_EXISTING_ACCOUNT_ONBOARDING_BROWSER_DATABASE_VERIFIED");
   console.log("ADMIN_INVITATION_MANAGEMENT_BROWSER_DATABASE_VERIFIED");
   console.log("PRODUCT03D_MEMBERSHIP_BROWSER_DATABASE_VERIFIED");
   console.log("TENANT_BROWSER_DATABASE_VERIFIED");
@@ -244,6 +278,6 @@ test("real Chromium tenant workflow persists records and isolates organizations"
    await pool.query("DELETE FROM fmr_membership.decisions WHERE organization_id=ANY($1::bigint[])",[orgs]);
    for(const table of ["trip_expense_evidence_claims","trip_advance_settlements","trip_expense_payments","trip_expense_requests","trip_execution","trip_dispatches","trip_authorizations","trips","vehicle_assignment_history","vehicles","user_sessions","organization_memberships","organizations"])await pool.query("DELETE FROM public."+table+" WHERE organization_id=ANY($1::bigint[])",[orgs]);
    if(users.length)await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);
-  }}finally{await Promise.all([runtimePool.end(),pool.end(),app?.locals.membershipExecutor?.end(),app?.locals.auditReader?.end(),app?.locals.invitationExecutor?.end()]);}
+  }}finally{await Promise.all([runtimePool.end(),pool.end(),app?.locals.membershipExecutor?.end(),app?.locals.auditReader?.end(),app?.locals.invitationExecutor?.end(),app?.locals.invitationAcceptanceExecutor?.end()]);}
  }
 });

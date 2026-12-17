@@ -55,6 +55,11 @@ router.get("/vehicles",endpoint((r,a)=>vehicles.listTenantVehicles(pool,a,page(r
 router.get("/vehicles/:vehicleId",endpoint((r,a)=>vehicles.getTenantVehicle(pool,a,r.params.vehicleId),{key:"vehicle"}));
 router.post("/vehicles",endpoint((r,a)=>vehicles.createTenantVehicle(pool,a,r.body),{status:201,key:"vehicle"}));
 router.get("/drivers",endpoint((r,a)=>employees.listTenantDrivers(pool,a,page(r))));
+if(process.env.ONB05_INTEGRATION==="true"){
+ const {acceptanceHttp}=require("../accounts/tenant-invitation-accept-http.cjs");
+ router.get("/invitations/acceptance",acceptanceHttp("availability"));
+ router.post("/invitations/acceptance",acceptanceHttp("accept"));
+}
 if(process.env.ONB04_INTEGRATION==="true"){
  const {invitationHttp}=require("../accounts/tenant-invitation-management-http.cjs");
  router.get("/invitations",invitationHttp("list"));
