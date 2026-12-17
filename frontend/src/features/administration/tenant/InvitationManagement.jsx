@@ -11,6 +11,7 @@ const roles=["Driver","Fleet Manager","Finance Manager"];
 const deliveryLabels=Object.freeze({not_queued:"Not queued",queued:"Queued — not sent",claimed:"Claimed — outcome pending",simulated_delivered:"Delivered to test mailbox",blocked:"Blocked — not sent",unconfirmed:"Outcome unconfirmed"});
 function deliveryDate(value){return value===null||typeof value==="string"&&Number.isFinite(Date.parse(value));}
 function validDelivery(r){
+ if(typeof r.renewalEligible!=="boolean"||!deliveryDate(r.supersededAt)||!(r.renewedFromId===null||uuid.test(r.renewedFromId)))return false;
  if(!Object.hasOwn(deliveryLabels,r.deliveryStatus)||![r.deliveryQueuedAt,r.deliveryClaimedAt,r.deliveryFinishedAt].every(deliveryDate))return false;
  const q=r.deliveryQueuedAt!==null,c=r.deliveryClaimedAt!==null,f=r.deliveryFinishedAt!==null;
  if(r.deliveryStatus==="not_queued")return !q&&!c&&!f;
@@ -47,7 +48,7 @@ export default function InvitationManagement({organizationId}){
   const controller=new AbortController();let active=true;
   request(after?"?after="+encodeURIComponent(after):"","GET",undefined,AbortSignal.any([controller.signal,AbortSignal.timeout(15000)])).then(result=>{
    if(!active||result===null)return;
-   if(result.organizationId!==organizationId||!Array.isArray(result.rows)||result.rows.length>25||
+   if(result.organizationId!==organizationId||typeof result.renewalEnabled!=="boolean"||!Array.isArray(result.rows)||result.rows.length>25||
    result.rows.some(r=>!uuid.test(r.invitationId)||!roles.includes(r.role)||!["pending","expired","revoked","accepted"].includes(r.status)||typeof r.email!=="string"||typeof r.employeeId!=="string"||!Number.isFinite(Date.parse(r.expiresAt))||!validDelivery(r))||
    !(result.nextCursor===null||uuid.test(result.nextCursor)))throw Error("Invalid invitation register.");
    setPage(result);
@@ -62,11 +63,11 @@ export default function InvitationManagement({organizationId}){
   inFlight.current=true;setBusy(true);setError("");setNotice("");
   try{
    sessionStorage.setItem(marker,action);
-   const result=await request(action==="issue"?"":"/"+confirm+"/revoke","POST",action==="issue"?{email,employeeId,role}:{});
-   if(result?.organizationId!==organizationId||!uuid.test(result.invitationId)||(action==="revoke"&&(result.invitationId!==confirm||result.status!=="revoked")))throw Error("Invalid invitation outcome.");
+   const result=await request(action==="issue"?"":"/"+confirm.id+"/"+action,"POST",action==="issue"?{email,employeeId,role}:{});
+   if(result?.organizationId!==organizationId||!uuid.test(result.invitationId)||(action==="revoke"&&(result.invitationId!==confirm.id||result.status!=="revoked"))||(action==="renew"&&(result.previousId!==confirm.id||result.invitationId===confirm.id||result.deliveryStatus!=="queued"||Object.hasOwn(result,"secret"))))throw Error("Invalid invitation outcome.");
    sessionStorage.removeItem(marker);
    setConfirm(null);if(action==="issue"){setEmail("");setEmployeeId("");setRole("");}
-   setNotice(action==="issue"?"Test invitation recorded. No email was sent.":"Invitation revoked.");
+   setNotice(action==="issue"?"Test invitation recorded. No email was sent.":action==="renew"?"Replacement invitation queued. No email was sent.":"Invitation revoked.");
    setCursors([null]);refresh();
   }catch(e){
    if(e.known){sessionStorage.removeItem(marker);setError("Invitation operation rejected. Refresh records and check the submitted details.");}
@@ -87,9 +88,9 @@ export default function InvitationManagement({organizationId}){
     <Button type="submit" disabled={busy}>Create test invitation</Button>
    </form>
    <Button variant="secondary" disabled={busy} onClick={refresh}>Refresh invitations</Button>
-   {!page?<p role="status">Loading invitations…</p>:<>{page.rows.length===0?<p role="status">No invitations recorded.</p>:<div className="tw:grid tw:gap-4">{page.rows.map(r=><Card key={r.invitationId} className="tw:min-w-0 tw:break-words"><h4>{r.employeeId}</h4><p>{r.email} · {r.role}</p><p>Status: <span data-invitation-status>{r.status}</span></p><p>Expires: {new Date(r.expiresAt).toLocaleString()}</p><DeliveryStatus record={r}/>{r.status==="pending"&&<Button variant="danger" disabled={busy} onClick={()=>setConfirm(r.invitationId)}>Revoke invitation</Button>}</Card>)}</div>}
+   {!page?<p role="status">Loading invitations…</p>:<>{page.rows.length===0?<p role="status">No invitations recorded.</p>:<div className="tw:grid tw:gap-4">{page.rows.map(r=><Card key={r.invitationId} className="tw:min-w-0 tw:break-words"><h4>{r.employeeId}</h4><p>{r.email} · {r.role}</p><p>Status: <span data-invitation-status>{r.status}</span></p><p>Expires: {new Date(r.expiresAt).toLocaleString()}</p><DeliveryStatus record={r}/>{r.supersededAt&&<p>Replaced on {new Date(r.supersededAt).toLocaleString()}</p>}{r.renewedFromId&&<p className="tw:text-sm">Replacement invitation</p>}{r.status==="pending"&&<Button variant="danger" disabled={busy} onClick={()=>setConfirm({id:r.invitationId,action:"revoke"})}>Revoke invitation</Button>}{page.renewalEnabled&&r.renewalEligible&&<Button variant="secondary" disabled={busy} onClick={()=>setConfirm({id:r.invitationId,action:"renew"})}>Renew test invitation</Button>}</Card>)}</div>}
    <div className="tw:flex tw:flex-wrap tw:gap-2"><Button variant="secondary" disabled={busy||cursors.length===1} onClick={()=>{setPage(null);setCursors(c=>c.slice(0,-1));}}>Previous invitations</Button><Button variant="secondary" disabled={busy||page.nextCursor===null} onClick={()=>{setPage(null);setCursors(c=>[...c,page.nextCursor]);}}>Next invitations</Button></div></>}
-   {confirm&&<Dialog title="Revoke employee invitation?" busy={busy} onClose={()=>setConfirm(null)}><p>This prevents use of the invitation. Employee memberships are unchanged.</p><Button variant="secondary" disabled={busy} onClick={()=>setConfirm(null)}>Cancel</Button><Button variant="danger" disabled={busy} onClick={()=>mutate("revoke")}>Confirm revocation</Button></Dialog>}
+   {confirm&&<Dialog title={confirm.action==="renew"?"Renew expired invitation?":"Revoke employee invitation?"} busy={busy} onClose={()=>setConfirm(null)}><p>{confirm.action==="renew"?"A fresh test invitation will be queued with a 24-hour expiry. The old invitation remains expired. No real email is sent.":"This prevents use of the invitation. Employee memberships are unchanged."}</p><Button variant="secondary" disabled={busy} onClick={()=>setConfirm(null)}>Cancel</Button><Button variant={confirm.action==="renew"?"primary":"danger"} disabled={busy} onClick={()=>mutate(confirm.action)}>{confirm.action==="renew"?"Confirm renewal":"Confirm revocation"}</Button></Dialog>}
   </>}
  </Card>;
 }

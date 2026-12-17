@@ -50,7 +50,7 @@ BEGIN
  ELSE
   v_at:=clock_timestamp();
   WITH candidates AS (
-   SELECT i.invitation_id,i.email,i.employee_id,i.requested_role,i.issued_at,i.expires_at,i.revoked_at,i.accepted_at,
+   SELECT i.invitation_id,i.email,i.employee_id,i.requested_role,i.issued_at,i.expires_at,i.revoked_at,i.accepted_at,i.superseded_at,i.renewed_from_invitation_id,
     COALESCE(d.state,'not_queued') AS delivery_state,d.queued_at,d.claimed_at,d.finished_at
    FROM fmr_onboarding.invitations i
    LEFT JOIN fmr_onboarding.invitation_delivery d ON (d.organization_id,d.invitation_id)=(i.organization_id,i.invitation_id)
@@ -60,6 +60,9 @@ BEGIN
   SELECT COALESCE(jsonb_agg(jsonb_build_object('invitationId',invitation_id::text,'email',email,'employeeId',employee_id,'role',requested_role,
    'issuedAt',to_char(issued_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
    'expiresAt',to_char(expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+   'supersededAt',to_char(superseded_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+   'renewedFromId',renewed_from_invitation_id::text,
+   'renewalEligible',accepted_at IS NULL AND revoked_at IS NULL AND superseded_at IS NULL AND expires_at<=v_at AND delivery_state NOT IN ('claimed','unconfirmed'),
    'deliveryStatus',delivery_state,
    'deliveryQueuedAt',to_char(queued_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
    'deliveryClaimedAt',to_char(claimed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),

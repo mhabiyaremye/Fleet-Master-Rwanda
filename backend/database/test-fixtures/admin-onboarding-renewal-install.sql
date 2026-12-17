@@ -113,6 +113,7 @@ ALTER FUNCTION fmr_onboarding.renew_email_challenge(bigint,uuid,uuid,text) OWNER
 ALTER FUNCTION fmr_onboarding.renew_invitation(uuid,integer,bigint,uuid,uuid,text) SECURITY DEFINER;
 ALTER FUNCTION fmr_onboarding.renew_email_challenge(bigint,uuid,uuid,text) SECURITY DEFINER;
 REVOKE CREATE ON SCHEMA fmr_onboarding FROM fleet_master_renewal_owner;
+GRANT SELECT(superseded_at,renewed_from_invitation_id) ON fmr_onboarding.invitations TO fleet_master_invitation_owner;
 GRANT EXECUTE ON FUNCTION fmr_onboarding.renew_invitation(uuid,integer,bigint,uuid,uuid,text) TO fleet_master_invitation_executor;
 GRANT EXECUTE ON FUNCTION fmr_onboarding.renew_email_challenge(bigint,uuid,uuid,text) TO fleet_master_email_challenge_issuer;
 COMMIT;

@@ -15,7 +15,7 @@ test("real Chromium tenant workflow persists records and isolates organizations"
  process.env.TENANT_ONLY_MODE="true";process.env.SERVE_FRONTEND="true";
  process.env.PRODUCT03D_INTEGRATION="true";process.env.ADM04B_INTEGRATION="true";process.env.ADM05B_INTEGRATION="true";
  process.env.TEST_MEMBERSHIP_EXECUTOR_PASSWORD="ci_only_membership_executor";
- process.env.ONB04_INTEGRATION="true";process.env.ONB05_INTEGRATION="true";process.env.ONB06_REGISTRATION_INTEGRATION="true";
+ process.env.ONB04_INTEGRATION="true";process.env.ONB05_INTEGRATION="true";process.env.ONB06_REGISTRATION_INTEGRATION="true";process.env.ONB08_RENEWAL_INTEGRATION="true";
  assert.ok(process.env.TEST_TENANT_RUNTIME_PASSWORD,"Dedicated test runtime password required");
  const {Pool}=require("pg");
  const pool=new Pool({host:process.env.db_host,port:Number(process.env.db_port||5432),database:process.env.db_name,user:process.env.db_user,password:process.env.db_password});
@@ -60,6 +60,11 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   await get("/invitations",null,401);
   await get("/invitations?organizationId="+b,adminToken,400);
   assert.deepEqual((await get("/invitations",peerToken)).invitation.rows,[]);
+  const expiredInvite=await require("../src/modules/accounts/tenant-invitation-issue.cjs").issueTenantInvitation(app.locals.invitationExecutor,process.env.JWT_SECRET,adminToken,{email:tag+"-browser-renew@example.invalid",employeeId:"browser-expired",role:"Driver"});
+  assert.equal(expiredInvite.ok,true);
+  await pool.query("UPDATE fmr_onboarding.invitations SET issued_at=statement_timestamp()-interval '25 hours',expires_at=statement_timestamp()-interval '1 hour' WHERE invitation_id=$1",[expiredInvite.invitationId]);
+  const deniedRenewal=await fetch(origin+"/api/tenant/invitations/"+expiredInvite.invitationId+"/renew",{method:"POST",headers:{Authorization:"Bearer "+peerToken,"Content-Type":"application/json"},body:"{}"});
+  assert.equal(deniedRenewal.status,409);
   const targetAdminToken=await login(fixture.invitationAdmin);
   const created=await require("../src/modules/accounts/tenant-invitation-issue.cjs").issueTenantInvitation(app.locals.invitationExecutor,process.env.JWT_SECRET,targetAdminToken,{email:fixture.foreign.email,employeeId:"browser-acceptance",role:"Driver"});
   assert.equal(created.ok,true);
@@ -296,6 +301,13 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   const adminDeliveryView=(await get("/invitations",adminToken)).invitation.rows.find(r=>r.employeeId==="browser-invitation");
   assert.equal(adminDeliveryView.deliveryStatus,"not_queued");assert.equal(adminDeliveryView.deliveryQueuedAt,null);
   assert.equal(adminDeliveryView.deliveryClaimedAt,null);assert.equal(adminDeliveryView.deliveryFinishedAt,null);
+  const replacement=(await pool.query("SELECT i.invitation_id::text,i.email,i.employee_id,i.requested_role,i.superseded_at,d.state FROM fmr_onboarding.invitations i JOIN fmr_onboarding.invitation_delivery d USING(organization_id,invitation_id) WHERE i.organization_id=$1 AND i.renewed_from_invitation_id=$2",[a,expiredInvite.invitationId])).rows;
+  assert.equal(replacement.length,1);assert.equal(replacement[0].state,"queued");assert.equal(replacement[0].employee_id,"browser-expired");assert.equal(replacement[0].email,tag+"-browser-renew@example.invalid");assert.equal(replacement[0].requested_role,"Driver");
+  assert.ok((await pool.query("SELECT superseded_at FROM fmr_onboarding.invitations WHERE invitation_id=$1",[expiredInvite.invitationId])).rows[0].superseded_at);
+  const renewalView=(await get("/invitations",adminToken)).invitation.rows;
+  assert.equal(renewalView.find(r=>r.invitationId===expiredInvite.invitationId).renewalEligible,false);
+  assert.equal(renewalView.find(r=>r.invitationId===replacement[0].invitation_id).deliveryStatus,"queued");
+  console.log("ADMIN_INVITATION_RENEWAL_BROWSER_DATABASE_VERIFIED");
   console.log("ADMIN_INVITATION_DELIVERY_STATUS_BROWSER_VERIFIED");
   console.log("ADMIN_INVITATION_MANAGEMENT_BROWSER_DATABASE_VERIFIED");
   console.log("PRODUCT03D_MEMBERSHIP_BROWSER_DATABASE_VERIFIED");
@@ -303,6 +315,7 @@ test("real Chromium tenant workflow persists records and isolates organizations"
  }finally{
   try{if(server?.listening)await new Promise(resolve=>server.close(resolve));if(verified&&orgs.length){
    if(newAccountEmail){const registered=(await pool.query("SELECT id FROM public.users WHERE email=$1",[newAccountEmail])).rows;for(const row of registered)users.push(row.id);}
+   await pool.query("DELETE FROM fmr_onboarding.invitation_delivery WHERE organization_id=ANY($1::bigint[])",[orgs]);
    await pool.query("DELETE FROM fmr_onboarding.invitations WHERE organization_id=ANY($1::bigint[])",[orgs]);
    await pool.query("DELETE FROM fmr_membership.lifecycle_events WHERE organization_id=ANY($1::bigint[])",[orgs]);
    await pool.query("DELETE FROM fmr_membership.decisions WHERE organization_id=ANY($1::bigint[])",[orgs]);
