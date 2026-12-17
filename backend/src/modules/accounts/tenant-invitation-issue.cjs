@@ -5,6 +5,7 @@ const {verifyTenantToken}=require("../../middleware/tenant-authentication.js");
 const {positiveBigintIdSchema}=require("./account-contracts.cjs");
 const {invitationInputSchema}=require("./tenant-onboarding-policy.cjs");
 const {invitationDigest}=require("./tenant-invitation-credential.cjs");
+const {sealInvitationDelivery}=require("./invitation-delivery-envelope.cjs");
 const accessSchema=z.strictObject({identity:z.strictObject({userId:z.number().int().min(1).max(2147483647),sid:z.uuid()}),organizationId:positiveBigintIdSchema});
 const guardSchema=z.strictObject({effective:z.literal("fleet_master_invitation_executor"),login:z.literal("fleet_master_invitation_executor"),rolsuper:z.literal(false),rolbypassrls:z.literal(false),rolcreaterole:z.literal(false),rolcreatedb:z.literal(false),rolreplication:z.literal(false),rolinherit:z.literal(false),inherited:z.literal(false)});
 const resultSchema=z.discriminatedUnion("ok",[
@@ -14,7 +15,8 @@ const resultSchema=z.discriminatedUnion("ok",[
 const deny=code=>({ok:false,code});
 // Unmounted, execute-only application adapter. Never deliver a credential
 // before a confirmed commit; never automatically retry an uncertain commit.
-async function issueTenantInvitation(pool,jwtSecret,token,body){
+async function issueTenantInvitation(pool,jwtSecret,token,body,delivery=null){
+ if(delivery!==null&&(process.env.CI!=="true"||process.env.RUN_PRODUCT03C_INTEGRATION!=="1"||process.env.NODE_ENV==="production"||process.env.DATABASE_URL))throw Error("Disposable delivery only");
  const input=invitationInputSchema.safeParse(body);
  if(!input.success)return deny("INVALID_INVITATION_INPUT");
  const authenticate=()=>accessSchema.safeParse(typeof token==="string"?verifyTenantToken(token,jwtSecret):null);
@@ -37,11 +39,16 @@ async function issueTenantInvitation(pool,jwtSecret,token,body){
    const rollback=await client.query("ROLLBACK");begun=false;if(rollback.command!=="ROLLBACK"){destroy=true;throw Error("Rollback not confirmed");}
    return result.ok?deny("ONBOARDING_ACCESS_DENIED"):result;
   }
+  if(delivery!==null){
+   const e=sealInvitationDelivery(delivery.key,delivery.keyId,{organizationId,invitationId},{email:input.data.email,secret,expiresAt:result.expiresAt});
+   const queued=await client.query("SELECT fmr_onboarding.enqueue_invitation($1::uuid,$2::integer,$3::bigint,$4::uuid,$5::text,$6::text,$7::text,$8::text) AS queued",[identity.sid,identity.userId,organizationId,invitationId,e.keyId,e.nonce,e.tag,e.ciphertext]);
+   if(queued.rows.length!==1||queued.rows[0].queued!==true||!authenticate().success)throw Error("Invitation delivery not confirmed");
+  }
   committing=true;
   const committed=await client.query("COMMIT");
   if(committed.command!=="COMMIT")throw Error("Invitation commit not confirmed");
   begun=false;committing=false;
-  return {...result,secret};
+  return delivery===null?{...result,secret}:{...result,deliveryStatus:"queued"};
  }catch(e){
   if(committing){destroy=true;throw Error("Invitation outcome unknown; do not retry",{cause:e});}
   if(begun){try{if((await client.query("ROLLBACK")).command!=="ROLLBACK")destroy=true;}catch{destroy=true;}}else destroy=true;

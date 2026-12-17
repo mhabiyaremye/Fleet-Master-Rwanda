@@ -19,6 +19,7 @@ CREATE TABLE fmr_onboarding.invitations (
  employee_id text NOT NULL CHECK(octet_length(employee_id) BETWEEN 1 AND 128 AND employee_id=btrim(employee_id)),
  requested_role text NOT NULL CHECK(requested_role IN ('Driver','Fleet Manager','Finance Manager')),
  credential_digest text NOT NULL UNIQUE CHECK(credential_digest ~ '^[0-9a-f]{64}$'),
+ issued_tx xid8 NOT NULL DEFAULT pg_current_xact_id(),
  issued_at timestamptz NOT NULL,expires_at timestamptz NOT NULL CHECK(expires_at=issued_at+interval '24 hours'),
  PRIMARY KEY(organization_id,invitation_id),
  UNIQUE(organization_id,employee_id),
