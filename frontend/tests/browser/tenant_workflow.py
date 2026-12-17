@@ -498,6 +498,17 @@ def run():
                 f.querySelector('button[type=submit]').getBoundingClientRect().bottom<=innerHeight;
             """,w),(w,h,"tenant login geometry")
         print("TENANT_LOGIN_RESPONSIVE_PASS",len(login_sizes),flush=True)
+        # Failure feedback is generic, manually dismissible and expires after reading.
+        viewport(390,844,True)
+        fill("organizationId",fixture["admin"]["organizationId"])
+        fill("email","nonexistent-feedback@example.invalid")
+        fill("password","synthetic-invalid-password")
+        click("Sign in")
+        text_present("Sign-in unsuccessful")
+        assert js("return !!document.querySelector('.fmr-feedback [aria-label=\"Dismiss message\"]') && document.querySelector('[name=password]').value===''")
+        wait(lambda:js("return (()=>{const b=document.querySelector('.fmr-feedback [aria-label=\"Dismiss message\"]');if(!b)return false;b.click();return true;})()"),"dismiss login feedback")
+        wait(lambda:js("return !document.querySelector('.fmr-feedback .fmr-alert')"),"login feedback dismissed")
+        print("TENANT_LOGIN_FEEDBACK_DISMISS_VERIFIED",flush=True)
         checks=0
         wide_checks=0
         for who,route,section in [("admin","/admin","Employees"),("fleet","/fleet-manager","Overview"),("driver","/driver","Overview"),("finance","/finance-manager","Overview")]:

@@ -12,6 +12,10 @@ One sign-in screen and one dedicated workspace per role. Preserve server-side ro
 
 Use prefixed Tailwind utilities (tw:) with existing semantic tokens. No global Preflight reset. Choose content-width grids rather than assuming the viewport width is available beside navigation.
 
+## Feedback and recovery
+
+Use an accessible Alert for persistent security warnings, load failures and uncertain writes. Use Feedback only for temporary user-facing messages (confirmed success: 10 seconds; ordinary sign-in failure: 12 seconds). The timer pauses while the region is hovered or focused or the document is hidden, and the message can be dismissed explicitly. Dismissing feedback never clears security markers, confirms a write or changes the underlying operation. Avoid raw server exception text and speculative success messages. Show an actionable recovery path when a load fails; no auto-dismiss for blocking failures.
+
 ## Design system
 
 The existing Fleet Manager palette is the basis of the application design system. Shared semantic variables are declared in frontend/src/shared/styles/tokens.css and imported once through index.css along with base.css. Existing fleet --fm-* names are compatibility aliases for shared --fmr-* values; responsive overrides remain feature-owned.

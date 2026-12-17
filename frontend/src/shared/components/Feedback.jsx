@@ -19,11 +19,12 @@ export default function Feedback({ message, clear, variant = "success", title, d
       document.removeEventListener("visibilitychange", schedule);
     };
   }, [message, clear, duration, hovered, focused]);
-  return <div className="fmr-feedback"
+  return <Alert className="fmr-feedback" variant={variant} title={title}
+    onDismiss={message ? () => clear("") : undefined}
     onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
     onFocus={() => setFocused(true)} onBlur={event => {
       if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
     }}>
-    <Alert variant={variant} title={title} onDismiss={message ? () => clear("") : undefined}>{message}</Alert>
-  </div>;
+    {message}
+  </Alert>;
 }

@@ -135,6 +135,7 @@ export default function TenantWorkspace({role}){
  const inFlight=useRef(false);
  const [employeeQuery,setEmployeeQuery]=useState({search:"",cursors:["0"]});
  const [employeeDraft,setEmployeeDraft]=useState("");
+ const [loadFailed,setLoadFailed]=useState(false);
  const [employeeId,setEmployeeId]=useState(null);
  function openEmployee(id){setData(null);setError("");setEmployeeId(id);}
  function closeEmployee(){if(inFlight.current)return;setData(null);setError("");setNotice("");setEmployeeId(null);}
@@ -148,6 +149,7 @@ export default function TenantWorkspace({role}){
  }
  useEffect(()=>{
   let active=true;const controller=new AbortController(),signal=AbortSignal.any([controller.signal,AbortSignal.timeout(20000)]);
+  setLoadFailed(false);
   async function load(){try{
    const me=await call("/auth/me",{signal});if(me.profile.role!==role)throw Error("Workspace role unavailable.");
    const next={profile:me.profile,vehicles:[],employees:[],trips:[],expenses:[],balance:null};
@@ -189,7 +191,7 @@ export default function TenantWorkspace({role}){
    if(["Fleet Manager","Driver","Finance Manager"].includes(role)&&["overview","trips","expenses"].includes(section))await loadPage("/trips","trips");
    if(selected){await loadPage("/trips/"+selected.trip_id+"/expenses","expenses");next.balance=(await call("/trips/"+selected.trip_id+"/balance",{signal})).balance;}
    if(active)setData(next);
-  }catch{if(active)setError("Unable to load organization records. Refresh records to try again.");}}
+  }catch{if(active)setLoadFailed(true);}}
   load();return()=>{active=false;controller.abort();};
  },[role,section,attempt,selected,employeeQuery,employeeCursor,employeeId,statusFilter]);
  function navigate(id){
@@ -258,11 +260,12 @@ export default function TenantWorkspace({role}){
  </header>:<h2>{heading}</h2>}
  <p className="tw:m-0 tw:text-sm tw:text-fmr-muted">Tenant integration environment · Connected operations only.</p>
  <Alert variant="error" title="Action required">{error}</Alert>
+ <Alert variant="error" title="Records unavailable">{loadFailed?"Unable to load organization records. Refresh records to try again.":""}</Alert>
  <Feedback message={notice} clear={setNotice} title="Completed" />
  {role!=="admin"&&<Button variant="secondary" disabled={busy} onClick={refresh}>Refresh records</Button>}
  {role==="admin"&&employeeSection(section)&&employeeId!==null&&<Button variant="secondary" disabled={busy} onClick={closeEmployee}>Back to employees</Button>}
  {role==="admin"&&employeeSection(section)&&employeeId===null&&<AdminEmployeeSearch value={employeeDraft} onChange={setEmployeeDraft} onSubmit={searchEmployees} onClear={()=>{setEmployeeDraft("");if(employeeQuery.search||employeeQuery.cursors.length>1)changeEmployeePage({search:"",cursors:["0"]});else refresh();}}/>}
- {!data&&!error&&<p role="status">Loading organization records…</p>}
+ {!data&&!loadFailed&&<p role="status">Loading organization records…</p>}
  {data&&<><p>Organization {data.profile.organizationId} · {data.profile.employeeId}</p>{data.truncated&&<Alert variant="warning">First 100 records shown. Further pagination is not yet connected.</Alert>}
  {!supported[role]?.includes(section)?<Card><p>This workspace is not connected in tenant-only mode.</p></Card>:selected?<><Button variant="secondary" disabled={busy} onClick={()=>{setSelected(null);refresh();}}>Back to trips</Button><Expenses trip={selected} records={data.expenses} balance={data.balance} role={role} run={run} busy={busy}/></>:<>
  {["communications","messages"].includes(section)&&<TenantMessages profile={data.profile} call={call}/>}
