@@ -524,7 +524,7 @@ def run():
                     assert js("""
                       const grid=document.querySelector('[aria-label="Membership statistics"]'),cards=[...grid.children];
                       return cards.length===5 && cards.every(e=>{const r=e.getBoundingClientRect(),g=grid.getBoundingClientRect();
-                        return r.left>=g.left-1&&r.right<=g.right+1&&r.width>=Math.min(240,g.width)-1;});
+                        return r.left>=g.left-1&&r.right<=g.right+1&&r.width>=Math.min(272,g.width)-1 && e.scrollWidth<=e.clientWidth+1 &&\n                        parseFloat(getComputedStyle(e.querySelector(".fmr-stat-card__label")).fontSize)>=16 &&\n                        parseFloat(getComputedStyle(e.querySelector(".fmr-stat-card__detail")).fontSize)>=15 &&\n                        [...e.querySelectorAll("button")].every(b=>b.scrollWidth<=b.clientWidth+1);});
                     """),(w,"admin metric grid")
                     capture("admin-overview-"+str(w)+"x"+str(h))
                 viewport(1440,900,False)
@@ -536,6 +536,7 @@ def run():
                 wait(lambda:js("return !!document.querySelector('.fmr-dashboard__menu-toggle')===arguments[0] && !!document.querySelector('.fmr-dashboard__sidebar-toggle')!==arguments[0]",compact),"tenant navigation breakpoint")
                 js("window.scrollTo(0,0)")
                 geometry(w,who)
+                assert js("return document.querySelectorAll(\'.fmr-dashboard__brand svg[data-brand=\\\"fleet-master\\\"]\').length===1"),(who,w,"shared original brand mark")
                 assert js("return (getComputedStyle(document.querySelector('.fmr-dashboard__breadcrumb')).display==='none')===arguments[0]",compact),"breadcrumb visibility"
                 if w in (390,844,1440):
                     capture(who+"-"+str(w)+"x"+str(h))

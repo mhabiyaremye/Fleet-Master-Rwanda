@@ -2,10 +2,10 @@
  * Never compress a metric to fit beside the navigation rail.
  */
 .fmr-tenant-admin__metrics { grid-template-columns: minmax(0,1fr); }
-.fmr-tenant-admin__metrics .fmr-stat-card { padding:clamp(18px,2vw,24px); gap:12px; }
-.fmr-tenant-admin__metrics .fmr-stat-card__label { font-size:1rem; line-height:1.5; }
-.fmr-tenant-admin__metrics .fmr-stat-card__detail { font-size:.9375rem; line-height:1.55; }
-.fmr-tenant-admin__metrics .fmr-stat-card__detail .fmr-button { width:100%; }
+.fmr-dashboard .fmr-tenant-admin__metrics .fmr-stat-card { padding:clamp(18px,2vw,24px); gap:12px; }
+.fmr-dashboard .fmr-tenant-admin__metrics .fmr-stat-card__label { font-size:1rem; line-height:1.5; }
+.fmr-dashboard .fmr-tenant-admin__metrics .fmr-stat-card__detail { font-size:.9375rem; line-height:1.55; }
+.fmr-dashboard .fmr-tenant-admin__metrics .fmr-stat-card__detail .fmr-button { width:100%; }
 .fmr-tenant-admin__heading > div,
 .fmr-tenant-admin__directory-action > div { flex:1 1 17rem; min-width:0; }
 .fmr-tenant-admin .fmr-tenant-admin__heading h2 { font-size:clamp(1.375rem,1.5vw,1.75rem); }

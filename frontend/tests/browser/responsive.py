@@ -376,7 +376,7 @@ def run():
                 assert checks["legendAligned"],(path,w,"gender legend icon alignment",checks)
                 assert checks["staticBrand"], (path,w,"authentication brand must remain static",checks)
                 if w<=600:
-                    assert checks["headingFont"]==24 and checks["labelFont"]==13 and checks["submitFont"]==14,(path,w,"phone typography",checks)
+                    assert checks["headingFont"]==24 and checks["labelFont"]>=(14 if path=="/login" else 13) and checks["submitFont"]>=(16 if path=="/login" else 14),(path,w,"phone typography",checks)
                 if w>=1024:
                     assert checks["headingFont"]>=28 and checks["labelFont"]==14 and checks["submitFont"]==16,(path,w,"desktop typography preserved",checks)
                 if w<=880:
@@ -737,6 +737,7 @@ def run():
                 until(lambda:js("return !!document.querySelector('.fmr-dashboard__menu-toggle')===arguments[0] && !!document.querySelector('.fmr-dashboard__sidebar-toggle')!==arguments[0]",compact),"shared navigation breakpoint")
                 js("window.scrollTo(0,0)")
                 measure(path+" / shared shell",w)
+                assert js("return document.querySelectorAll(\'.fmr-dashboard__brand svg[data-brand=\\\"fleet-master\\\"]\').length===1"),(path,w,"shared original brand mark")
                 shell=js("""
                   const main=document.querySelector('#dashboard-main'),header=document.querySelector('.fmr-dashboard__header');
                   const footer=document.querySelector('footer[aria-label="Product ownership"]');
