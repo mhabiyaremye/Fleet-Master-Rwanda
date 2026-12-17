@@ -35,8 +35,8 @@ jobs:
           npm run build
       - name: Verify Tailwind styles were emitted
         run: |
-          grep -F 'tw\\:text-3xl' dist/assets/*.css >/dev/null
-          grep -F 'tw\\:grid-cols-1' dist/assets/*.css >/dev/null
+          grep -F 'tw\:gap-4' dist/assets/*.css >/dev/null
+          grep -F 'tw\:grid-cols-1' dist/assets/*.css >/dev/null
       - name: Export exact candidate lockfile
         run: |
           sha256sum package-lock.json

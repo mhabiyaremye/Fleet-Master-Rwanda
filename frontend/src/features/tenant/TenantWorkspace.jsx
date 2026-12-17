@@ -38,10 +38,11 @@ function AdminOverview({ summary, navigate, busy }) {
         const key = item.id === "employees" ? "total" : item.id;
         return <StatCard
           key={key}
-          title={key === "total" ? "Total memberships" : item.label}
+          label={key === "total" ? "Total memberships" : item.label}
+          icon={item.icon}
           value={BigInt(summary[key]).toLocaleString("en-US")}
           valueAttributes={{ "data-membership-count": key }}
-          action={<Button variant="secondary" icon={item.icon} disabled={busy}
+          detail={<Button variant="secondary" icon={item.icon} disabled={busy}
             onClick={() => navigate(item.id)}>View {item.label.toLowerCase()}</Button>}
         />;
       })}

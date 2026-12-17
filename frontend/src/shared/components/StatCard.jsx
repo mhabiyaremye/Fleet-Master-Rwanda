@@ -1,17 +1,35 @@
 import Card from "./Card.jsx";
+import Icon from "./Icon.jsx";
+import "./StatCard.css";
 
-/** Present a server-supplied metric; callers own validation and navigation. */
-export default function StatCard({ title, value, valueAttributes = {}, action }) {
+const variants = new Set(["neutral", "info", "success", "warning", "danger"]);
+
+/** Display a supplied metric without computing or inventing business data. */
+export default function StatCard({
+  label,
+  value,
+  detail,
+  valueAttributes = {},
+  icon,
+  variant = "neutral",
+  className = "",
+  ...props
+}) {
+  const tone = variants.has(variant) ? variant : "neutral";
+
   return (
-    <Card className="fmr-tenant-record">
-      <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-3">
-        <h3>{title}</h3>
-        <p {...valueAttributes}
-          className="tw:m-0 tw:break-words tw:text-3xl tw:font-semibold tw:tabular-nums tw:text-fmr-heading">
-          {value}
-        </p>
-        {action && <div className="tw:mt-auto">{action}</div>}
-      </div>
+    <Card
+      {...props}
+      className={["fmr-stat-card", `fmr-stat-card--${tone}`, icon && "fmr-stat-card--illustrated", className].filter(Boolean).join(" ")}
+    >
+      {icon && <span className="fmr-stat-card__icon"><Icon name={icon} /></span>}
+      <dl className="fmr-stat-card__metric">
+        <dt className="fmr-stat-card__label">{label}</dt>
+        <dd {...valueAttributes} className="fmr-stat-card__value">{value ?? "Not available"}</dd>
+      </dl>
+      {detail != null && detail !== "" && (
+        <div className="fmr-stat-card__detail">{detail}</div>
+      )}
     </Card>
   );
 }
