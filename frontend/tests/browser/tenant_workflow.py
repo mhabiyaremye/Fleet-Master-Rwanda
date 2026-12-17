@@ -656,6 +656,20 @@ def run():
         text_present("Organization "+fixture["foreign"]["organizationId"])
         assert js("return location.pathname==='/fleet-manager' && !document.querySelector('[name=acceptInvitationCredential]')")
         logout()
+        # New employee registration is exercised without an existing session.
+        wait(lambda:js("return [...document.querySelectorAll('a')].some(a=>a.textContent.trim()==='Register with an invitation')"),"registration available")
+        command("/url",{"url":origin+"/create-account"})
+        field("invitationId")
+        assert js("return !sessionStorage.getItem('token')")
+        for w,h,mobile in [(320,568,True),(390,844,True),(1280,800,False)]:
+            viewport(w,h,mobile)
+            assert js("return document.documentElement.scrollWidth<=document.documentElement.clientWidth+1"),("registration width",w)
+        viewport(390,844,True)
+        for n,v in {"invitationId":fixture["registration"]["invitationId"],"secret":fixture["registration"]["secret"],"firstname":"New","lastname":"Employee","password":fixture["password"],"confirmation":fixture["password"]}.items():
+            fill(n,v)
+        click("Register invited account")
+        text_present("Your account and membership are pending identity verification and Administrator approval.")
+        assert js("return !sessionStorage.getItem('token') && !document.querySelector('[name=secret]') && !document.querySelector('[name=password]')")
         assert checks==36 and wide_checks==8
         print("TENANT_WIDE_RESPONSIVE_PASS",wide_checks,flush=True)
         print("TENANT_RESPONSIVE_CHECKS_PASSED 36",flush=True)
