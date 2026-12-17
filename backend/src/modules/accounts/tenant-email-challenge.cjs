@@ -10,7 +10,9 @@ const denySchema=z.strictObject({ok:z.literal(false),code:z.literal("EMAIL_CHALL
 const issueSchema=z.discriminatedUnion("ok",[denySchema,z.strictObject({ok:z.literal(true),challengeId:z.uuid(),organizationId:positiveBigintIdSchema,invitationId:z.uuid(),email:z.string().endsWith("@example.invalid"),expiresAt:z.iso.datetime()})]);
 const consumeSchema=z.discriminatedUnion("ok",[denySchema,z.strictObject({ok:z.literal(true),organizationId:positiveBigintIdSchema,membershipId:positiveBigintIdSchema,accountStatus:z.literal("approved"),membershipStatus:z.literal("pending")})]);
 function allowed(){
- return process.env.CI==="true"&&process.env.RUN_PRODUCT03C_INTEGRATION==="1"&&process.env.NODE_ENV!=="production"&&!process.env.DATABASE_URL&&process.env.db_host==="127.0.0.1"&&process.env.db_name==="fleet_master_assignment_test";
+ const env=process.env;
+ const isolated=env.CI==="true"&&env.RUN_PRODUCT03C_INTEGRATION==="1"&&env.NODE_ENV!=="production"&&!env.DATABASE_URL&&env.db_host==="127.0.0.1"&&env.db_name==="fleet_master_assignment_test";
+ return isolated||require("../../config/email-verification-integration-executor.cjs").enabled(env);
 }
 async function execute(pool,role,work){
  if(!allowed())throw Error("Disposable email challenge integration only");

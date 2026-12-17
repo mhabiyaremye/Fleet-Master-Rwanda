@@ -7,6 +7,7 @@ import Button from "../../../shared/components/Button.jsx";
 import Alert from "../../../shared/components/Alert.jsx";
 import Feedback from "../../../shared/components/Feedback.jsx";
 import {useInvitedRegistrationAvailability} from "./invited-registration-availability.js";
+import {useEmailVerificationAvailability} from "./email-verification-availability.js";
 import "./create-account.css";
 const initial={invitationId:"",secret:"",firstname:"",lastname:"",password:"",confirmation:""};
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -15,6 +16,7 @@ const bytes=v=>new TextEncoder().encode(v).length;
 const nameOK=v=>v.trim().length>0&&bytes(v.trim())<=200&&![...v].some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127);
 export default function InvitedRegistration(){
  const available=useInvitedRegistrationAvailability();
+ const verificationAvailable=useEmailVerificationAvailability();
  const [fields,setFields]=useState(initial),[pending,setPending]=useState(false),[error,setError]=useState(""),[warning,setWarning]=useState(""),[registered,setRegistered]=useState(null);
  const inFlight=useRef(false);
  const clearSecrets=()=>setFields(p=>({...p,secret:"",password:"",confirmation:""}));
@@ -48,7 +50,7 @@ export default function InvitedRegistration(){
  const props=name=>({name,value:fields[name],onChange:change,required:true,disabled:pending||Boolean(warning)});
  if(available===false)return <Navigate to="/login" replace/>;
  return <AuthLayout mode="register" title="Create your employee account" description="Register with the invitation provided by your organization." footer={<>Already have an account? <Link to="/login">Sign in</Link></>}>
-  {available===null?<p role="status">Checking registration availability…</p>:registered?<Alert variant="success" title="Registration submitted">Your account and membership are pending identity verification and Administrator approval. You cannot sign in yet. Organization ID: {registered}.</Alert>:<>
+  {available===null?<p role="status">Checking registration availability…</p>:registered?<Alert variant="success" title="Registration submitted">Your account and membership are pending identity verification and Administrator approval. You cannot sign in yet. Organization ID: {registered}.{verificationAvailable&&<> <Link to="/verify-account">Verify your account</Link></>}</Alert>:<>
    <Alert variant="info" title="Test integration only">Your email, organization and employee role come from the invitation. Registration does not grant access.</Alert>
    <form className="fmr-registration-form" onSubmit={submit}>
     <h2 className="fmr-registration-section-title">Invitation</h2>
