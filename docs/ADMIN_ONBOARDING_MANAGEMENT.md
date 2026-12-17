@@ -1,0 +1,3 @@
+# Invitation management — disposable CI
+
+Adds a guarded Administrator-only invitation register, 25-record keyset paging, synthetic issuance and revocation with actor attribution. The actual email and credential delivery are intentionally disabled; the HTTP response never exposes the secret or digest. The accepted dashboard layout and ordinary runtime roles remain unchanged. Unknown writes block further operations in the current browser session pending manual reconciliation; no retry. Recipient verification, reusable expired employee-ID policy and durable reconciliation remain unresolved. No hosted activation or migration. B5 NO-GO.

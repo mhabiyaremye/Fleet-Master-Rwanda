@@ -15,6 +15,7 @@ test("real Chromium tenant workflow persists records and isolates organizations"
  process.env.TENANT_ONLY_MODE="true";process.env.SERVE_FRONTEND="true";
  process.env.PRODUCT03D_INTEGRATION="true";process.env.ADM04B_INTEGRATION="true";process.env.ADM05B_INTEGRATION="true";
  process.env.TEST_MEMBERSHIP_EXECUTOR_PASSWORD="ci_only_membership_executor";
+ process.env.ONB04_INTEGRATION="true";
  assert.ok(process.env.TEST_TENANT_RUNTIME_PASSWORD,"Dedicated test runtime password required");
  const {Pool}=require("pg");
  const pool=new Pool({host:process.env.db_host,port:Number(process.env.db_port||5432),database:process.env.db_name,user:process.env.db_user,password:process.env.db_password});
@@ -53,6 +54,10 @@ test("real Chromium tenant workflow persists records and isolates organizations"
    const response=await fetch(origin+"/api/tenant"+path,{headers:token?{Authorization:"Bearer "+token}:{}});
    assert.equal(response.status,expected,path);assert.equal(response.headers.get("cache-control"),"no-store");return response.json();
   }
+  await get("/invitations",fleetToken,403);
+  await get("/invitations",null,401);
+  await get("/invitations?organizationId="+b,adminToken,400);
+  assert.deepEqual((await get("/invitations",peerToken)).invitation.rows,[]);
   // Independent owner-side aggregate is the oracle, never the HTTP count.
   async function expectedSummary(organizationId){
    const {rows}=await pool.query("SELECT status,count(*)::text AS n FROM public.organization_memberships WHERE organization_id=$1 GROUP BY status",[organizationId]);
@@ -226,14 +231,19 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   console.log("ADM05B_HISTORY_DATABASE_VERIFIED");
   console.log("ADM04B_LIFECYCLE_DATABASE_VERIFIED");
   console.log("ADM03_EMPLOYEE_SUMMARY_DATABASE_VERIFIED");
+  const inviteRows=(await pool.query("SELECT employee_id,revoked_at,revoked_by_membership_id::text FROM fmr_onboarding.invitations WHERE organization_id=$1 AND employee_id=$2",[a,"browser-invitation"])).rows;
+  assert.equal(inviteRows.length,1);assert.ok(inviteRows[0].revoked_at);assert.equal(inviteRows[0].revoked_by_membership_id,fixture.admin.membershipId);
+  assert.deepEqual((await get("/invitations",peerToken)).invitation.rows,[]);
+  console.log("ADMIN_INVITATION_MANAGEMENT_BROWSER_DATABASE_VERIFIED");
   console.log("PRODUCT03D_MEMBERSHIP_BROWSER_DATABASE_VERIFIED");
   console.log("TENANT_BROWSER_DATABASE_VERIFIED");
  }finally{
   try{if(server?.listening)await new Promise(resolve=>server.close(resolve));if(verified&&orgs.length){
+   await pool.query("DELETE FROM fmr_onboarding.invitations WHERE organization_id=ANY($1::bigint[])",[orgs]);
    await pool.query("DELETE FROM fmr_membership.lifecycle_events WHERE organization_id=ANY($1::bigint[])",[orgs]);
    await pool.query("DELETE FROM fmr_membership.decisions WHERE organization_id=ANY($1::bigint[])",[orgs]);
    for(const table of ["trip_expense_evidence_claims","trip_advance_settlements","trip_expense_payments","trip_expense_requests","trip_execution","trip_dispatches","trip_authorizations","trips","vehicle_assignment_history","vehicles","user_sessions","organization_memberships","organizations"])await pool.query("DELETE FROM public."+table+" WHERE organization_id=ANY($1::bigint[])",[orgs]);
    if(users.length)await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);
-  }}finally{await Promise.all([runtimePool.end(),pool.end(),app?.locals.membershipExecutor?.end(),app?.locals.auditReader?.end()]);}
+  }}finally{await Promise.all([runtimePool.end(),pool.end(),app?.locals.membershipExecutor?.end(),app?.locals.auditReader?.end(),app?.locals.invitationExecutor?.end()]);}
  }
 });
