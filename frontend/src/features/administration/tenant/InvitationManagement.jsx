@@ -29,7 +29,7 @@ export default function InvitationManagement({organizationId}){
   request(after?"?after="+encodeURIComponent(after):"","GET",undefined,AbortSignal.any([controller.signal,AbortSignal.timeout(15000)])).then(result=>{
    if(!active||result===null)return;
    if(result.organizationId!==organizationId||!Array.isArray(result.rows)||result.rows.length>25||
-   result.rows.some(r=>!uuid.test(r.invitationId)||!roles.includes(r.role)||!["pending","expired","revoked"].includes(r.status)||typeof r.email!=="string"||typeof r.employeeId!=="string"||!Number.isFinite(Date.parse(r.expiresAt)))||
+   result.rows.some(r=>!uuid.test(r.invitationId)||!roles.includes(r.role)||!["pending","expired","revoked","accepted"].includes(r.status)||typeof r.email!=="string"||typeof r.employeeId!=="string"||!Number.isFinite(Date.parse(r.expiresAt)))||
    !(result.nextCursor===null||uuid.test(result.nextCursor)))throw Error("Invalid invitation register.");
    setPage(result);
   }).catch(()=>{if(active)setError("Invitation records unavailable. Refresh the workspace.");});
