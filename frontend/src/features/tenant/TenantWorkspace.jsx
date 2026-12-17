@@ -249,7 +249,7 @@ export default function TenantWorkspace({role}){
  }
  function showExpense(trip){setSelected(trip);setData(null);setError("");setNotice("");}
  const heading=items.find(i=>i.id===section)?.label||"Workspace";
- return <DashboardLayout title={role==="admin"?"Administrator Dashboard":role+" Dashboard"} currentSection={heading} workspaceLabel="Organization operations" busy={busy} navigation={close=><DashboardNavigation items={items} active={section} disabled={busy} onChange={id=>{navigate(id);close();}}/>}>
+ return <DashboardLayout title={role==="admin"?"Administrator Dashboard":role+" Dashboard"} currentSection={heading} workspaceLabel={role==="admin"?"Employee administration":"Organization operations"} busy={busy} navigation={close=><DashboardNavigation items={items} active={section} disabled={busy} onChange={id=>{navigate(id);close();}}/>}>
  <section className="fmr-trip-workspace" aria-label={heading}>
  {role==="admin"?<header className="tw:flex tw:min-w-0 tw:flex-wrap tw:items-center tw:justify-between tw:gap-3">
    <div><h2>{heading}</h2><p className="tw:text-sm tw:text-fmr-muted">{section==="overview"?"Manage employee access and membership in your organization.":"Review organization membership records."}</p></div>
