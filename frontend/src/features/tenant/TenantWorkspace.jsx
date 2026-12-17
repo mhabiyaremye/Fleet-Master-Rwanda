@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import DashboardLayout from "../../shared/layouts/DashboardLayout.jsx";
 import DashboardNavigation from "../../shared/components/DashboardNavigation.jsx";
 import Card from "../../shared/components/Card.jsx";
-import StatCard from "../../shared/components/StatCard.jsx";
+import { AdminOverview, AdminEmployeeSearch } from "../administration/tenant/AdminWorkspaceViews.jsx";
 import DataTable from "../../shared/components/DataTable.jsx";
 import StatusBadge from "../../shared/components/StatusBadge.jsx";
 import Button from "../../shared/components/Button.jsx";
@@ -30,29 +30,6 @@ const adminItems=[{id:"overview",label:"Overview",icon:"overview"},{id:"employee
  {id:"pending",label:"Pending applications",icon:"clock"},{id:"approved",label:"Approved memberships",icon:"approved"},
  {id:"deactivated",label:"Deactivated memberships",icon:"deactivated"},{id:"rejected",label:"Rejected applications",icon:"close"}];
 const employeeSection=id=>id==="employees"||membershipStatuses.includes(id);
-function AdminOverview({ summary, navigate, busy }) {
-  return <>
-    <p>Membership statistics for this organization, independent of global account status.</p>
-    <div className="tw:grid tw:grid-cols-1 tw:gap-4 tw:sm:grid-cols-2 tw:xl:grid-cols-3" aria-label="Membership statistics">
-      {adminItems.filter(item => employeeSection(item.id)).map(item => {
-        const key = item.id === "employees" ? "total" : item.id;
-        return <StatCard
-          key={key}
-          label={key === "total" ? "Total memberships" : item.label}
-          icon={item.icon}
-          value={BigInt(summary[key]).toLocaleString("en-US")}
-          valueAttributes={{ "data-membership-count": key }}
-          detail={<Button variant="secondary" icon={item.icon} disabled={busy}
-            onClick={() => navigate(item.id)}>View {item.label.toLowerCase()}</Button>}
-        />;
-      })}
-    </div>
-    <Card>
-      <h3>Account administration</h3>
-      <p>Search the employee directory or select a membership category to review records. Membership decisions are only available when the server enables them.</p>
-    </Card>
-  </>;
-}
 const initialPlan={vehicleId:"",purpose:"",origin:"",destination:"",departure:"",returnDate:"",budget:""};
 const supported={admin:adminItems.map(item=>item.id),"Fleet Manager":["overview","vehicles","drivers","add-vehicle","trips","maintenance","financial-requests","fuel-planning","documents","communications"],Driver:["overview","trips","expenses","documents","messages"],"Finance Manager":["overview","trips","maintenance","fuel","messages"]};
 const call=(path,options)=>tenantRequest(apiFetch,sessionStorage.getItem("token"),path,options);
@@ -273,16 +250,23 @@ export default function TenantWorkspace({role}){
  function showExpense(trip){setSelected(trip);setData(null);setError("");setNotice("");}
  const heading=items.find(i=>i.id===section)?.label||"Workspace";
  return <DashboardLayout title={role==="admin"?"Administrator Dashboard":role+" Dashboard"} currentSection={heading} workspaceLabel="Organization operations" busy={busy} navigation={close=><DashboardNavigation items={items} active={section} disabled={busy} onChange={id=>{navigate(id);close();}}/>}>
- <section className="fmr-trip-workspace" aria-label={heading}><h2>{heading}</h2><Alert variant="info">Tenant integration environment. Only connected operations are enabled.</Alert>{error&&<Alert variant="error">{error}</Alert>}{notice&&<Alert variant="success">{notice}</Alert>}<Button variant="secondary" disabled={busy} onClick={refresh}>Refresh records</Button>
+ <section className="fmr-trip-workspace" aria-label={heading}>
+ {role==="admin"?<header className="tw:flex tw:min-w-0 tw:flex-wrap tw:items-center tw:justify-between tw:gap-3">
+   <div><h2>{heading}</h2><p className="tw:text-sm tw:text-fmr-muted">{section==="overview"?"Manage employee access and membership in your organization.":"Review organization membership records."}</p></div>
+   <Button variant="secondary" icon="refresh" disabled={busy} onClick={refresh}>Refresh records</Button>
+ </header>:<h2>{heading}</h2>}
+ <Alert variant="info">Tenant integration environment. Only connected operations are enabled.</Alert>
+ {error&&<Alert variant="error">{error}</Alert>}{notice&&<Alert variant="success">{notice}</Alert>}
+ {role!=="admin"&&<Button variant="secondary" disabled={busy} onClick={refresh}>Refresh records</Button>}
  {role==="admin"&&employeeSection(section)&&employeeId!==null&&<Button variant="secondary" disabled={busy} onClick={closeEmployee}>Back to employees</Button>}
- {role==="admin"&&employeeSection(section)&&employeeId===null&&<Card><form className="fmr-driver-form" onSubmit={searchEmployees}><Field label="Search employees by name or employee ID" name="employeeSearch" type="search" required={false} maxLength={80} value={employeeDraft} onChange={e=>setEmployeeDraft(e.target.value)}/><Button type="submit">Search employees</Button><Button type="button" variant="secondary" onClick={()=>{setEmployeeDraft("");if(employeeQuery.search||employeeQuery.cursors.length>1)changeEmployeePage({search:"",cursors:["0"]});else refresh();}}>Clear search</Button></form></Card>}
+ {role==="admin"&&employeeSection(section)&&employeeId===null&&<AdminEmployeeSearch value={employeeDraft} onChange={setEmployeeDraft} onSubmit={searchEmployees} onClear={()=>{setEmployeeDraft("");if(employeeQuery.search||employeeQuery.cursors.length>1)changeEmployeePage({search:"",cursors:["0"]});else refresh();}}/>}
  {!data&&!error&&<p role="status">Loading organization records…</p>}
  {data&&<><p>Organization {data.profile.organizationId} · {data.profile.employeeId}</p>{data.truncated&&<Alert variant="warning">First 100 records shown. Further pagination is not yet connected.</Alert>}
  {!supported[role]?.includes(section)?<Card><p>This workspace is not connected in tenant-only mode.</p></Card>:selected?<><Button variant="secondary" disabled={busy} onClick={()=>{setSelected(null);refresh();}}>Back to trips</Button><Expenses trip={selected} records={data.expenses} balance={data.balance} role={role} run={run} busy={busy}/></>:<>
  {["communications","messages"].includes(section)&&<TenantMessages profile={data.profile} call={call}/>}
  {section==="documents"&&<TenantDocuments role={role} profile={data.profile} vehicles={data.vehicles} drivers={data.employees} call={call}/>}
  {["maintenance","financial-requests","fuel-planning","fuel"].includes(section)&&<MaintenanceFuelWorkspace key={section} section={section} role={role} vehicles={data.vehicles} call={call}/>}
- {section==="overview"&&(role==="admin"?<AdminOverview summary={data.employeeSummary} navigate={navigate} busy={busy}/>:<Card><h3>Organization workspace</h3><p>Open the trip register to manage recorded journeys.</p><Button onClick={()=>navigate("trips")}>Open trips</Button></Card>)}
+ {section==="overview"&&(role==="admin"?<AdminOverview summary={data.employeeSummary} items={adminItems} navigate={navigate} busy={busy}/>:<Card><h3>Organization workspace</h3><p>Open the trip register to manage recorded journeys.</p><Button onClick={()=>navigate("trips")}>Open trips</Button></Card>)}
  {section==="drivers"&&<EmployeeRegister key={section} rows={data.employees} label={heading}/>}
  {role==="admin"&&employeeSection(section)&&employeeId!==null&&data.employeeDetail&&<><EmployeeDetails key={data.employeeDetail.membership_id} employee={data.employeeDetail} enabled={data.membershipDecisionEnabled} blocked={data.membershipDecisionBlocked} busy={busy} onDecision={decideEmployee}/>{data.lifecycle&&<LifecycleControls key={data.employeeDetail.membership_id+":"+data.employeeDetail.status} employee={data.employeeDetail} lifecycle={data.lifecycle} busy={busy} onTransition={action=>changeLifecycle(action)} onReconcile={()=>changeLifecycle(null,true)}/>}{data.employeeHistoryEnabled&&<EmployeeHistory key={data.profile.organizationId+":"+data.employeeDetail.membership_id} organizationId={data.profile.organizationId} membershipId={data.employeeDetail.membership_id}/>}</>}
  {role==="admin"&&employeeSection(section)&&employeeId===null&&<><EmployeeRegister key={section+":"+employeeCursor+":"+employeeQuery.search} rows={data.employees} label={heading} serverPage onDetails={openEmployee}/><div className="fmr-data-table__pages" style={{flexWrap:"wrap"}}><Button variant="secondary" disabled={employeeQuery.cursors.length===1} onClick={()=>changeEmployeePage({...employeeQuery,cursors:employeeQuery.cursors.slice(0,-1)})}>Previous employees</Button><span role="status">Employee page {employeeQuery.cursors.length} · {data.employees.length} records</span><Button variant="secondary" disabled={!data.employeeNext} onClick={()=>changeEmployeePage({...employeeQuery,cursors:[...employeeQuery.cursors,data.employeeNext]})}>Next employees</Button></div></>}
