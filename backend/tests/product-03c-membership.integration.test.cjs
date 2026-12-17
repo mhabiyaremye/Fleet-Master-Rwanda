@@ -413,6 +413,40 @@ test("ADMIN restricted delivery worker claims once and records only synthetic de
   assert.equal((await row(uncertain)).state,"unconfirmed");assert.equal(mailbox.size,1);
   for(const q of ["SELECT * FROM fmr_onboarding.invitation_delivery","SELECT credential_digest FROM fmr_onboarding.invitations","UPDATE fmr_onboarding.invitation_delivery SET state='queued'","SET ROLE fleet_master_delivery_worker_owner"])await assert.rejects(w.query(q),e=>e.code==="42501");
   await assert.rejects(runtime.query("SELECT fmr_onboarding.claim_delivery(NULL,NULL,NULL)"),e=>e.code==="42501");
+  // Read the persisted states through the same tenant-admin contract as the HTTP UI.
+  async function listAll(actor,org){
+   const items=[];let after=null;
+   do{
+    const q=await p.query("SELECT fmr_onboarding.manage($1,$2,$3,'list',NULL,$4) AS result",[actor.sid,actor.user,org,after]);
+    const r=q.rows[0].result;assert.equal(r.ok,true);assert.equal(r.organizationId,org);
+    items.push(...r.rows);after=r.nextCursor;assert.ok(items.length<=250);
+   }while(after!==null);
+   return items;
+  }
+  const statuses=await listAll(admin,A);
+  for(const [s,expected] of [[scope,"simulated_delivered"],[tampered,"blocked"],[uncertain,"unconfirmed"],[revoked,"queued"],[expired,"queued"]]){
+   const entry=statuses.find(x=>x.invitationId===s.invitationId);assert.ok(entry);
+   assert.equal(entry.deliveryStatus,expected);
+   assert.ok(entry.deliveryQueuedAt);
+   assert.equal(entry.deliveryClaimedAt!==null,expected!=="queued");
+   assert.equal(entry.deliveryFinishedAt!==null,expected!=="queued");
+   for(const field of ["secret","credential_digest","digest","ciphertext","nonce","auth_tag","key_id","attempt_id"])assert.equal(Object.hasOwn(entry,field),false);
+  }
+  const queued=await issue("queued");
+  const inProgress=await issue("in-progress");
+  assert.equal((await w.query("SELECT fmr_onboarding.claim_delivery($1,$2,$3) AS result",[A,inProgress.invitationId,randomUUID()])).rows[0].result.ok,true);
+  const recordOnly=await issueTenantInvitation(p,secret,token(admin),{email:tag+"-record-only@example.invalid",employeeId:"RECORD-"+tag,role:"Driver"});
+  assert.equal(recordOnly.ok,true);
+  const all=await listAll(admin,A);
+  assert.equal(all.find(r=>r.invitationId===queued.invitationId).deliveryStatus,"queued");
+  assert.equal(all.find(r=>r.invitationId===inProgress.invitationId).deliveryStatus,"claimed");
+  const notQueued=all.find(r=>r.invitationId===recordOnly.invitationId);
+  assert.equal(notQueued.deliveryStatus,"not_queued");assert.equal(notQueued.deliveryQueuedAt,null);assert.equal(notQueued.deliveryClaimedAt,null);assert.equal(notQueued.deliveryFinishedAt,null);
+  assert.ok(!(await listAll(peer,B)).some(r=>r.invitationId===scope.invitationId));
+  assert.equal((await p.query("SELECT fmr_onboarding.manage($1,$2,$3,'list',NULL,NULL) AS result",[driver.sid,driver.user,A])).rows[0].result.ok,false);
+  assert.equal((await p.query("SELECT fmr_onboarding.manage($1,$2,$3,'list',NULL,NULL) AS result",[peer.sid,peer.user,A])).rows[0].result.ok,false);
+  await assert.rejects(p.query("SELECT ciphertext FROM fmr_onboarding.invitation_delivery"),e=>e.code==="42501");
+  console.log("ADMIN_INVITATION_DELIVERY_STATUS_VERIFIED");
   console.log("ADMIN_ONBOARDING_SYNTHETIC_DELIVERY_PROCESSOR_VERIFIED");
  }finally{mailbox.clear();await Promise.all([p.end(),w.end()]);}
 });

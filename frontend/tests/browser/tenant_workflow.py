@@ -186,6 +186,8 @@ def run():
         fill("invitationRole","Driver")
         click("Create test invitation")
         text_present("browser-invitation")
+        text_present("Not queued")
+        assert js("return !!document.querySelector('[data-invitation-delivery-status=not_queued]')")
         click("Revoke invitation")
         click("Confirm revocation")
         wait(lambda:js("return [...document.querySelectorAll(\'[data-invitation-status]\')].some(e=>e.textContent===\'revoked\')"),"invitation revoked")

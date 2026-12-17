@@ -8,6 +8,25 @@ import Alert from "../../../shared/components/Alert.jsx";
 import Feedback from "../../../shared/components/Feedback.jsx";
 import Dialog from "../../../shared/components/Dialog.jsx";
 const roles=["Driver","Fleet Manager","Finance Manager"];
+const deliveryLabels=Object.freeze({not_queued:"Not queued",queued:"Queued — not sent",claimed:"Claimed — outcome pending",simulated_delivered:"Delivered to test mailbox",blocked:"Blocked — not sent",unconfirmed:"Outcome unconfirmed"});
+function deliveryDate(value){return value===null||typeof value==="string"&&Number.isFinite(Date.parse(value));}
+function validDelivery(r){
+ if(!Object.hasOwn(deliveryLabels,r.deliveryStatus)||![r.deliveryQueuedAt,r.deliveryClaimedAt,r.deliveryFinishedAt].every(deliveryDate))return false;
+ const q=r.deliveryQueuedAt!==null,c=r.deliveryClaimedAt!==null,f=r.deliveryFinishedAt!==null;
+ if(r.deliveryStatus==="not_queued")return !q&&!c&&!f;
+ if(r.deliveryStatus==="queued")return q&&!c&&!f;
+ if(r.deliveryStatus==="claimed")return q&&c&&!f;
+ return q&&c&&f;
+}
+function DeliveryStatus({record}){
+ const last=record.deliveryFinishedAt??record.deliveryClaimedAt??record.deliveryQueuedAt;
+ return <div className="tw:mt-2 tw:space-y-1">
+  <p>Delivery: <strong data-invitation-delivery-status={record.deliveryStatus}>{deliveryLabels[record.deliveryStatus]}</strong></p>
+  {last&&<p className="tw:text-sm">Delivery updated: {new Date(last).toLocaleString()}</p>}
+  {["claimed","unconfirmed"].includes(record.deliveryStatus)&&<p className="tw:text-sm">Do not repeat delivery without confirming the previous attempt.</p>}
+  {record.deliveryStatus==="simulated_delivered"&&<p className="tw:text-sm">Synthetic mailbox only. No real email was sent.</p>}
+ </div>;
+}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 async function request(path,method="GET",body,signal){
  const token=sessionStorage.getItem("token");
@@ -29,7 +48,7 @@ export default function InvitationManagement({organizationId}){
   request(after?"?after="+encodeURIComponent(after):"","GET",undefined,AbortSignal.any([controller.signal,AbortSignal.timeout(15000)])).then(result=>{
    if(!active||result===null)return;
    if(result.organizationId!==organizationId||!Array.isArray(result.rows)||result.rows.length>25||
-   result.rows.some(r=>!uuid.test(r.invitationId)||!roles.includes(r.role)||!["pending","expired","revoked","accepted"].includes(r.status)||typeof r.email!=="string"||typeof r.employeeId!=="string"||!Number.isFinite(Date.parse(r.expiresAt)))||
+   result.rows.some(r=>!uuid.test(r.invitationId)||!roles.includes(r.role)||!["pending","expired","revoked","accepted"].includes(r.status)||typeof r.email!=="string"||typeof r.employeeId!=="string"||!Number.isFinite(Date.parse(r.expiresAt))||!validDelivery(r))||
    !(result.nextCursor===null||uuid.test(result.nextCursor)))throw Error("Invalid invitation register.");
    setPage(result);
   }).catch(()=>{if(active)setError("Invitation records unavailable. Refresh the workspace.");});
@@ -58,7 +77,7 @@ export default function InvitationManagement({organizationId}){
  return <Card>
   <h3>Employee invitations</h3>
   {!open?<Button variant="secondary" onClick={()=>setOpen(true)}>Manage test invitations</Button>:<>
-   <p>Disposable integration only. Creates invitation records; no employee email, credential delivery or account activation.</p>
+   <p>Disposable integration only. Invitation and delivery states are separate. This environment can record test delivery outcomes, but cannot send real employee email.</p>
    <Button variant="secondary" disabled={busy} onClick={()=>setOpen(false)}>Close invitation management</Button>
    <Alert variant="error">{error}</Alert><Feedback message={notice} clear={setNotice}/>
    <form className="tw:grid tw:gap-4 tw:max-w-xl" onSubmit={e=>{e.preventDefault();mutate("issue");}}>
@@ -68,7 +87,7 @@ export default function InvitationManagement({organizationId}){
     <Button type="submit" disabled={busy}>Create test invitation</Button>
    </form>
    <Button variant="secondary" disabled={busy} onClick={refresh}>Refresh invitations</Button>
-   {!page?<p role="status">Loading invitations…</p>:<>{page.rows.length===0?<p role="status">No invitations recorded.</p>:<div className="tw:grid tw:gap-4">{page.rows.map(r=><Card key={r.invitationId} className="tw:min-w-0 tw:break-words"><h4>{r.employeeId}</h4><p>{r.email} · {r.role}</p><p>Status: <span data-invitation-status>{r.status}</span></p><p>Expires: {new Date(r.expiresAt).toLocaleString()}</p>{r.status==="pending"&&<Button variant="danger" disabled={busy} onClick={()=>setConfirm(r.invitationId)}>Revoke invitation</Button>}</Card>)}</div>}
+   {!page?<p role="status">Loading invitations…</p>:<>{page.rows.length===0?<p role="status">No invitations recorded.</p>:<div className="tw:grid tw:gap-4">{page.rows.map(r=><Card key={r.invitationId} className="tw:min-w-0 tw:break-words"><h4>{r.employeeId}</h4><p>{r.email} · {r.role}</p><p>Status: <span data-invitation-status>{r.status}</span></p><p>Expires: {new Date(r.expiresAt).toLocaleString()}</p><DeliveryStatus record={r}/>{r.status==="pending"&&<Button variant="danger" disabled={busy} onClick={()=>setConfirm(r.invitationId)}>Revoke invitation</Button>}</Card>)}</div>}
    <div className="tw:flex tw:flex-wrap tw:gap-2"><Button variant="secondary" disabled={busy||cursors.length===1} onClick={()=>{setPage(null);setCursors(c=>c.slice(0,-1));}}>Previous invitations</Button><Button variant="secondary" disabled={busy||page.nextCursor===null} onClick={()=>{setPage(null);setCursors(c=>[...c,page.nextCursor]);}}>Next invitations</Button></div></>}
    {confirm&&<Dialog title="Revoke employee invitation?" busy={busy} onClose={()=>setConfirm(null)}><p>This prevents use of the invitation. Employee memberships are unchanged.</p><Button variant="secondary" disabled={busy} onClick={()=>setConfirm(null)}>Cancel</Button><Button variant="danger" disabled={busy} onClick={()=>mutate("revoke")}>Confirm revocation</Button></Dialog>}
   </>}

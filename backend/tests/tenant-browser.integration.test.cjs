@@ -326,6 +326,10 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   console.log("ADMIN_EMAIL_VERIFICATION_BROWSER_DATABASE_VERIFIED");
   console.log("ADMIN_NEW_ACCOUNT_REGISTRATION_BROWSER_DATABASE_VERIFIED");
   console.log("ADMIN_EXISTING_ACCOUNT_ONBOARDING_BROWSER_DATABASE_VERIFIED");
+  const adminDeliveryView=(await get("/invitations",adminToken)).invitation.rows.find(r=>r.employeeId==="browser-invitation");
+  assert.equal(adminDeliveryView.deliveryStatus,"not_queued");assert.equal(adminDeliveryView.deliveryQueuedAt,null);
+  assert.equal(adminDeliveryView.deliveryClaimedAt,null);assert.equal(adminDeliveryView.deliveryFinishedAt,null);
+  console.log("ADMIN_INVITATION_DELIVERY_STATUS_BROWSER_VERIFIED");
   console.log("ADMIN_INVITATION_MANAGEMENT_BROWSER_DATABASE_VERIFIED");
   console.log("PRODUCT03D_MEMBERSHIP_BROWSER_DATABASE_VERIFIED");
   console.log("TENANT_BROWSER_DATABASE_VERIFIED");
