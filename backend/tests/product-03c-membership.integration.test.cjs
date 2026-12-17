@@ -373,6 +373,50 @@ test("ADMIN invitation issuance and encrypted delivery are atomic with scope-bou
  }finally{await p.end();}
 });
 
+test("ADMIN restricted delivery worker claims once and records only synthetic delivery outcomes",async()=>{
+ const {issueTenantInvitation}=require("../src/modules/accounts/tenant-invitation-issue.cjs");
+ const {processSyntheticDelivery}=require("../src/modules/accounts/invitation-delivery-worker.cjs");
+ const {invitationDigest}=require("../src/modules/accounts/tenant-invitation-credential.cjs");
+ const p=new Pool({...config,user:"fleet_master_invitation_executor",password:"ci_only_invitation_executor",max:1});
+ const w=new Pool({...config,user:"fleet_master_delivery_worker_executor",password:"ci_only_delivery_worker_executor",max:2});
+ const key=randomBytes(32),keyId="worker-"+tag,mailbox=new Map();
+ const issue=async suffix=>{const result=await issueTenantInvitation(p,secret,token(admin),{email:tag+"-"+suffix+"@example.invalid",employeeId:"WORKER-"+suffix+"-"+tag,role:"Driver"},{key,keyId});assert.equal(result.ok,true);return {organizationId:A,invitationId:result.invitationId};};
+ const deliver=(scope,k=key)=>processSyntheticDelivery(w,k,keyId,scope,mailbox);
+ const row=async scope=>(await rows("SELECT state,attempt_id::text,claimed_at,finished_at FROM fmr_onboarding.invitation_delivery WHERE organization_id=$1 AND invitation_id=$2",[scope.organizationId,scope.invitationId]))[0];
+ try{
+  const scope=await issue("race");
+  assert.deepEqual(await deliver({...scope,organizationId:B}),{ok:false,status:"not_claimed"});
+  const race=await Promise.all([deliver(scope),deliver(scope)]);
+  assert.equal(race.filter(r=>r.ok).length,1);assert.equal(mailbox.size,1);
+  const accepted=race.find(r=>r.ok),record=await row(scope);
+  assert.equal(record.state,"simulated_delivered");assert.equal(record.attempt_id,accepted.attemptId);assert.ok(record.claimed_at&&record.finished_at);
+  const item=mailbox.get(accepted.attemptId);
+  assert.equal(item.email,tag+"-race@example.invalid");
+  assert.equal((await rows("SELECT credential_digest FROM fmr_onboarding.invitations WHERE invitation_id=$1",[scope.invitationId]))[0].credential_digest,invitationDigest(item.secret));
+  assert.equal(Object.hasOwn(accepted,"secret"),false);
+  assert.deepEqual(await deliver(scope),{ok:false,status:"not_claimed"});
+  const tampered=await issue("wrong-key");
+  assert.equal((await deliver(tampered,randomBytes(32))).status,"blocked");assert.equal((await row(tampered)).state,"blocked");
+  assert.deepEqual(await deliver(tampered),{ok:false,status:"not_claimed"});
+  const revoked=await issue("revoked");
+  await owner.query("UPDATE fmr_onboarding.invitations SET revoked_at=clock_timestamp(),revoked_by_membership_id=$2 WHERE invitation_id=$1",[revoked.invitationId,admin.id]);
+  assert.deepEqual(await deliver(revoked),{ok:false,status:"not_claimed"});
+  const expired=await issue("expired");
+  await owner.query("UPDATE fmr_onboarding.invitations SET issued_at=statement_timestamp()-interval '25 hours',expires_at=statement_timestamp()-interval '1 hour' WHERE invitation_id=$1",[expired.invitationId]);
+  assert.deepEqual(await deliver(expired),{ok:false,status:"not_claimed"});
+  const uncertain=await issue("interrupted"),attempt=randomUUID();
+  const claimed=await w.query("SELECT fmr_onboarding.claim_delivery($1,$2,$3) AS result",[A,uncertain.invitationId,attempt]);
+  assert.equal(claimed.rows[0].result.ok,true);
+  assert.deepEqual(await deliver(uncertain),{ok:false,status:"not_claimed"});
+  assert.equal((await w.query("SELECT fmr_onboarding.finish_delivery($1,$2,$3,'unconfirmed') AS finished",[A,uncertain.invitationId,randomUUID()])).rows[0].finished,false);
+  assert.equal((await w.query("SELECT fmr_onboarding.finish_delivery($1,$2,$3,'unconfirmed') AS finished",[A,uncertain.invitationId,attempt])).rows[0].finished,true);
+  assert.equal((await row(uncertain)).state,"unconfirmed");assert.equal(mailbox.size,1);
+  for(const q of ["SELECT * FROM fmr_onboarding.invitation_delivery","SELECT credential_digest FROM fmr_onboarding.invitations","UPDATE fmr_onboarding.invitation_delivery SET state='queued'","SET ROLE fleet_master_delivery_worker_owner"])await assert.rejects(w.query(q),e=>e.code==="42501");
+  await assert.rejects(runtime.query("SELECT fmr_onboarding.claim_delivery(NULL,NULL,NULL)"),e=>e.code==="42501");
+  console.log("ADMIN_ONBOARDING_SYNTHETIC_DELIVERY_PROCESSOR_VERIFIED");
+ }finally{mailbox.clear();await Promise.all([p.end(),w.end()]);}
+});
+
 test("ADMIN separate one-time email challenge activates a new global identity and preserves pending tenant approval",async()=>{
  const {issueTenantInvitation}=require("../src/modules/accounts/tenant-invitation-issue.cjs");
  const {registerInvitedEmployee}=require("../src/modules/accounts/tenant-invitation-register.cjs");
