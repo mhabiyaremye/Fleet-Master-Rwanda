@@ -222,6 +222,10 @@ test("ADMIN existing-account invitation acceptance creates only a pending member
   assert.equal((await rows("SELECT accepted_membership_id::text AS id FROM fmr_onboarding.invitations WHERE invitation_id=$1",[invitation.invitationId]))[0].id,accepted.membershipId);
   assert.equal((await rows("SELECT count(*)::int n FROM public.user_sessions WHERE organization_id=$1 AND user_id=$2",[A,peer.user]))[0].n,0);
   assert.deepEqual(await accept(peer),denial);
+  const listed=(await issuerPool.query("SELECT fmr_onboarding.manage($1,$2,$3,'list',NULL,NULL) AS result",[admin.sid,admin.user,A])).rows[0].result;
+  assert.equal(listed.ok,true);
+  assert.equal(listed.rows.find(r=>r.invitationId===invitation.invitationId).status,"accepted");
+  assert.deepEqual((await issuerPool.query("SELECT fmr_onboarding.manage($1,$2,$3,'revoke',$4,NULL) AS result",[admin.sid,admin.user,A,invitation.invitationId])).rows[0].result,{ok:false,code:"INVITATION_CONFLICT"});
   assert.equal((await get(peer)).status,"approved");
   const decision=await decideTenantMembership(executor,secret,token(admin),accepted.membershipId,{action:"approve",role:"Driver"});
   assert.equal(decision.ok,true);assert.equal((await get({org:A,id:accepted.membershipId})).status,"approved");

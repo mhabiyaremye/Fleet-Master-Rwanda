@@ -69,7 +69,7 @@ BEGIN
 END $manage$;
 REVOKE ALL ON FUNCTION fmr_onboarding.manage(uuid,integer,bigint,text,uuid,uuid) FROM PUBLIC;
 GRANT USAGE,CREATE ON SCHEMA fmr_onboarding TO fleet_master_invitation_owner;
-GRANT SELECT(organization_id,invitation_id,email,employee_id,requested_role,issued_at,expires_at,revoked_at),UPDATE(revoked_at,revoked_by_membership_id) ON fmr_onboarding.invitations TO fleet_master_invitation_owner;
+GRANT SELECT(organization_id,invitation_id,email,employee_id,requested_role,issued_at,expires_at,revoked_at,accepted_at),UPDATE(revoked_at,revoked_by_membership_id) ON fmr_onboarding.invitations TO fleet_master_invitation_owner;
 ALTER FUNCTION fmr_onboarding.manage(uuid,integer,bigint,text,uuid,uuid) OWNER TO fleet_master_invitation_owner;
 ALTER FUNCTION fmr_onboarding.manage(uuid,integer,bigint,text,uuid,uuid) SECURITY DEFINER;
 REVOKE CREATE ON SCHEMA fmr_onboarding FROM fleet_master_invitation_owner;
