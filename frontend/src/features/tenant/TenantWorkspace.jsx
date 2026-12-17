@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import DashboardLayout from "../../shared/layouts/DashboardLayout.jsx";
 import DashboardNavigation from "../../shared/components/DashboardNavigation.jsx";
 import Card from "../../shared/components/Card.jsx";
+import StatCard from "../../shared/components/StatCard.jsx";
 import DataTable from "../../shared/components/DataTable.jsx";
 import StatusBadge from "../../shared/components/StatusBadge.jsx";
 import Button from "../../shared/components/Button.jsx";
@@ -29,15 +30,27 @@ const adminItems=[{id:"overview",label:"Overview",icon:"overview"},{id:"employee
  {id:"pending",label:"Pending applications",icon:"clock"},{id:"approved",label:"Approved memberships",icon:"approved"},
  {id:"deactivated",label:"Deactivated memberships",icon:"deactivated"},{id:"rejected",label:"Rejected applications",icon:"close"}];
 const employeeSection=id=>id==="employees"||membershipStatuses.includes(id);
-function AdminOverview({summary,navigate,busy}){
- return <><p>Membership statistics for this organization, independent of global account status.</p>
- <div className="fmr-driver-own-grid" aria-label="Membership statistics">
- {adminItems.filter(item=>employeeSection(item.id)).map(item=>{
- const key=item.id==="employees"?"total":item.id;
- return <Card key={key} className="fmr-tenant-record"><h3>{key==="total"?"Total memberships":item.label}</h3>
- <p style={{fontSize:"1.75rem",fontWeight:650,margin:"0",overflowWrap:"anywhere"}} data-membership-count={key}>{BigInt(summary[key]).toLocaleString("en-US")}</p>
- <Button variant="secondary" icon={item.icon} disabled={busy} onClick={()=>navigate(item.id)}>View {item.label.toLowerCase()}</Button></Card>;
- })}</div><Card><h3>Account administration</h3><p>Search the employee directory or select a membership category to review records. Membership decisions are only available when the server enables them.</p></Card></>;
+function AdminOverview({ summary, navigate, busy }) {
+  return <>
+    <p>Membership statistics for this organization, independent of global account status.</p>
+    <div className="tw:grid tw:grid-cols-1 tw:gap-4 tw:sm:grid-cols-2 tw:xl:grid-cols-3" aria-label="Membership statistics">
+      {adminItems.filter(item => employeeSection(item.id)).map(item => {
+        const key = item.id === "employees" ? "total" : item.id;
+        return <StatCard
+          key={key}
+          title={key === "total" ? "Total memberships" : item.label}
+          value={BigInt(summary[key]).toLocaleString("en-US")}
+          valueAttributes={{ "data-membership-count": key }}
+          action={<Button variant="secondary" icon={item.icon} disabled={busy}
+            onClick={() => navigate(item.id)}>View {item.label.toLowerCase()}</Button>}
+        />;
+      })}
+    </div>
+    <Card>
+      <h3>Account administration</h3>
+      <p>Search the employee directory or select a membership category to review records. Membership decisions are only available when the server enables them.</p>
+    </Card>
+  </>;
 }
 const initialPlan={vehicleId:"",purpose:"",origin:"",destination:"",departure:"",returnDate:"",budget:""};
 const supported={admin:adminItems.map(item=>item.id),"Fleet Manager":["overview","vehicles","drivers","add-vehicle","trips","maintenance","financial-requests","fuel-planning","documents","communications"],Driver:["overview","trips","expenses","documents","messages"],"Finance Manager":["overview","trips","maintenance","fuel","messages"]};

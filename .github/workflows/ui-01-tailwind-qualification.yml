@@ -1,0 +1,49 @@
+name: UI-01 Tailwind qualification
+on:
+  push:
+    branches: [feat/ui-01-tailwind-foundation]
+    paths: ['.github/workflows/ui-01-tailwind-qualification.yml']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Resolve exact dependency pins
+        run: |
+          npm view tailwindcss@4.3.5 version dist.integrity --json
+          npm view @tailwindcss/vite@4.3.5 version peerDependencies dist.integrity --json
+          npm install --package-lock-only --ignore-scripts --no-fund --no-audit
+      - name: Install and verify resolved dependencies
+        run: |
+          npm ci
+          npm audit --audit-level=moderate
+          npm audit --omit=dev --audit-level=moderate
+          npm run typecheck
+          npm run lint
+          npm test
+          npm run build
+      - name: Verify Tailwind styles were emitted
+        run: |
+          grep -F 'tw\\:text-3xl' dist/assets/*.css >/dev/null
+          grep -F 'tw\\:grid-cols-1' dist/assets/*.css >/dev/null
+      - name: Export exact candidate lockfile
+        run: |
+          sha256sum package-lock.json
+          base64 -w 0 package-lock.json | fold -w 1000 | sed 's/^/UI01_LOCK_CHUNK /'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-01-qualified-lockfile
+          path: frontend/package-lock.json
+          if-no-files-found: error
+          retention-days: 7
