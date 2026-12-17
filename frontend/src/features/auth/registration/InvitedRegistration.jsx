@@ -12,7 +12,7 @@ const initial={invitationId:"",secret:"",firstname:"",lastname:"",password:"",co
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const validId=v=>typeof v==="string"&&/^[1-9]\d{0,18}$/.test(v)&&BigInt(v)<=9223372036854775807n;
 const bytes=v=>new TextEncoder().encode(v).length;
-const nameOK=v=>v.trim().length>0&&bytes(v.trim())<=200&&!/[\x00-\x1f\x7f]/.test(v);
+const nameOK=v=>v.trim().length>0&&bytes(v.trim())<=200&&![...v].some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127);
 export default function InvitedRegistration(){
  const available=useInvitedRegistrationAvailability();
  const [fields,setFields]=useState(initial),[pending,setPending]=useState(false),[error,setError]=useState(""),[warning,setWarning]=useState(""),[registered,setRegistered]=useState(null);
