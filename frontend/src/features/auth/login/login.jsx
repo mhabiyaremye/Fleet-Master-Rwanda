@@ -78,16 +78,16 @@ export default function Login() {
   }
 
   return (
-    <AuthLayout title="Sign in to FMR" description="Use your registered employee email and password."
-      footer={tenantMode ? <>Organization access is provisioned by your administrator.</> : <>Don't have an account? <Link to="/create-account">Create an account</Link></>}>
+    <AuthLayout title="Welcome back" description="Sign in with your employee account to access your workspace."
+      footer={tenantMode ? <>Need an account or your organization ID? Contact your administrator.</> : <>Don't have an account? <Link to="/create-account">Create an account</Link></>}>
       {new URLSearchParams(location.search).get("session") === "expired" && (
         <Alert variant="warning" title="Session no longer available">Please sign in again. If you were saving changes, check the relevant records before repeating the operation.</Alert>
       )}
       {location.state?.logoutUnconfirmed === true && (
         <Alert variant="warning" title="Signed out of this browser">Server session revocation could not be confirmed. If you suspect another person has your session token, contact your administrator.</Alert>
       )}
-      <form className="fmr-login-form" onSubmit={handleLogin}>
-        {tenantMode&&<Input label="Organization ID" name="organizationId" inputMode="numeric" pattern="[1-9][0-9]{0,18}" required value={organizationId} disabled={pending} onChange={e=>setOrganizationId(e.target.value)}/>}
+      <form className="fmr-login-form tw:min-w-0" onSubmit={handleLogin}>
+        {tenantMode&&<Input label="Organization ID" name="organizationId" placeholder="Enter your organization ID" labelIcon="identity" inputMode="numeric" pattern="[1-9][0-9]{0,18}" required value={organizationId} disabled={pending} onChange={e=>setOrganizationId(e.target.value)}/>}
         <Input labelIcon="mail" label="Employee email" name="email" type="email" autoComplete="username" placeholder="name@company.com"
           required value={email} disabled={pending} onChange={(event) => setEmail(event.target.value)} />
         <Input labelIcon="lock" label="Password" name="password" type={visible ? "text" : "password"}
@@ -103,7 +103,7 @@ export default function Login() {
       </form>
       <section id="password-recovery" className="fmr-login-recovery" hidden={!recoveryOpen}>
         <h2>Password recovery</h2>
-        <p>Self-service password reset is not available yet. Contact your administrator for account assistance.</p>
+        <p>Contact your organization administrator for help resetting your password. Self-service reset is not available yet.</p>
       </section>
     </AuthLayout>
   );

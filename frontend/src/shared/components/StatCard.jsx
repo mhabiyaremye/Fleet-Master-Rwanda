@@ -9,6 +9,7 @@ export default function StatCard({
   label,
   value,
   detail,
+  valueAttributes = {},
   icon,
   variant = "neutral",
   className = "",
@@ -24,7 +25,7 @@ export default function StatCard({
       {icon && <span className="fmr-stat-card__icon"><Icon name={icon} /></span>}
       <dl className="fmr-stat-card__metric">
         <dt className="fmr-stat-card__label">{label}</dt>
-        <dd className="fmr-stat-card__value">{value ?? "Not available"}</dd>
+        <dd {...valueAttributes} className="fmr-stat-card__value">{value ?? "Not available"}</dd>
       </dl>
       {detail != null && detail !== "" && (
         <div className="fmr-stat-card__detail">{detail}</div>

@@ -72,3 +72,14 @@ test("card text and stat values are escaped by React", () => {
     assert.ok(!html.includes("<img"));
   }
 });
+
+test("stat card supports metric attributes and an actionable detail without changing the legacy contract", () => {
+  const html = render(StatCard, {
+    label: "Pending applications",
+    value: 0,
+    valueAttributes: { "data-membership-count": "pending" },
+    detail: createElement("button", { type: "button" }, "View pending applications"),
+  });
+  assert.match(html, /<dd data-membership-count="pending" class="fmr-stat-card__value">0<\/dd>/);
+  assert.match(html, /<button type="button">View pending applications<\/button>/);
+});
