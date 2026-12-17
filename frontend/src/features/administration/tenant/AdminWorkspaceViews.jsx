@@ -2,6 +2,7 @@ import Card from "../../../shared/components/Card.jsx";
 import StatCard from "../../../shared/components/StatCard.jsx";
 import Button from "../../../shared/components/Button.jsx";
 import Input from "../../../shared/components/Input.jsx";
+import "./AdminWorkspaceViews.css";
 
 const metricDescriptions = {
   employees: "All membership records",
@@ -22,11 +23,12 @@ const metricTones = {
 /** Presentation only: the workspace supplies validated, organization-scoped data. */
 export function AdminOverview({ summary, items, navigate, busy }) {
   return <>
-    <div className="tw:grid tw:min-w-0 tw:grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] tw:gap-4" aria-label="Membership statistics">
+    <div className="fmr-tenant-admin__metrics tw:grid tw:min-w-0 tw:gap-4" aria-label="Membership statistics">
       {items.filter(item => Object.hasOwn(metricTones, item.id)).map(item => {
         const key = item.id === "employees" ? "total" : item.id;
         return <StatCard
           key={key}
+          className={key === "total" ? "fmr-tenant-admin__total" : ""}
           label={key === "total" ? "Total memberships" : item.label}
           icon={item.icon}
           variant={metricTones[item.id]}
@@ -41,7 +43,7 @@ export function AdminOverview({ summary, items, navigate, busy }) {
       })}
     </div>
     <Card>
-      <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-3 tw:lg:flex-row tw:lg:items-center tw:lg:justify-between">
+      <div className="fmr-tenant-admin__directory-action tw:flex tw:min-w-0 tw:flex-wrap tw:gap-4 tw:items-center tw:justify-between">
         <div>
           <h3>Employee access</h3>
           <p>Review applications and manage access to this organization. Account status and organization membership are separate.</p>
@@ -54,7 +56,7 @@ export function AdminOverview({ summary, items, navigate, busy }) {
 
 export function AdminEmployeeSearch({ value, onChange, onSubmit, onClear }) {
   return <Card>
-    <form className="tw:grid tw:min-w-0 tw:gap-3 tw:grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] tw:items-end" onSubmit={onSubmit}>
+    <form className="fmr-tenant-admin__search tw:grid tw:min-w-0 tw:gap-4 tw:items-end" onSubmit={onSubmit}>
       <Input label="Search employees by name or employee ID" name="employeeSearch"
         type="search" placeholder="Enter a name or employee ID" maxLength={80} value={value} onChange={event => onChange(event.target.value)} />
       <div className="tw:flex tw:flex-wrap tw:gap-2">

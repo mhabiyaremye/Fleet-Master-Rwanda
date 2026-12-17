@@ -460,3 +460,10 @@
     padding-inline:clamp(20px,2.5vw,32px);
   }
 }
+
+/* One brand mark in every role header; product name remains visible text. */
+.fmr-dashboard__brand { --fmr-logo-accent:#11d6bf; background:#09192d; color:#fff; }
+.fmr-dashboard__brand-mark { display:block; width:68%; height:auto; }
+@media (forced-colors:active) {
+  .fmr-dashboard__brand { --fmr-logo-accent:CanvasText; background:Canvas; color:CanvasText; border:1px solid CanvasText; }
+}

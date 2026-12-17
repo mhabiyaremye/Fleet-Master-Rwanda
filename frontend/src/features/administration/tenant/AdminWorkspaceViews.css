@@ -1,0 +1,27 @@
+/* Tenant administrator layout uses the content container, not screen width.
+ * Never compress a metric to fit beside the navigation rail.
+ */
+.fmr-tenant-admin__metrics { grid-template-columns: minmax(0,1fr); }
+.fmr-tenant-admin__metrics .fmr-stat-card { padding:clamp(18px,2vw,24px); gap:12px; }
+.fmr-tenant-admin__metrics .fmr-stat-card__label { font-size:1rem; line-height:1.5; }
+.fmr-tenant-admin__metrics .fmr-stat-card__detail { font-size:.9375rem; line-height:1.55; }
+.fmr-tenant-admin__metrics .fmr-stat-card__detail .fmr-button { width:100%; }
+.fmr-tenant-admin__heading > div,
+.fmr-tenant-admin__directory-action > div { flex:1 1 17rem; min-width:0; }
+.fmr-tenant-admin .fmr-tenant-admin__heading h2 { font-size:clamp(1.375rem,1.5vw,1.75rem); }
+.fmr-tenant-admin .fmr-tenant-admin__heading p,
+.fmr-tenant-admin__directory-action p { margin:0; font-size:1rem; line-height:1.6; color:var(--fmr-color-text-muted); max-width:65ch; }
+.fmr-tenant-admin__search { grid-template-columns:minmax(0,1fr); }
+.fmr-tenant-admin .fmr-trip-workspace > .fmr-alert-region:empty { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+@container dashboard-content (min-width:37rem) {
+  .fmr-tenant-admin__metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .fmr-tenant-admin__search { grid-template-columns:minmax(0,1fr) auto; }
+}
+@container dashboard-content (min-width:57rem) {
+  .fmr-tenant-admin__metrics { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .fmr-tenant-admin__total { grid-column:span 2; }
+}
+@container dashboard-content (max-width:30rem) {
+  .fmr-tenant-admin__heading > .fmr-button,
+  .fmr-tenant-admin__directory-action > .fmr-button { width:100%; }
+}

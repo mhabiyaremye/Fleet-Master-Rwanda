@@ -251,9 +251,9 @@ export default function TenantWorkspace({role}){
  }
  function showExpense(trip){setSelected(trip);setLoadFailed(false);setData(null);setError("");setNotice("");}
  const heading=items.find(i=>i.id===section)?.label||"Workspace";
- return <DashboardLayout title={role==="admin"?"Administrator Dashboard":role+" Dashboard"} currentSection={heading} workspaceLabel={role==="admin"?"Employee administration":"Organization operations"} busy={busy} navigation={close=><DashboardNavigation items={items} active={section} disabled={busy} onChange={id=>{navigate(id);close();}}/>}>
+ return <DashboardLayout title={role==="admin"?"Administrator Dashboard":role+" Dashboard"} className={role==="admin"?"fmr-tenant-admin":""} currentSection={heading} workspaceLabel={role==="admin"?"Employee administration":"Organization operations"} busy={busy} navigation={close=><DashboardNavigation items={items} active={section} disabled={busy} onChange={id=>{navigate(id);close();}}/>}>
  <section className="fmr-trip-workspace" aria-label={heading}>
- {role==="admin"?<header className="tw:flex tw:min-w-0 tw:flex-wrap tw:items-center tw:justify-between tw:gap-3">
+ {role==="admin"?<header className="fmr-tenant-admin__heading tw:flex tw:min-w-0 tw:flex-wrap tw:items-center tw:justify-between tw:gap-4">
    <div><h2>{heading}</h2><p className="tw:text-sm tw:text-fmr-muted">{section==="overview"?"Manage employee access and membership in your organization.":"Review organization membership records."}</p></div>
    <Button variant="secondary" icon="refresh" disabled={busy} onClick={refresh}>Refresh records</Button>
  </header>:<h2>{heading}</h2>}
