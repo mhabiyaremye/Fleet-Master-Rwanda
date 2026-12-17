@@ -45,6 +45,10 @@ if(tenantOnly || tenantIntegration) {
   if(process.env.ONB05_INTEGRATION==="true"){
     app.locals.invitationAcceptanceExecutor=require("./config/invitation-acceptance-integration-executor.cjs").createInvitationAcceptanceExecutor();
   }
+  if(process.env.ONB06_REGISTRATION_INTEGRATION==="true"){
+    app.locals.invitationRegistrationExecutor=require("./config/invitation-registration-integration-executor.cjs").createRegistrationExecutor();
+    app.use("/api/tenant/onboarding/registration",require("./modules/accounts/tenant-invitation-register-http.cjs"));
+  }
   app.use("/api/tenant",require("./modules/tenant/tenant.routes.js"));
   app.use("/api/tenant",(req,res)=>res.status(404).json({success:false,code:"NOT_FOUND"}));
 }
