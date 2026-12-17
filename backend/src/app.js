@@ -42,6 +42,9 @@ if(tenantOnly || tenantIntegration) {
   if(process.env.ONB04_INTEGRATION==="true"){
     app.locals.invitationExecutor=require("./config/invitation-integration-executor.cjs").createInvitationExecutor();
   }
+  if(process.env.ONB05_INTEGRATION==="true"){
+    app.locals.invitationAcceptanceExecutor=require("./config/invitation-acceptance-integration-executor.cjs").createInvitationAcceptanceExecutor();
+  }
   app.use("/api/tenant",require("./modules/tenant/tenant.routes.js"));
   app.use("/api/tenant",(req,res)=>res.status(404).json({success:false,code:"NOT_FOUND"}));
 }
