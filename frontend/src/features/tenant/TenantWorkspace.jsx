@@ -7,6 +7,7 @@ import DataTable from "../../shared/components/DataTable.jsx";
 import StatusBadge from "../../shared/components/StatusBadge.jsx";
 import Button from "../../shared/components/Button.jsx";
 import Alert from "../../shared/components/Alert.jsx";
+import Feedback from "../../shared/components/Feedback.jsx";
 import {apiFetch} from "../../services/api.js";
 import {tenantRequest,tripPayload,employeeDirectoryPath,membershipStatuses,parseEmployeeSummary} from "./tenant-client.js";
 import {employeeDetailsPath,parseEmployeeDetail} from "./employee-details.ts";
@@ -188,7 +189,7 @@ export default function TenantWorkspace({role}){
    if(["Fleet Manager","Driver","Finance Manager"].includes(role)&&["overview","trips","expenses"].includes(section))await loadPage("/trips","trips");
    if(selected){await loadPage("/trips/"+selected.trip_id+"/expenses","expenses");next.balance=(await call("/trips/"+selected.trip_id+"/balance",{signal})).balance;}
    if(active)setData(next);
-  }catch(e){if(active)setError(e.message);}}
+  }catch{if(active)setError("Unable to load organization records. Refresh records to try again.");}}
   load();return()=>{active=false;controller.abort();};
  },[role,section,attempt,selected,employeeQuery,employeeCursor,employeeId,statusFilter]);
  function navigate(id){
@@ -255,8 +256,9 @@ export default function TenantWorkspace({role}){
    <div><h2>{heading}</h2><p className="tw:text-sm tw:text-fmr-muted">{section==="overview"?"Manage employee access and membership in your organization.":"Review organization membership records."}</p></div>
    <Button variant="secondary" icon="refresh" disabled={busy} onClick={refresh}>Refresh records</Button>
  </header>:<h2>{heading}</h2>}
- <Alert variant="info">Tenant integration environment. Only connected operations are enabled.</Alert>
- {error&&<Alert variant="error">{error}</Alert>}{notice&&<Alert variant="success">{notice}</Alert>}
+ <p className="tw:m-0 tw:text-sm tw:text-fmr-muted">Tenant integration environment · Connected operations only.</p>
+ <Alert variant="error" title="Action required">{error}</Alert>
+ <Feedback message={notice} clear={setNotice} title="Completed" />
  {role!=="admin"&&<Button variant="secondary" disabled={busy} onClick={refresh}>Refresh records</Button>}
  {role==="admin"&&employeeSection(section)&&employeeId!==null&&<Button variant="secondary" disabled={busy} onClick={closeEmployee}>Back to employees</Button>}
  {role==="admin"&&employeeSection(section)&&employeeId===null&&<AdminEmployeeSearch value={employeeDraft} onChange={setEmployeeDraft} onSubmit={searchEmployees} onClear={()=>{setEmployeeDraft("");if(employeeQuery.search||employeeQuery.cursors.length>1)changeEmployeePage({search:"",cursors:["0"]});else refresh();}}/>}

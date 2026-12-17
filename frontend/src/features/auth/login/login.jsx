@@ -5,6 +5,7 @@ import AuthLayout from "../../../shared/layouts/AuthLayout.jsx";
 import Input from "../../../shared/components/Input.jsx";
 import Button from "../../../shared/components/Button.jsx";
 import Alert from "../../../shared/components/Alert.jsx";
+import Feedback from "../../../shared/components/Feedback.jsx";
 import { resolveLoginDestination } from "./login-response.js";
 import "./login.css";
 
@@ -42,7 +43,7 @@ export default function Login() {
         body: JSON.stringify({ email, password, ...(tenantMode?{organizationId}: {}) }),
       });
       const data = await response.json();
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) throw new Error("Sign-in interrupted");
       if (!response.ok || data?.success !== true) {
         setMessage(response.status === 401
           ? "Unable to sign in. Check your credentials and account access."
@@ -98,7 +99,7 @@ export default function Login() {
             disabled={pending}>{visible ? "Hide password" : "Show password"}</Button>
           <Button variant="ghost" size="sm" aria-controls="password-recovery" aria-expanded={recoveryOpen} onClick={() => setRecoveryOpen(open => !open)}>Forgot password?</Button>
         </div>
-        <Alert variant="error">{message}</Alert>
+        <Feedback variant="error" title="Sign-in unsuccessful" message={message} clear={setMessage} duration={12000} />
         <Button icon="shield" type="submit" size="lg" loading={pending} loadingLabel="Signing in…">Sign in</Button>
       </form>
       <section id="password-recovery" className="fmr-login-recovery" hidden={!recoveryOpen}>

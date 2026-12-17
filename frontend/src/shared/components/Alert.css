@@ -74,3 +74,17 @@
     background: Canvas;
   }
 }
+
+.fmr-alert__body { flex: 1 1 auto; }
+.fmr-alert__dismiss {
+  flex: none; display: grid; place-items: center;
+  min-width: 44px; min-height: 44px; padding: 0;
+  margin: -6px -6px -6px 0;
+  border: 1px solid transparent; border-radius: var(--fmr-radius-sm);
+  background: transparent; color: inherit; font-weight: 600;
+  font-family: inherit; font-size: 1.25rem; line-height: 1;
+  cursor: pointer;
+}
+.fmr-alert__dismiss:hover { border-color: currentColor; }
+.fmr-alert__dismiss:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.fmr-feedback:has(.fmr-alert-region:empty) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
