@@ -60,6 +60,7 @@ before(async()=>{
 after(async()=>{try{
  await Promise.all([executor.end(),rival.end(),runtime.end()]);
  if(verified&&orgs.length){
+  await owner.query("DELETE FROM fmr_onboarding.invitation_delivery WHERE organization_id=ANY($1::bigint[])",[orgs]);
   await owner.query("DELETE FROM fmr_onboarding.identity_verifications WHERE organization_id=ANY($1::bigint[])",[orgs]);
   await owner.query("DELETE FROM fmr_onboarding.invitations WHERE organization_id=ANY($1::bigint[])",[orgs]);
   await owner.query("DELETE FROM fmr_membership.decisions WHERE organization_id=ANY($1::bigint[])",[orgs]);
@@ -332,4 +333,41 @@ test("ADMIN trusted synthetic identity verification activates only the registere
   await assert.rejects(runtime.query("SELECT fmr_onboarding.activate_verified_identity(NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL)"),e=>e.code==="42501");
   console.log("ADMIN_ONBOARDING_SYNTHETIC_IDENTITY_ACTIVATION_VERIFIED");
  }finally{await Promise.all([issuerPool.end(),registerPool.end(),verifyPool.end()]);}
+});
+
+test("ADMIN invitation issuance and encrypted delivery are atomic with scope-bound credentials",async()=>{
+ const {issueTenantInvitation}=require("../src/modules/accounts/tenant-invitation-issue.cjs");
+ const {openInvitationDelivery}=require("../src/modules/accounts/invitation-delivery-envelope.cjs");
+ const {invitationDigest}=require("../src/modules/accounts/tenant-invitation-credential.cjs");
+ const p=new Pool({...config,user:"fleet_master_invitation_executor",password:"ci_only_invitation_executor",max:2});
+ const key=randomBytes(32),keyId="ci-"+tag;
+ const email=tag+"-delivery@example.invalid",employeeId="DELIVERY-"+tag;
+ const input={email,employeeId,role:"Driver"};
+ const delivery={key,keyId};
+ try{
+  const denied=await issueTenantInvitation(p,secret,token(driver),input,delivery);assert.equal(denied.ok,false);
+  const failedId="DELIVERY-ROLLBACK-"+tag;
+  await assert.rejects(issueTenantInvitation(p,secret,token(admin),{...input,employeeId:failedId},{key:randomBytes(16),keyId}));
+  assert.equal((await rows("SELECT count(*)::int n FROM fmr_onboarding.invitations WHERE organization_id=$1 AND employee_id=$2",[A,failedId]))[0].n,0);
+  const race=await Promise.all([issueTenantInvitation(p,secret,token(admin),input,delivery),issueTenantInvitation(p,secret,token(other),input,delivery)]);
+  assert.equal(race.filter(r=>r.ok).length,1);
+  const issued=race.find(r=>r.ok);assert.equal(issued.deliveryStatus,"queued");assert.equal(Object.hasOwn(issued,"secret"),false);
+  const scope={organizationId:A,invitationId:issued.invitationId};
+  const records=await rows("SELECT key_id,nonce,auth_tag,ciphertext FROM fmr_onboarding.invitation_delivery WHERE organization_id=$1 AND invitation_id=$2",[A,issued.invitationId]);
+  assert.equal(records.length,1);
+  const row=records[0],envelope={version:1,keyId:row.key_id,nonce:row.nonce,tag:row.auth_tag,ciphertext:row.ciphertext};
+  const decoded=openInvitationDelivery(key,keyId,scope,envelope);
+  assert.equal(decoded.email,email);assert.equal(decoded.expiresAt,issued.expiresAt);
+  assert.equal((await rows("SELECT credential_digest FROM fmr_onboarding.invitations WHERE organization_id=$1 AND invitation_id=$2",[A,issued.invitationId]))[0].credential_digest,invitationDigest(decoded.secret));
+  assert.ok(!JSON.stringify(row).includes(decoded.secret));assert.ok(!JSON.stringify(row).includes(email));
+  assert.throws(()=>openInvitationDelivery(randomBytes(32),keyId,scope,envelope));
+  assert.throws(()=>openInvitationDelivery(key,keyId,{...scope,organizationId:B},envelope));
+  assert.throws(()=>openInvitationDelivery(key,keyId,{...scope,invitationId:randomUUID()},envelope));
+  assert.throws(()=>openInvitationDelivery(key,keyId,scope,{...envelope,tag:(envelope.tag[0]==="0"?"1":"0")+envelope.tag.slice(1)}));
+  // A committed invitation cannot be queued later or overwritten, even by its issuer.
+  assert.equal((await p.query("SELECT fmr_onboarding.enqueue_invitation($1,$2,$3,$4,$5,$6,$7,$8) AS queued",[admin.sid,admin.user,A,issued.invitationId,keyId,row.nonce,row.auth_tag,row.ciphertext])).rows[0].queued,false);
+  for(const q of ["SELECT * FROM fmr_onboarding.invitation_delivery","UPDATE fmr_onboarding.invitation_delivery SET ciphertext='00'","SET ROLE fleet_master_delivery_enqueue_owner"])await assert.rejects(p.query(q),e=>e.code==="42501");
+  await assert.rejects(runtime.query("SELECT fmr_onboarding.enqueue_invitation(NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL)"),e=>e.code==="42501");
+  console.log("ADMIN_ONBOARDING_ENCRYPTED_DELIVERY_OUTBOX_VERIFIED");
+ }finally{await p.end();}
 });
