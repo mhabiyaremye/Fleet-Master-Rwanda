@@ -1,0 +1,5 @@
+# Synthetic delivery processor — disposable CI only
+
+Adds a restricted execute-only processor with a durable single-attempt claim and terminal simulated_delivered, blocked or unconfirmed outcomes. Only pending, unexpired, unrevoked invitations in active organizations can be claimed. The worker validates the authenticated encrypted envelope against the database recipient, digest, scope and expiry and deposits only example.invalid messages into an in-memory synthetic mailbox. No external provider or network transport. Interrupted claims are never automatically reclaimed or retried. Tests cover concurrent claim, wrong tenant/key, expiry, revocation, interrupted attempt, terminal outcomes and ACL denial.
+
+This does not yet provide real email delivery, a final revocation/eligibility protocol covering the provider boundary, durable provider receipts, recovery of ambiguous claims, key management, queue discovery or a real mailbox verification challenge. A claim can become stale after commit; no real sender is permitted under this contract. B5 NO-GO.
