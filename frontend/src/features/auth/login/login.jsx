@@ -87,10 +87,10 @@ export default function Login() {
         <Alert variant="warning" title="Signed out of this browser">Server session revocation could not be confirmed. If you suspect another person has your session token, contact your administrator.</Alert>
       )}
       <form className="fmr-login-form tw:min-w-0" onSubmit={handleLogin}>
-        {tenantMode&&<Input label="Organization ID" name="organizationId" placeholder="Enter your organization ID" labelIcon="identity" inputMode="numeric" pattern="[1-9][0-9]{0,18}" required value={organizationId} disabled={pending} onChange={e=>setOrganizationId(e.target.value)}/>}
+        {tenantMode&&<Input label="Organization ID" name="organizationId" placeholder="Organization ID" labelIcon="identity" inputMode="numeric" pattern="[1-9][0-9]{0,18}" required value={organizationId} disabled={pending} onChange={e=>setOrganizationId(e.target.value)}/>}
         <Input labelIcon="mail" label="Employee email" name="email" type="email" autoComplete="username" placeholder="name@company.com"
           required value={email} disabled={pending} onChange={(event) => setEmail(event.target.value)} />
-        <Input labelIcon="lock" label="Password" name="password" type={visible ? "text" : "password"}
+        <Input labelIcon="lock" label="Password" name="password" placeholder="Enter your password" type={visible ? "text" : "password"}
           autoComplete="current-password" required value={password} disabled={pending}
           onChange={(event) => setPassword(event.target.value)} />
         <div className="fmr-login-options">

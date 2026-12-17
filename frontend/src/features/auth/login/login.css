@@ -14,15 +14,33 @@
   .fmr-login-recovery { margin-top:12px; padding:12px; }
 }
 
-/* Login-only composition. Preserve shared registration and mobile touch targets. */
+/* Login is a single task. Keep the form compact, and let the brand support it. */
+.fmr-auth-brand__description { display: none; }
+.fmr-auth-layout--login .fmr-login-form > .fmr-button { font-weight: 650; }
 @media (min-width:881px) {
+  .fmr-auth-layout--login { grid-template-columns: minmax(0, 42fr) minmax(0, 58fr); }
   .fmr-auth-layout--login .fmr-auth-brand {
-    background: radial-gradient(ellipse at 35% 30%, #e8f1fa, #fff 75%);
+    background: linear-gradient(145deg, var(--fmr-workspace-hover-bg), var(--fmr-color-surface));
   }
-  .fmr-auth-layout--login .fmr-auth-main { background: #eef3f8; }
-  .fmr-auth-layout--login .fmr-auth-panel { max-width: 30rem; }
+  .fmr-auth-layout--login .fmr-auth-brand__identity { max-width: 24rem; gap: 20px; }
+  .fmr-auth-brand__description {
+    display: block;
+    margin: 18px auto 0;
+    max-width: 22rem;
+    color: var(--fmr-color-text-muted);
+    font-size: 1rem;
+    line-height: 1.6;
+  }
+  .fmr-auth-layout--login .fmr-auth-main { background: var(--fmr-color-background); }
+  .fmr-auth-layout--login .fmr-auth-panel {
+    max-width: 30rem;
+    border-color: var(--fmr-color-border);
+    box-shadow: var(--fmr-shadow-md);
+  }
 }
 @media (min-width:881px) and (forced-colors:active) {
   .fmr-auth-layout--login .fmr-auth-brand,
   .fmr-auth-layout--login .fmr-auth-main { background: Canvas; }
+  .fmr-auth-brand__description { color: CanvasText; }
+  .fmr-auth-layout--login .fmr-auth-panel { border-color: CanvasText; box-shadow: none; }
 }
