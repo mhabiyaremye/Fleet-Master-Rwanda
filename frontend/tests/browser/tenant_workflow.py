@@ -672,6 +672,20 @@ def run():
         click("Register invited account")
         text_present("Your account and membership are pending identity verification and Administrator approval.")
         assert js("return !sessionStorage.getItem('token') && !document.querySelector('[name=secret]') && !document.querySelector('[name=password]')")
+        # A separate pending account uses the trusted test harness challenge.
+        # Preserve the original browser-registered account's pending state.
+        command("/url",{"url":origin+"/verify-account"})
+        field("verificationReference")
+        assert js("return !sessionStorage.getItem('token')")
+        for w,h,mobile in [(320,568,True),(390,844,True),(1280,800,False)]:
+            viewport(w,h,mobile)
+            assert js("return document.documentElement.scrollWidth<=document.documentElement.clientWidth+1"),("verification width",w)
+        viewport(390,844,True)
+        fill("verificationReference",fixture["verification"]["challengeId"])
+        fill("verificationCredential",fixture["verification"]["secret"])
+        click("Verify employee account")
+        text_present("Your identity is verified. Your organization membership is still pending Administrator approval.")
+        assert js("return !sessionStorage.getItem('token') && !document.querySelector('[name=verificationCredential]')")
         assert checks==36 and wide_checks==8
         print("TENANT_WIDE_RESPONSIVE_PASS",wide_checks,flush=True)
         print("TENANT_RESPONSIVE_CHECKS_PASSED 36",flush=True)
