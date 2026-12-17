@@ -131,3 +131,10 @@ test("employee summary requires exact tenant identity and lossless internally co
  for(const bad of [null,{...valid,organizationId:"2"},{...valid,total:"1"},{...valid,total:Number(valid.total)},{...valid,pending:"01"},{...valid,approved:"9223372036854775808"},{...valid,rejected:undefined},{...valid,extra:"0"}])assert.throws(()=>parseEmployeeSummary(bad,valid.organizationId),/Invalid employee summary/);
  assert.throws(()=>parseEmployeeSummary({...valid,organizationId:"01"},"01"),/Invalid employee summary/);
 });
+
+test("employee role and page size filters use the existing scoped endpoint",()=>{
+ const url=new URL(employeeDirectoryPath("driver","9007199254740993","approved","Driver",30),"https://fixture.invalid");
+ assert.deepEqual(Object.fromEntries(url.searchParams),{limit:"30",after:"9007199254740993",search:"driver",membershipRole:"Driver",status:"approved"});
+ for(const role of ["driver","Owner",null,["Driver"]])assert.throws(()=>employeeDirectoryPath("","0",undefined,role,15),/Invalid employee filter/);
+ for(const limit of [0,100,"30",NaN])assert.throws(()=>employeeDirectoryPath("","0",undefined,"",limit),/Invalid employee filter/);
+});

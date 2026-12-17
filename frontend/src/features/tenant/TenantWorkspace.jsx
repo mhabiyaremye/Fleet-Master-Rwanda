@@ -9,7 +9,7 @@ import Button from "../../shared/components/Button.jsx";
 import Alert from "../../shared/components/Alert.jsx";
 import Feedback from "../../shared/components/Feedback.jsx";
 import {apiFetch} from "../../services/api.js";
-import {tenantRequest,tripPayload,employeeDirectoryPath,membershipStatuses,parseEmployeeSummary} from "./tenant-client.js";
+import {tenantRequest,tripPayload,employeeDirectoryPath,employeeDirectoryRoles,employeePageSizes,membershipStatuses,parseEmployeeSummary} from "./tenant-client.js";
 import {employeeDetailsPath,parseEmployeeDetail} from "./employee-details.ts";
 import {decisionInput,decisionMarker,operationalRoles,submitMembershipDecision} from "./membership-decision.ts";
 import {lifecycleMarker,lifecycleIntent,lifecyclePath,parseLifecycleCurrent,parseLifecycleIntent,lifecycleRequest} from "./membership-lifecycle.ts";
@@ -41,7 +41,7 @@ function Action({label,onSubmit,children,busy}){
 }
 function RecordList({records,render,empty="No records returned."}){return records.length?<div className="fmr-tenant-records">{records.map(render)}</div>:<p role="status">{empty}</p>;}
 function RecordFacts({items}){return <dl className="fmr-record-facts">{items.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value??"Not recorded"}</dd></div>)}</dl>;}
-function EmployeeRegister({rows,label,serverPage=false,onDetails}){return rows.length?<DataTable layout="records" label={label} rows={rows} serverPage={serverPage} rowKey={e=>e.membership_id} columns={[
+function EmployeeRegister({rows,label,serverPage=false,pageSize=15,onDetails}){return rows.length?<DataTable layout="records" label={label} rows={rows} serverPage={serverPage} pageSize={pageSize} rowKey={e=>e.membership_id} columns={[
  {id:"employee",label:"Employee",render:e=><strong>{[e.firstname,e.lastname].filter(Boolean).join(" ")||e.employee_id}</strong>},
  {id:"id",label:"Employee ID",render:e=>e.employee_id},
  {id:"role",label:"Role",render:e=>e.role||"Not assigned"},
@@ -133,7 +133,7 @@ export default function TenantWorkspace({role}){
  const items=role==="Fleet Manager"?fleetItems:role==="Driver"?driverSections:role==="Finance Manager"?financeSections:adminItems;
  const [section,setSection]=useState("overview"),[data,setData]=useState(null),[attempt,setAttempt]=useState(0),[error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[selected,setSelected]=useState(null);
  const inFlight=useRef(false);
- const [employeeQuery,setEmployeeQuery]=useState({search:"",cursors:["0"]});
+ const [employeeQuery,setEmployeeQuery]=useState({search:"",membershipRole:"",limit:15,cursors:["0"]});
  const [employeeDraft,setEmployeeDraft]=useState("");
  const [loadFailed,setLoadFailed]=useState(false);
  const [employeeId,setEmployeeId]=useState(null);
@@ -142,10 +142,18 @@ export default function TenantWorkspace({role}){
  const employeeCursor=employeeQuery.cursors.at(-1);
  const statusFilter=membershipStatuses.includes(section)?section:undefined;
  function changeEmployeePage(next){setLoadFailed(false);setData(null);setError("");setEmployeeQuery(next);}
+ function changeEmployeeRole(value){
+  if(!["",...employeeDirectoryRoles].includes(value)||value===employeeQuery.membershipRole)return;
+  changeEmployeePage({...employeeQuery,membershipRole:value,cursors:["0"]});
+ }
+ function changeEmployeeLimit(value){
+  if(!employeePageSizes.includes(value)||value===employeeQuery.limit)return;
+  changeEmployeePage({...employeeQuery,limit:value,cursors:["0"]});
+ }
  function searchEmployees(e){
   e.preventDefault();const search=employeeDraft.trim();
   if(search===employeeQuery.search&&employeeQuery.cursors.length===1){refresh();return;}
-  changeEmployeePage({search,cursors:["0"]});
+  changeEmployeePage({...employeeQuery,search,cursors:["0"]});
  }
  useEffect(()=>{
   let active=true;const controller=new AbortController(),signal=AbortSignal.any([controller.signal,AbortSignal.timeout(20000)]);
@@ -175,16 +183,16 @@ export default function TenantWorkspace({role}){
       next.lifecycle=lifecycle;
      }
     }else if(role==="admin"&&employeeSection(section)){
-     const page=await call(employeeDirectoryPath(employeeQuery.search,employeeCursor,statusFilter),{signal});
-     if(!Array.isArray(page.employees)||page.employees.length>15||!(page.nextCursor===null||typeof page.nextCursor==="string"&&/^[1-9]\d{0,18}$/.test(page.nextCursor)&&BigInt(page.nextCursor)>BigInt(employeeCursor)))throw Error("Invalid employee register.");
+     const page=await call(employeeDirectoryPath(employeeQuery.search,employeeCursor,statusFilter,employeeQuery.membershipRole,employeeQuery.limit),{signal});
+     if(!Array.isArray(page.employees)||page.employees.length>employeeQuery.limit||!(page.nextCursor===null||typeof page.nextCursor==="string"&&/^[1-9]\d{0,18}$/.test(page.nextCursor)&&BigInt(page.nextCursor)>BigInt(employeeCursor)))throw Error("Invalid employee register.");
      let previous=BigInt(employeeCursor);
      next.employees=page.employees.map(row=>{
       employeeDetailsPath(row?.membership_id);
       const record=parseEmployeeDetail(row,row.membership_id),id=BigInt(record.membership_id);
-      if(id<=previous||!membershipStatuses.includes(record.status)||(statusFilter!==undefined&&record.status!==statusFilter))throw Error("Invalid employee register.");
+      if(id<=previous||!membershipStatuses.includes(record.status)||(statusFilter!==undefined&&record.status!==statusFilter)||(employeeQuery.membershipRole&&record.role!==employeeQuery.membershipRole))throw Error("Invalid employee register.");
       previous=id;return record;
      });
-     if(page.nextCursor!==null&&(next.employees.length!==15||page.nextCursor!==next.employees.at(-1).membership_id))throw Error("Invalid employee register.");
+     if(page.nextCursor!==null&&(next.employees.length!==employeeQuery.limit||page.nextCursor!==next.employees.at(-1).membership_id))throw Error("Invalid employee register.");
      next.employeeNext=page.nextCursor;
     }
    if(["Fleet Manager","Driver","Finance Manager"].includes(role)&&["overview","trips","expenses"].includes(section))await loadPage("/trips","trips");
@@ -199,7 +207,7 @@ export default function TenantWorkspace({role}){
   // retrieval effect would not rerun because its dependencies are unchanged.
   // When a record detail is open, the same section still returns to its list.
   if(id===section&&selected===null&&employeeId===null)return;
-  if(role==="admin"&&id!==section){setEmployeeQuery({search:"",cursors:["0"]});setEmployeeDraft("");}
+  if(role==="admin"&&id!==section){setEmployeeQuery({search:"",membershipRole:"",limit:employeeQuery.limit,cursors:["0"]});setEmployeeDraft("");}
   setSection(id);setSelected(null);setEmployeeId(null);setLoadFailed(false);setData(null);setError("");setNotice("");
  }
  function refresh(){setLoadFailed(false);setData(null);setError("");setAttempt(x=>x+1);}
@@ -263,7 +271,7 @@ export default function TenantWorkspace({role}){
  <Feedback message={notice} clear={setNotice} title="Completed" />
  {role!=="admin"&&<Button variant="secondary" disabled={busy} onClick={refresh}>Refresh records</Button>}
  {role==="admin"&&employeeSection(section)&&employeeId!==null&&<Button variant="secondary" disabled={busy} onClick={closeEmployee}>Back to employees</Button>}
- {role==="admin"&&employeeSection(section)&&employeeId===null&&<AdminEmployeeSearch value={employeeDraft} onChange={setEmployeeDraft} onSubmit={searchEmployees} onClear={()=>{setEmployeeDraft("");if(employeeQuery.search||employeeQuery.cursors.length>1)changeEmployeePage({search:"",cursors:["0"]});else refresh();}}/>}
+ {role==="admin"&&employeeSection(section)&&employeeId===null&&<AdminEmployeeSearch value={employeeDraft} onChange={setEmployeeDraft} onSubmit={searchEmployees} membershipRole={employeeQuery.membershipRole} onRoleChange={changeEmployeeRole} limit={employeeQuery.limit} onLimitChange={changeEmployeeLimit} onClear={()=>{setEmployeeDraft("");if(employeeQuery.search||employeeQuery.membershipRole||employeeQuery.cursors.length>1)changeEmployeePage({...employeeQuery,search:"",membershipRole:"",cursors:["0"]});else refresh();}}/>}
  {!data&&!loadFailed&&<p role="status">Loading organization records…</p>}
  {data&&<><p>Organization {data.profile.organizationId} · {data.profile.employeeId}</p>{data.truncated&&<Alert variant="warning">First 100 records shown. Further pagination is not yet connected.</Alert>}
  {!supported[role]?.includes(section)?<Card><p>This workspace is not connected in tenant-only mode.</p></Card>:selected?<><Button variant="secondary" disabled={busy} onClick={()=>{setSelected(null);refresh();}}>Back to trips</Button><Expenses trip={selected} records={data.expenses} balance={data.balance} role={role} run={run} busy={busy}/></>:<>
@@ -273,7 +281,7 @@ export default function TenantWorkspace({role}){
  {section==="overview"&&(role==="admin"?<AdminOverview summary={data.employeeSummary} items={adminItems} navigate={navigate} busy={busy}/>:<Card><h3>Organization workspace</h3><p>Open the trip register to manage recorded journeys.</p><Button onClick={()=>navigate("trips")}>Open trips</Button></Card>)}
  {section==="drivers"&&<EmployeeRegister key={section} rows={data.employees} label={heading}/>}
  {role==="admin"&&employeeSection(section)&&employeeId!==null&&data.employeeDetail&&<><EmployeeDetails key={data.employeeDetail.membership_id} employee={data.employeeDetail} enabled={data.membershipDecisionEnabled} blocked={data.membershipDecisionBlocked} busy={busy} onDecision={decideEmployee}/>{data.lifecycle&&<LifecycleControls key={data.employeeDetail.membership_id+":"+data.employeeDetail.status} employee={data.employeeDetail} lifecycle={data.lifecycle} busy={busy} onTransition={action=>changeLifecycle(action)} onReconcile={()=>changeLifecycle(null,true)}/>}{data.employeeHistoryEnabled&&<EmployeeHistory key={data.profile.organizationId+":"+data.employeeDetail.membership_id} organizationId={data.profile.organizationId} membershipId={data.employeeDetail.membership_id}/>}</>}
- {role==="admin"&&employeeSection(section)&&employeeId===null&&<><EmployeeRegister key={section+":"+employeeCursor+":"+employeeQuery.search} rows={data.employees} label={heading} serverPage onDetails={openEmployee}/><div className="fmr-data-table__pages" style={{flexWrap:"wrap"}}><Button variant="secondary" disabled={employeeQuery.cursors.length===1} onClick={()=>changeEmployeePage({...employeeQuery,cursors:employeeQuery.cursors.slice(0,-1)})}>Previous employees</Button><span role="status">Employee page {employeeQuery.cursors.length} · {data.employees.length} records</span><Button variant="secondary" disabled={!data.employeeNext} onClick={()=>changeEmployeePage({...employeeQuery,cursors:[...employeeQuery.cursors,data.employeeNext]})}>Next employees</Button></div></>}
+ {role==="admin"&&employeeSection(section)&&employeeId===null&&<><EmployeeRegister key={section+":"+employeeCursor+":"+employeeQuery.search} rows={data.employees} label={heading} serverPage pageSize={employeeQuery.limit} onDetails={openEmployee}/><div className="fmr-data-table__pages" style={{flexWrap:"wrap"}}><Button variant="secondary" disabled={employeeQuery.cursors.length===1} onClick={()=>changeEmployeePage({...employeeQuery,cursors:employeeQuery.cursors.slice(0,-1)})}>Previous employees</Button><span role="status">Employee page {employeeQuery.cursors.length} · {data.employees.length} records</span><Button variant="secondary" disabled={!data.employeeNext} onClick={()=>changeEmployeePage({...employeeQuery,cursors:[...employeeQuery.cursors,data.employeeNext]})}>Next employees</Button></div></>}
  {section==="add-vehicle"&&<Card><h3>Register vehicle</h3><Action label="Register vehicle" busy={busy} onSubmit={x=>run(()=>call("/vehicles",{method:"POST",body:x}))}><Field label="Plate number" name="plate_number" maxLength={20}/><Field label="Make" name="make" maxLength={20}/><Field label="Model" name="model" maxLength={20}/><Field label="Year" name="year" type="number" min="1980"/><Field label="Current odometer" name="current_odometer" type="number" min="0"/></Action></Card>}
  {section==="vehicles"&&<RecordList records={data.vehicles} render={v=><Card key={v.vehicle_id} className="fmr-tenant-record"><h3>{v.plate_number}</h3><RecordFacts items={[["Make and model",[v.make,v.model].filter(Boolean).join(" ")],["Status",v.status],["Odometer",v.current_odometer==null?"Not recorded":v.current_odometer+" km"]]}/>{v.status==="available"&&<Action label="Assign vehicle" busy={busy} onSubmit={x=>run(()=>call("/vehicles/"+v.vehicle_id+"/assignment",{method:"POST",body:x}))}><label>Approved driver<select name="membershipId" required defaultValue=""><option value="">Select driver</option>{data.employees.map(e=><option key={e.membership_id} value={e.membership_id}>{e.employee_id} · {e.firstname} {e.lastname}</option>)}</select></label></Action>}{v.assignment_id&&<Button disabled={busy} onClick={()=>run(()=>call("/vehicles/"+v.vehicle_id+"/unassignment",{method:"POST",body:{assignmentId:v.assignment_id}}))}>Unassign vehicle</Button>}</Card>}/>}
  {["trips","expenses"].includes(section)&&<>{role==="Fleet Manager"&&<TripCreate vehicles={data.vehicles} run={run} busy={busy}/>}<RecordList records={data.trips} render={t=><TripCard key={t.trip_id} trip={t} role={role} run={run} busy={busy} showExpense={showExpense}/>}/></>}

@@ -24,9 +24,11 @@ async function listTenantEmployees(pool,access,options){
  const search=raw.trim();
  const status=options?.status===undefined?null:options.status;
  if(status!==null&&!["pending","approved","rejected","deactivated"].includes(status)||options?.status===null)throw new EmployeeInputError();
+ const membershipRole=options?.membershipRole;
+ if(membershipRole!==undefined&&!allRoles.includes(membershipRole))throw new EmployeeInputError();
  return transaction(pool,access,["admin"],async(client,context)=>{
   const {rows}=await client.query("SELECT "+fields+",u.status AS account_status"+join+
-   "WHERE m.organization_id=$1 AND m.membership_id>$2 AND ($4='' OR strpos(lower(m.employee_id),lower($4))>0 OR strpos(lower(concat_ws(' ',u.firstname,u.lastname)),lower($4))>0) AND ($5::text IS NULL OR m.status=$5) ORDER BY m.membership_id LIMIT $3",[context.organizationId,after,limit+1,search,status]);
+   "WHERE m.organization_id=$1 AND m.membership_id>$2 AND ($4='' OR strpos(lower(m.employee_id),lower($4))>0 OR strpos(lower(concat_ws(' ',u.firstname,u.lastname)),lower($4))>0) AND ($5::text IS NULL OR m.status=$5) AND ($6::text IS NULL OR m.role=$6) ORDER BY m.membership_id LIMIT $3",[context.organizationId,after,limit+1,search,status,membershipRole??null]);
   const employees=rows.slice(0,limit);return {employees,nextCursor:rows.length>limit?employees.at(-1).membership_id:null};
  });
 }
