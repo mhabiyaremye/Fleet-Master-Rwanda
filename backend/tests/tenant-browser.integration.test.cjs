@@ -79,6 +79,8 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   fixture.verification={challengeId:challenge.challengeId,secret:challenge.secret};
   const verificationUrl=origin+"/api/tenant/onboarding/verification";
   assert.equal((await fetch(verificationUrl)).status,200);
+  const verificationPage=await fetch(origin+"/verify-account",{headers:{Accept:"text/html"}});
+  assert.equal(verificationPage.status,200);assert.ok(verificationPage.headers.get("content-type").includes("text/html"));assert.equal(verificationPage.headers.get("cache-control"),"no-store");
   const crossOrigin=await fetch(verificationUrl,{method:"POST",headers:{"Content-Type":"application/json","Origin":"https://untrusted.invalid"},body:JSON.stringify(fixture.verification)});
   assert.equal(crossOrigin.status,403);
   process.env.ONB07_VERIFICATION_INTEGRATION="false";

@@ -36,6 +36,7 @@ function configureFrontendServing(
     "/",
     "/login",
     "/create-account",
+    ...(env.ONB07_VERIFICATION_INTEGRATION==="true" && env.NODE_ENV!=="production" ? ["/verify-account"] : []),
     "/admin",
     "/fleet-manager",
     "/driver",
