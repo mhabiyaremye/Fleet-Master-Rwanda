@@ -13,3 +13,16 @@
   .fmr-login-options .fmr-button { padding-inline:4px; font-size:.8125rem; }
   .fmr-login-recovery { margin-top:12px; padding:12px; }
 }
+
+/* Login-only composition. Preserve shared registration and mobile touch targets. */
+@media (min-width:881px) {
+  .fmr-auth-layout--login .fmr-auth-brand {
+    background: radial-gradient(ellipse at 35% 30%, #e8f1fa, #fff 75%);
+  }
+  .fmr-auth-layout--login .fmr-auth-main { background: #eef3f8; }
+  .fmr-auth-layout--login .fmr-auth-panel { max-width: 30rem; }
+}
+@media (min-width:881px) and (forced-colors:active) {
+  .fmr-auth-layout--login .fmr-auth-brand,
+  .fmr-auth-layout--login .fmr-auth-main { background: Canvas; }
+}
