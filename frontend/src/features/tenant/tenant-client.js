@@ -17,8 +17,12 @@ export function tripPayload(plan,vehicles){
 }
 
 export const membershipStatuses=Object.freeze(["pending","approved","deactivated","rejected"]);
-export function employeeDirectoryPath(search="",after="0",status){
- const params=new URLSearchParams({limit:"15",after,search});
+export const employeeDirectoryRoles=Object.freeze(["Driver","Fleet Manager","Finance Manager","admin"]);
+export const employeePageSizes=Object.freeze([15,30,50]);
+export function employeeDirectoryPath(search="",after="0",status,membershipRole="",limit=15){
+ if(!employeePageSizes.includes(limit)||!["",...employeeDirectoryRoles].includes(membershipRole))throw Error("Invalid employee filter.");
+ const params=new URLSearchParams({limit:String(limit),after,search});
+ if(membershipRole)params.set("membershipRole",membershipRole);
  if(status!==undefined){
   if(!membershipStatuses.includes(status))throw Error("Invalid membership status.");
   params.set("status",status);

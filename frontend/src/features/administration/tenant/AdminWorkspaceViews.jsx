@@ -2,6 +2,8 @@ import Card from "../../../shared/components/Card.jsx";
 import StatCard from "../../../shared/components/StatCard.jsx";
 import Button from "../../../shared/components/Button.jsx";
 import Input from "../../../shared/components/Input.jsx";
+import Select from "../../../shared/components/Select.jsx";
+import {employeeDirectoryRoles,employeePageSizes} from "../../tenant/tenant-client.js";
 import "./AdminWorkspaceViews.css";
 
 const metricDescriptions = {
@@ -54,7 +56,7 @@ export function AdminOverview({ summary, items, navigate, busy }) {
   </>;
 }
 
-export function AdminEmployeeSearch({ value, onChange, onSubmit, onClear }) {
+export function AdminEmployeeSearch({ value, onChange, onSubmit, onClear, membershipRole, onRoleChange, limit, onLimitChange }) {
   return <Card>
     <form className="fmr-tenant-admin__search tw:grid tw:min-w-0 tw:gap-4 tw:items-end" onSubmit={onSubmit}>
       <Input label="Search employees by name or employee ID" name="employeeSearch"
@@ -64,5 +66,13 @@ export function AdminEmployeeSearch({ value, onChange, onSubmit, onClear }) {
         <Button type="button" variant="secondary" onClick={onClear}>Clear search</Button>
       </div>
     </form>
+    <div className="tw:grid tw:gap-4 tw:mt-4 tw:grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))]">
+      <Select label="Employee role" name="employeeRoleFilter" value={membershipRole} onChange={event=>onRoleChange(event.target.value)}>
+        <option value="">All roles</option>{employeeDirectoryRoles.map(role=><option key={role} value={role}>{role==="admin"?"Administrator":role}</option>)}
+      </Select>
+      <Select label="Records per page" name="employeePageSize" value={limit} onChange={event=>onLimitChange(Number(event.target.value))}>
+        {employeePageSizes.map(size=><option key={size} value={size}>{size}</option>)}
+      </Select>
+    </div>
   </Card>;
 }

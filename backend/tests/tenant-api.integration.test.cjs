@@ -56,6 +56,15 @@ test("tenant-only HTTP workflow: company isolation, trip authorization, driver e
   await call(directory+"?search=a&search=b",{token:admin.token,status:400});
   await call(directory+"?search="+"x".repeat(81),{token:admin.token,status:400});
   await call(directory+"?search=driver",{token:fleet.token,status:403});
+  const roleQuery="?membershipRole="+encodeURIComponent("Fleet Manager");
+  assert.deepEqual((await call(directory+roleQuery,{token:admin.token})).employees.map(e=>e.employee_id),["fleet"]);
+  assert.deepEqual((await call(directory+"?membershipRole=Driver&status=approved&search=DRIVER&limit=1",{token:admin.token})).employees.map(e=>e.employee_id),["driver"]);
+  assert.deepEqual((await call(directory+"?membershipRole=Driver",{token:foreignAdmin.token})).employees,[]);
+  assert.deepEqual((await call(directory+"?membershipRole=Driver&search=peer-admin",{token:admin.token})).employees,[]);
+  for(const query of ["?membershipRole=driver","?membershipRole=","?membershipRole=Driver&membershipRole=admin","?membershipRole="+encodeURIComponent("Driver' OR 1=1")])await call(directory+query,{token:admin.token,status:400});
+  for(const actor of [fleet,driver,finance])await call(directory+"?membershipRole=Driver",{token:actor.token,status:403});
+  await call(directory+"?membershipRole=Driver",{status:401});
+  console.log("ADMIN_DIRECTORY_ROLE_FILTER_HTTP_VERIFIED");
   console.log("PRODUCT01_EMPLOYEE_HTTP_VERIFIED");
   assert.deepEqual((await call(directory+"?search="+encodeURIComponent("  UNIQUE NAME PROBE fixture SURNAME "),{token:admin.token})).employees.map(e=>e.employee_id),["driver"]);
   const target=directory+"/"+driver.membership,peer=directory+"/"+foreignAdmin.membership;
