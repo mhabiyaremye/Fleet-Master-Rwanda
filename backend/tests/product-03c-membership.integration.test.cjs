@@ -191,3 +191,42 @@ test("ADMIN onboarding durable issuance is restricted, tenant scoped and concurr
   console.log("ADMIN_ONBOARDING_DURABLE_ISSUANCE_VERIFIED");
  }finally{await p.end();}
 });
+
+test("ADMIN existing-account invitation acceptance creates only a pending membership and consumes the credential atomically",async()=>{
+ const {issueTenantInvitation}=require("../src/modules/accounts/tenant-invitation-issue.cjs");
+ const {acceptExistingInvitation}=require("../src/modules/accounts/tenant-invitation-accept.cjs");
+ const issuerPool=new Pool({...config,user:"fleet_master_invitation_executor",password:"ci_only_invitation_executor",max:1});
+ const acceptPool=new Pool({...config,user:"fleet_master_invite_accept_executor",password:"ci_only_invite_accept_executor",max:2});
+ const denial={ok:false,code:"INVITATION_ACCEPTANCE_DENIED"};
+ try{
+  const input={email:tag+"-peer@example.invalid",employeeId:"ACCEPT-"+tag,role:"Driver"};
+  const invitation=await issueTenantInvitation(issuerPool,secret,token(admin),input);
+  assert.equal(invitation.ok,true);
+  const body={invitationId:invitation.invitationId,secret:invitation.secret};
+  const accept=(actor,request=body)=>acceptExistingInvitation(acceptPool,secret,token(actor),request);
+  assert.deepEqual(await accept(driver),denial);
+  assert.deepEqual(await accept(peer,{...body,organizationId:A}),denial);
+  assert.deepEqual(await accept(peer,{...body,secret:randomBytes(32).toString("base64url")}),denial);
+  const expired=await issueTenantInvitation(issuerPool,secret,token(admin),{...input,employeeId:"EXPIRED-"+tag});
+  await owner.query("UPDATE fmr_onboarding.invitations SET issued_at=statement_timestamp()-interval '25 hours',expires_at=statement_timestamp()-interval '1 hour' WHERE invitation_id=$1",[expired.invitationId]);
+  // Set both timestamps from one reference to preserve exact 24-hour invariant.
+  assert.deepEqual(await accept(peer,{invitationId:expired.invitationId,secret:expired.secret}),denial);
+  const revoked=await issueTenantInvitation(issuerPool,secret,token(admin),{...input,employeeId:"REVOKED-"+tag});
+  await owner.query("UPDATE fmr_onboarding.invitations SET revoked_at=clock_timestamp(),revoked_by_membership_id=$2 WHERE invitation_id=$1",[revoked.invitationId,admin.id]);
+  assert.deepEqual(await accept(peer,{invitationId:revoked.invitationId,secret:revoked.secret}),denial);
+  const race=await Promise.all([accept(peer),accept(peer)]);
+  assert.equal(race.filter(x=>x.ok).length,1);assert.deepEqual(race.find(x=>!x.ok),denial);
+  const accepted=race.find(x=>x.ok);
+  assert.equal(accepted.organizationId,A);assert.equal(accepted.status,"pending");
+  assert.deepEqual((await rows("SELECT organization_id::text,user_id,employee_id,role,status FROM public.organization_memberships WHERE membership_id=$1",[accepted.membershipId]))[0],{organization_id:A,user_id:peer.user,employee_id:input.employeeId,role:"Driver",status:"pending"});
+  assert.equal((await rows("SELECT accepted_membership_id::text AS id FROM fmr_onboarding.invitations WHERE invitation_id=$1",[invitation.invitationId]))[0].id,accepted.membershipId);
+  assert.equal((await rows("SELECT count(*)::int n FROM public.user_sessions WHERE organization_id=$1 AND user_id=$2",[A,peer.user]))[0].n,0);
+  assert.deepEqual(await accept(peer),denial);
+  assert.equal((await get(peer)).status,"approved");
+  const decision=await decideTenantMembership(executor,secret,token(admin),accepted.membershipId,{action:"approve",role:"Driver"});
+  assert.equal(decision.ok,true);assert.equal((await get({org:A,id:accepted.membershipId})).status,"approved");
+  for(const q of ["SELECT * FROM fmr_onboarding.invitations","SELECT password FROM public.users","INSERT INTO public.organization_memberships(organization_id) VALUES(1)","SET ROLE fleet_master_invite_accept_owner"])await assert.rejects(acceptPool.query(q),e=>e.code==="42501");
+  await assert.rejects(runtime.query("SELECT fmr_onboarding.accept_existing(NULL,NULL,NULL,NULL,NULL)"),e=>e.code==="42501");
+  console.log("ADMIN_ONBOARDING_EXISTING_ACCOUNT_ACCEPTANCE_VERIFIED");
+ }finally{await Promise.all([issuerPool.end(),acceptPool.end()]);}
+});

@@ -8,6 +8,11 @@ BEGIN
 END $guard$;
 ALTER TABLE fmr_onboarding.invitations ADD COLUMN revoked_at timestamptz,
  ADD COLUMN revoked_by_membership_id bigint,
+ ADD COLUMN accepted_at timestamptz,
+ ADD COLUMN accepted_membership_id bigint,
+ ADD CONSTRAINT invitation_acceptance_pair CHECK ((accepted_at IS NULL)=(accepted_membership_id IS NULL)),
+ ADD CONSTRAINT invitation_terminal_exclusive CHECK (accepted_at IS NULL OR revoked_at IS NULL),
+ ADD FOREIGN KEY(organization_id,accepted_membership_id) REFERENCES public.organization_memberships(organization_id,membership_id),
  ADD CONSTRAINT invitation_revocation_pair CHECK ((revoked_at IS NULL)=(revoked_by_membership_id IS NULL)),
  ADD FOREIGN KEY(organization_id,revoked_by_membership_id) REFERENCES public.organization_memberships(organization_id,membership_id);
 CREATE FUNCTION fmr_onboarding.manage(p_sid uuid,p_user integer,p_org bigint,p_action text,p_id uuid,p_after uuid)
@@ -34,7 +39,7 @@ BEGIN
  IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','ONBOARDING_ACCESS_DENIED'); END IF;
  IF p_action='revoke' THEN
   UPDATE fmr_onboarding.invitations SET revoked_at=clock_timestamp(),revoked_by_membership_id=a.membership_id
-  WHERE organization_id=p_org AND invitation_id=p_id AND revoked_at IS NULL AND expires_at>clock_timestamp();
+  WHERE organization_id=p_org AND invitation_id=p_id AND revoked_at IS NULL AND accepted_at IS NULL AND expires_at>clock_timestamp();
   GET DIAGNOSTICS v_count=ROW_COUNT;
   IF v_count=0 THEN
    IF NOT EXISTS(SELECT 1 FROM fmr_onboarding.invitations WHERE organization_id=p_org AND invitation_id=p_id) THEN
@@ -45,14 +50,14 @@ BEGIN
  ELSE
   v_at:=clock_timestamp();
   WITH candidates AS (
-   SELECT invitation_id,email,employee_id,requested_role,issued_at,expires_at,revoked_at
+   SELECT invitation_id,email,employee_id,requested_role,issued_at,expires_at,revoked_at,accepted_at
    FROM fmr_onboarding.invitations WHERE organization_id=p_org AND (p_after IS NULL OR invitation_id>p_after)
    ORDER BY invitation_id LIMIT 26
   ), visible AS (SELECT * FROM candidates ORDER BY invitation_id LIMIT 25)
   SELECT COALESCE(jsonb_agg(jsonb_build_object('invitationId',invitation_id::text,'email',email,'employeeId',employee_id,'role',requested_role,
    'issuedAt',to_char(issued_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
    'expiresAt',to_char(expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
-   'status',CASE WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN expires_at<=v_at THEN 'expired' ELSE 'pending' END) ORDER BY invitation_id),'[]'::jsonb),
+   'status',CASE WHEN accepted_at IS NOT NULL THEN 'accepted' WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN expires_at<=v_at THEN 'expired' ELSE 'pending' END) ORDER BY invitation_id),'[]'::jsonb),
    CASE WHEN (SELECT count(*) FROM candidates)>25 THEN (array_agg(invitation_id ORDER BY invitation_id DESC))[1] ELSE NULL END
   INTO v_rows,v_next FROM visible;
  END IF;

@@ -4,7 +4,7 @@ const {verifyTenantToken}=require("../../middleware/tenant-authentication.js");
 const {positiveBigintIdSchema,operationalRoleSchema}=require("./account-contracts.cjs");
 const {issueTenantInvitation}=require("./tenant-invitation-issue.cjs");
 const {enabled}=require("../../config/invitation-integration-executor.cjs");
-const rowSchema=z.strictObject({invitationId:z.uuid(),email:z.string().max(254),employeeId:z.string().max(128),role:operationalRoleSchema,issuedAt:z.iso.datetime(),expiresAt:z.iso.datetime(),status:z.enum(["pending","expired","revoked"])});
+const rowSchema=z.strictObject({invitationId:z.uuid(),email:z.string().max(254),employeeId:z.string().max(128),role:operationalRoleSchema,issuedAt:z.iso.datetime(),expiresAt:z.iso.datetime(),status:z.enum(["pending","expired","revoked","accepted"])});
 const resultSchema=z.union([
  z.strictObject({ok:z.literal(false),code:z.enum(["INVALID_INVITATION_INPUT","ONBOARDING_ACCESS_DENIED","INVITATION_CONFLICT","INVITATION_NOT_FOUND"])}),
  z.strictObject({ok:z.literal(true),organizationId:positiveBigintIdSchema,rows:z.array(rowSchema).max(25),nextCursor:z.uuid().nullable()}),
