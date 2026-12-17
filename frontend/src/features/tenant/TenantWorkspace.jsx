@@ -137,11 +137,11 @@ export default function TenantWorkspace({role}){
  const [employeeDraft,setEmployeeDraft]=useState("");
  const [loadFailed,setLoadFailed]=useState(false);
  const [employeeId,setEmployeeId]=useState(null);
- function openEmployee(id){setData(null);setError("");setEmployeeId(id);}
- function closeEmployee(){if(inFlight.current)return;setData(null);setError("");setNotice("");setEmployeeId(null);}
+ function openEmployee(id){setLoadFailed(false);setData(null);setError("");setEmployeeId(id);}
+ function closeEmployee(){if(inFlight.current)return;setLoadFailed(false);setData(null);setError("");setNotice("");setEmployeeId(null);}
  const employeeCursor=employeeQuery.cursors.at(-1);
  const statusFilter=membershipStatuses.includes(section)?section:undefined;
- function changeEmployeePage(next){setData(null);setError("");setEmployeeQuery(next);}
+ function changeEmployeePage(next){setLoadFailed(false);setData(null);setError("");setEmployeeQuery(next);}
  function searchEmployees(e){
   e.preventDefault();const search=employeeDraft.trim();
   if(search===employeeQuery.search&&employeeQuery.cursors.length===1){refresh();return;}
@@ -149,7 +149,6 @@ export default function TenantWorkspace({role}){
  }
  useEffect(()=>{
   let active=true;const controller=new AbortController(),signal=AbortSignal.any([controller.signal,AbortSignal.timeout(20000)]);
-  setLoadFailed(false);
   async function load(){try{
    const me=await call("/auth/me",{signal});if(me.profile.role!==role)throw Error("Workspace role unavailable.");
    const next={profile:me.profile,vehicles:[],employees:[],trips:[],expenses:[],balance:null};
@@ -190,7 +189,7 @@ export default function TenantWorkspace({role}){
     }
    if(["Fleet Manager","Driver","Finance Manager"].includes(role)&&["overview","trips","expenses"].includes(section))await loadPage("/trips","trips");
    if(selected){await loadPage("/trips/"+selected.trip_id+"/expenses","expenses");next.balance=(await call("/trips/"+selected.trip_id+"/balance",{signal})).balance;}
-   if(active)setData(next);
+   if(active){setLoadFailed(false);setData(next);}
   }catch{if(active)setLoadFailed(true);}}
   load();return()=>{active=false;controller.abort();};
  },[role,section,attempt,selected,employeeQuery,employeeCursor,employeeId,statusFilter]);
@@ -201,9 +200,9 @@ export default function TenantWorkspace({role}){
   // When a record detail is open, the same section still returns to its list.
   if(id===section&&selected===null&&employeeId===null)return;
   if(role==="admin"&&id!==section){setEmployeeQuery({search:"",cursors:["0"]});setEmployeeDraft("");}
-  setSection(id);setSelected(null);setEmployeeId(null);setData(null);setError("");setNotice("");
+  setSection(id);setSelected(null);setEmployeeId(null);setLoadFailed(false);setData(null);setError("");setNotice("");
  }
- function refresh(){setData(null);setError("");setAttempt(x=>x+1);}
+ function refresh(){setLoadFailed(false);setData(null);setError("");setAttempt(x=>x+1);}
  async function run(work){if(inFlight.current)return;inFlight.current=true;setBusy(true);setError("");setNotice("");try{await work();setNotice("Operation recorded.");refresh();}catch(e){setError(e.message+" Refresh records before repeating a write.");}finally{inFlight.current=false;setBusy(false);}}
  async function decideEmployee(input){
   if(inFlight.current||!data?.membershipDecisionEnabled||!data.employeeDetail||data.employeeDetail.status!=="pending")return;
@@ -214,9 +213,9 @@ export default function TenantWorkspace({role}){
    sessionStorage.setItem(marker,"pending");
    const outcome=await submitMembershipDecision(apiFetch,sessionStorage.getItem("token")||"",org,id,data.profile.membershipId,input);
    if(outcome.kind==="confirmed"){sessionStorage.removeItem(marker);setNotice("Membership decision recorded.");refresh();}
-   else if(outcome.kind==="denied"){sessionStorage.removeItem(marker);setError(outcome.message);setData(null);setAttempt(x=>x+1);}
-   else {setData(null);setAttempt(x=>x+1);setError(outcome.message);}
-  }catch{setError("Decision could not be confirmed. Do not submit again.");setData(null);setAttempt(x=>x+1);}
+   else if(outcome.kind==="denied"){sessionStorage.removeItem(marker);setError(outcome.message);setLoadFailed(false);setData(null);setAttempt(x=>x+1);}
+   else {setLoadFailed(false);setData(null);setAttempt(x=>x+1);setError(outcome.message);}
+  }catch{setError("Decision could not be confirmed. Do not submit again.");setLoadFailed(false);setData(null);setAttempt(x=>x+1);}
   finally{inFlight.current=false;setBusy(false);}
  }
  async function changeLifecycle(action,reconcile=false){
@@ -246,11 +245,11 @@ export default function TenantWorkspace({role}){
     else setError(outcome.message);
    }else setError(outcome.message);
    });
-   setData(null);setAttempt(x=>x+1);
-  }catch(e){setError(e.message||"Lifecycle outcome unconfirmed. Do not submit again.");setData(null);setAttempt(x=>x+1);}
+   setLoadFailed(false);setData(null);setAttempt(x=>x+1);
+  }catch(e){setError(e.message||"Lifecycle outcome unconfirmed. Do not submit again.");setLoadFailed(false);setData(null);setAttempt(x=>x+1);}
   finally{inFlight.current=false;setBusy(false);}
  }
- function showExpense(trip){setSelected(trip);setData(null);setError("");setNotice("");}
+ function showExpense(trip){setSelected(trip);setLoadFailed(false);setData(null);setError("");setNotice("");}
  const heading=items.find(i=>i.id===section)?.label||"Workspace";
  return <DashboardLayout title={role==="admin"?"Administrator Dashboard":role+" Dashboard"} currentSection={heading} workspaceLabel={role==="admin"?"Employee administration":"Organization operations"} busy={busy} navigation={close=><DashboardNavigation items={items} active={section} disabled={busy} onChange={id=>{navigate(id);close();}}/>}>
  <section className="fmr-trip-workspace" aria-label={heading}>
