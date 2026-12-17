@@ -6,6 +6,7 @@ import RouteErrorBoundary from "./shared/components/RouteErrorBoundary.jsx";
 import RouteLoading from "./shared/components/RouteLoading.jsx";
 import Login from "./features/auth/login/login";
 import CreateAccount from "./features/auth/registration/create-account";
+import InvitedRegistration from "./features/auth/registration/InvitedRegistration.jsx";
 import ProtectedRoute from "./routes/ProtectedRoute";
 import { tenantMode } from "./services/api.js";
 const TenantWorkspace=lazy(()=>import("./features/tenant/TenantWorkspace.jsx"));
@@ -25,7 +26,7 @@ function App() {
             <Routes>
               {/* Public routes */}
               <Route path="/login" element={<Login />} />
-              <Route path="/create-account" element={tenantMode?<Navigate to="/login" replace/>:<CreateAccount />} />
+              <Route path="/create-account" element={tenantMode?<InvitedRegistration/>:<CreateAccount />} />
 
               {/* Admin protected route */}
               <Route element={<ProtectedRoute allowedRoles={["admin"]} />}>

@@ -15,13 +15,13 @@ test("real Chromium tenant workflow persists records and isolates organizations"
  process.env.TENANT_ONLY_MODE="true";process.env.SERVE_FRONTEND="true";
  process.env.PRODUCT03D_INTEGRATION="true";process.env.ADM04B_INTEGRATION="true";process.env.ADM05B_INTEGRATION="true";
  process.env.TEST_MEMBERSHIP_EXECUTOR_PASSWORD="ci_only_membership_executor";
- process.env.ONB04_INTEGRATION="true";process.env.ONB05_INTEGRATION="true";
+ process.env.ONB04_INTEGRATION="true";process.env.ONB05_INTEGRATION="true";process.env.ONB06_REGISTRATION_INTEGRATION="true";
  assert.ok(process.env.TEST_TENANT_RUNTIME_PASSWORD,"Dedicated test runtime password required");
  const {Pool}=require("pg");
  const pool=new Pool({host:process.env.db_host,port:Number(process.env.db_port||5432),database:process.env.db_name,user:process.env.db_user,password:process.env.db_password});
  process.env.DB_USER="fleet_master_runtime";process.env.DB_PASSWORD=process.env.TEST_TENANT_RUNTIME_PASSWORD;
  const runtimePool=require("../src/config/database.js"),bcrypt=require("bcryptjs");
- const orgs=[],users=[];let server,app,verified=false;
+ const orgs=[],users=[];let server,app,verified=false,newAccountEmail;
  const tag=randomBytes(8).toString("hex"),password=randomBytes(24).toString("hex");
  try{
   assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name,"fleet_master_assignment_test");verified=true;
@@ -63,6 +63,17 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   const targetAdminToken=await login(fixture.invitationAdmin);
   const created=await require("../src/modules/accounts/tenant-invitation-issue.cjs").issueTenantInvitation(app.locals.invitationExecutor,process.env.JWT_SECRET,targetAdminToken,{email:fixture.foreign.email,employeeId:"browser-acceptance",role:"Driver"});
   assert.equal(created.ok,true);
+  newAccountEmail=tag+"-browser-register@example.invalid";
+  const newInvitation=await require("../src/modules/accounts/tenant-invitation-issue.cjs").issueTenantInvitation(app.locals.invitationExecutor,process.env.JWT_SECRET,targetAdminToken,{email:newAccountEmail,employeeId:"browser-register",role:"Driver"});
+  assert.equal(newInvitation.ok,true);
+  fixture.registration={invitationId:newInvitation.invitationId,secret:newInvitation.secret};
+  const registrationUrl=origin+"/api/tenant/onboarding/registration";
+  const capability=await fetch(registrationUrl);
+  assert.equal(capability.status,200);assert.equal(capability.headers.get("cache-control"),"no-store");
+  const probe=await fetch(registrationUrl,{method:"POST",headers:{"Content-Type":"application/json","Origin":"https://untrusted.invalid"},body:JSON.stringify({})});
+  assert.equal(probe.status,403);
+  process.env.ONB06_REGISTRATION_INTEGRATION="false";
+  try{assert.equal((await fetch(registrationUrl)).status,404);}finally{process.env.ONB06_REGISTRATION_INTEGRATION="true";}
   // Synthetic one-time credential is passed only to the disposable browser fixture.
   fixture.acceptance={invitationId:created.invitationId,secret:created.secret};
   assert.deepEqual(await get("/invitations/acceptance",fleetToken),{success:true,available:true});
@@ -267,17 +278,32 @@ test("real Chromium tenant workflow persists records and isolates organizations"
   const approvedToken=await login({...fixture.foreign,organizationId:c});
   const approvedProfile=(await get("/auth/me",approvedToken)).profile;
   assert.equal(approvedProfile.organizationId,c);assert.equal(approvedProfile.membershipId,acceptedId);assert.equal(approvedProfile.role,"Driver");
+  const newAccounts=(await pool.query("SELECT id,status,role,employee_id,firstname,lastname,password FROM public.users WHERE email=$1",[newAccountEmail])).rows;
+  assert.equal(newAccounts.length,1);
+  const {id:newUser,password:newHash,...newAccount}=newAccounts[0];
+  assert.deepEqual(newAccount,{status:"pending",role:null,employee_id:null,firstname:"New",lastname:"Employee"});
+  assert.equal(bcrypt.getRounds(newHash),12);assert.equal(await bcrypt.compare(password,newHash),true);
+  const newMembers=(await pool.query("SELECT membership_id::text,organization_id::text,user_id,role,status FROM public.organization_memberships WHERE user_id=$1",[newUser])).rows;
+  assert.equal(newMembers.length,1);
+  assert.deepEqual(newMembers[0],{membership_id:newMembers[0].membership_id,organization_id:c,user_id:newUser,role:"Driver",status:"pending"});
+  assert.equal((await pool.query("SELECT registered_user_id FROM fmr_onboarding.invitations WHERE invitation_id=$1",[fixture.registration.invitationId])).rows[0].registered_user_id,newUser);
+  assert.equal((await pool.query("SELECT count(*)::int n FROM public.user_sessions WHERE user_id=$1",[newUser])).rows[0].n,0);
+  const deniedLogin=await fetch(origin+"/api/tenant/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:newAccountEmail,password,organizationId:c})});
+  assert.equal(deniedLogin.status,401);
+  await post(newMembers[0].membership_id,{action:"approve",role:"Driver"},freshTargetAdmin,409);
+  console.log("ADMIN_NEW_ACCOUNT_REGISTRATION_BROWSER_DATABASE_VERIFIED");
   console.log("ADMIN_EXISTING_ACCOUNT_ONBOARDING_BROWSER_DATABASE_VERIFIED");
   console.log("ADMIN_INVITATION_MANAGEMENT_BROWSER_DATABASE_VERIFIED");
   console.log("PRODUCT03D_MEMBERSHIP_BROWSER_DATABASE_VERIFIED");
   console.log("TENANT_BROWSER_DATABASE_VERIFIED");
  }finally{
   try{if(server?.listening)await new Promise(resolve=>server.close(resolve));if(verified&&orgs.length){
+   if(newAccountEmail){const registered=(await pool.query("SELECT id FROM public.users WHERE email=$1",[newAccountEmail])).rows;for(const row of registered)users.push(row.id);}
    await pool.query("DELETE FROM fmr_onboarding.invitations WHERE organization_id=ANY($1::bigint[])",[orgs]);
    await pool.query("DELETE FROM fmr_membership.lifecycle_events WHERE organization_id=ANY($1::bigint[])",[orgs]);
    await pool.query("DELETE FROM fmr_membership.decisions WHERE organization_id=ANY($1::bigint[])",[orgs]);
    for(const table of ["trip_expense_evidence_claims","trip_advance_settlements","trip_expense_payments","trip_expense_requests","trip_execution","trip_dispatches","trip_authorizations","trips","vehicle_assignment_history","vehicles","user_sessions","organization_memberships","organizations"])await pool.query("DELETE FROM public."+table+" WHERE organization_id=ANY($1::bigint[])",[orgs]);
    if(users.length)await pool.query("DELETE FROM public.users WHERE id=ANY($1::int[])",[users]);
-  }}finally{await Promise.all([runtimePool.end(),pool.end(),app?.locals.membershipExecutor?.end(),app?.locals.auditReader?.end(),app?.locals.invitationExecutor?.end(),app?.locals.invitationAcceptanceExecutor?.end()]);}
+  }}finally{await Promise.all([runtimePool.end(),pool.end(),app?.locals.membershipExecutor?.end(),app?.locals.auditReader?.end(),app?.locals.invitationExecutor?.end(),app?.locals.invitationAcceptanceExecutor?.end(),app?.locals.invitationRegistrationExecutor?.end()]);}
  }
 });

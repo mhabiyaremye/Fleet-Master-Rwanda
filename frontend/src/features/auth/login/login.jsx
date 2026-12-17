@@ -8,6 +8,7 @@ import Alert from "../../../shared/components/Alert.jsx";
 import Feedback from "../../../shared/components/Feedback.jsx";
 import { resolveLoginDestination } from "./login-response.js";
 import "./login.css";
+import {useInvitedRegistrationAvailability} from "../registration/invited-registration-availability.js";
 
 export default function Login() {
   const [organizationId,setOrganizationId]=useState("");
@@ -21,6 +22,7 @@ export default function Login() {
   const requestRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
+  const invitedRegistrationAvailable=useInvitedRegistrationAvailability();
 
   useEffect(() => () => { requestRef.current?.abort(); }, []);
 
@@ -80,7 +82,7 @@ export default function Login() {
 
   return (
     <AuthLayout title="Welcome back" description="Sign in with your employee account to access your workspace."
-      footer={tenantMode ? <>Need an account or your organization ID? Contact your administrator.</> : <>Don't have an account? <Link to="/create-account">Create an account</Link></>}>
+      footer={tenantMode ? (invitedRegistrationAvailable?<><Link to="/create-account">Register with an invitation</Link> · Need your organization ID? Contact your administrator.</>:<>Need an account or your organization ID? Contact your administrator.</>) : <>Don't have an account? <Link to="/create-account">Create an account</Link></>}>
       {new URLSearchParams(location.search).get("session") === "expired" && (
         <Alert variant="warning" title="Session no longer available">Please sign in again. If you were saving changes, check the relevant records before repeating the operation.</Alert>
       )}
