@@ -62,7 +62,7 @@ async function withTenantTransaction(pool,{identity,organizationId,allowedRoles}
   await client.query("SELECT set_config('fmr.organization_id',$1,true),set_config('fmr.membership_id',$2,true)",[context.organizationId,context.membershipId]);
   // Tenant-only runtime must execute business SQL with a nonowner role.
   // The role name is a fixed server constant, never provided by a request.
-  if(restricted)await enterRestrictedOperationalRole(client);
+  if(restricted)await enterRestrictedOperationalRole(client,require("../config/hosted-acceptance.cjs").acceptanceEnabled()?"read":"write");
   const result=await work(client,context);
   if(restricted)await client.query("RESET ROLE");
   // Recheck time-based/session authority before commit. Authority rows remain locked.
