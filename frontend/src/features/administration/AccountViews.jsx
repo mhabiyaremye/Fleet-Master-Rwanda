@@ -12,7 +12,7 @@ import { accountRoles, filterAccounts, accountOperation } from "./account-manage
 
 const tones = { pending: "warning", approved: "success", deactivated: "danger", rejected:"danger" };
 const name = user => [user.firstname, user.lastname].filter(Boolean).join(" ") || "Employee";
-const labels = { pending: "Pending Account Requests", approved: "Approved accounts", deactivated: "Deactivated accounts", rejected:"Rejected accounts" };
+const labels = { all: "All employees", pending: "Pending Account Requests", approved: "Approved accounts", deactivated: "Deactivated accounts", rejected:"Rejected accounts" };
 
 const overviewStatuses = [
   { id:"pending", label:"Pending requests", icon:"clock", variant:"warning", description:"Awaiting an access decision.", action:"Review requests" },
@@ -33,7 +33,7 @@ export function AccountOverview({ accounts, onNavigate, loading=false }) {
   return <section className="fmr-admin__section fmr-admin__overview" aria-label="Account overview">
     <header className="fmr-admin__overview-header">
       <div><h2>Account overview</h2><p>Monitor employee access and review account requests.</p></div>
-      <div className="fmr-admin__overview-total"><span>Managed accounts</span><strong data-overview-total>{total ?? "—"}</strong><small>Excludes administrator accounts</small></div>
+      <div className="fmr-admin__overview-total"><span>Managed accounts</span><strong data-overview-total>{total ?? "—"}</strong><small>Excludes administrator accounts</small><Button variant="secondary" size="sm" disabled={!canNavigate || !complete} onClick={()=>onNavigate("all")}>View all employees</Button></div>
     </header>
     <section className="fmr-admin__overview-panel" aria-labelledby="admin-account-status">
       <header><h3 id="admin-account-status">Account status</h3><p>Open a register to manage employees in that category.</p></header>
@@ -55,20 +55,21 @@ export function AccountOverview({ accounts, onNavigate, loading=false }) {
 }
 
 export function AccountList({ status, users, query, setQuery, role, setRole, busy, onAction }) {
-  const [sort,setSort]=useState("name"),[detail,setDetail]=useState(null);
-  const visible = filterAccounts(users, query, status === "pending" ? "all" : role).slice().sort((a,b)=> (sort==="id"?a.employee_id.localeCompare(b.employee_id):name(a).localeCompare(name(b)))||a.employee_id.localeCompare(b.employee_id));
+  const [sort,setSort]=useState("name"),[detail,setDetail]=useState(null),[statusFilter,setStatusFilter]=useState("all");
+  const eligible = status === "all" && statusFilter !== "all" ? users.filter(user=>user.status===statusFilter) : users;
+  const visible = filterAccounts(eligible, query, status === "pending" ? "all" : role).slice().sort((a,b)=> (sort==="id"?a.employee_id.localeCompare(b.employee_id):name(a).localeCompare(name(b)))||a.employee_id.localeCompare(b.employee_id));
   const columns=[
     {id:"employee",label:"Employee",render:user=><div className="fmr-admin__row-identity"><strong>{name(user)}</strong><span>{user.email}</span></div>},
     {id:"id",label:"Employee ID",render:user=>user.employee_id},
     {id:"role",label:"Role",render:user=>user.role||"Not assigned"},
-    {id:"status",label:"Status",render:()=> <StatusBadge variant={tones[status]}>{status.charAt(0).toUpperCase()+status.slice(1)}</StatusBadge>},
-    {id:"actions",label:"Actions",render:user=><div className={`fmr-admin__row-actions${status==="deactivated"?" fmr-admin__row-actions--deactivated":""}`}>
-      {status!=="deactivated"&&<Button variant="secondary" size="sm" onClick={()=>setDetail(user)}>Details</Button>}
-      {status==="pending"&&<><Button variant="success" size="sm" disabled={busy} onClick={()=>onAction("approve",user)}>Approve</Button><Button variant="danger" size="sm" disabled={busy} onClick={()=>onAction("reject",user)}>Reject</Button></>}
-      {status==="approved"&&<Button variant="outline" size="sm" disabled={busy||user.role==="admin"} onClick={()=>onAction("deactivate",user)}>Deactivate</Button>}
-      {status==="deactivated"&&<Button variant="success" size="sm" disabled={busy} onClick={()=>onAction("reactivate",user)}>Reactivate</Button>}
-      {["pending","rejected","deactivated"].includes(status)&&<Button variant="danger" size="sm" disabled={busy||user.role==="admin"} onClick={()=>onAction("delete",user)}>Delete</Button>}
-      {status==="deactivated"&&<Button variant="secondary" size="sm" onClick={()=>setDetail(user)}>Details</Button>}
+    {id:"status",label:"Status",render:user=> <StatusBadge variant={tones[user.status]}>{user.status.charAt(0).toUpperCase()+user.status.slice(1)}</StatusBadge>},
+    {id:"actions",label:"Actions",render:user=><div className={`fmr-admin__row-actions${user.status==="deactivated"?" fmr-admin__row-actions--deactivated":""}`}>
+      {user.status!=="deactivated"&&<Button variant="secondary" size="sm" onClick={()=>setDetail(user)}>Details</Button>}
+      {user.status==="pending"&&<><Button variant="success" size="sm" disabled={busy} onClick={()=>onAction("approve",user)}>Approve</Button><Button variant="danger" size="sm" disabled={busy} onClick={()=>onAction("reject",user)}>Reject</Button></>}
+      {user.status==="approved"&&<Button variant="outline" size="sm" disabled={busy||user.role==="admin"} onClick={()=>onAction("deactivate",user)}>Deactivate</Button>}
+      {user.status==="deactivated"&&<Button variant="success" size="sm" disabled={busy} onClick={()=>onAction("reactivate",user)}>Reactivate</Button>}
+      {["pending","rejected","deactivated"].includes(user.status)&&<Button variant="danger" size="sm" disabled={busy||user.role==="admin"} onClick={()=>onAction("delete",user)}>Delete</Button>}
+      {user.status==="deactivated"&&<Button variant="secondary" size="sm" onClick={()=>setDetail(user)}>Details</Button>}
     </div>},
   ];
   return <section className="fmr-admin__section">
@@ -76,10 +77,11 @@ export function AccountList({ status, users, query, setQuery, role, setRole, bus
     <div className="fmr-admin__filters">
       <Input label="Search accounts" type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Name, email or employee ID"/>
       {status!=="pending"&&<Select label="Role" value={role} onChange={event=>setRole(event.target.value)}><option value="all">All roles</option>{accountRoles.map(value=><option key={value} value={value}>{value}</option>)}</Select>}
+      {status==="all"&&<Select label="Account status" value={statusFilter} onChange={event=>setStatusFilter(event.target.value)}><option value="all">All statuses</option>{overviewStatuses.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</Select>}
       <Select label="Sort by" value={sort} onChange={event=>setSort(event.target.value)}><option value="name">Employee name</option><option value="id">Employee ID</option></Select>
     </div>
     <p className="fmr-admin__muted" role="status">{visible.length} of {users.length} accounts</p>
-    {visible.length===0?<EmptyState title={users.length?"No matching accounts":"No accounts in this category"} description={users.length?"Change your search or role filter.":"Accounts will appear here when their status changes."}/>:<DataTable layout="records" key={JSON.stringify([status,query,role,sort])} label={labels[status]} rows={visible} columns={columns} rowKey={user=>user.employee_id}/>}
+    {visible.length===0?<EmptyState title={users.length?"No matching accounts":"No accounts in this category"} description={users.length?"Change your search or role filter.":"Accounts will appear here when their status changes."}/>:<DataTable layout="records" key={JSON.stringify([status,query,role,sort,statusFilter])} label={labels[status]} rows={visible} columns={columns} rowKey={user=>user.employee_id}/>}
     {detail&&<Dialog title="Account details" onClose={()=>setDetail(null)}><dl className="fmr-admin__details"><div><dt>Name</dt><dd>{name(detail)}</dd></div><div><dt>Employee ID</dt><dd>{detail.employee_id}</dd></div><div><dt>Email</dt><dd>{detail.email}</dd></div><div><dt>Role</dt><dd>{detail.role||"Not assigned"}</dd></div><div><dt>Gender</dt><dd>{detail.gender||"Not recorded"}</dd></div><div><dt>Status</dt><dd>{detail.status}</dd></div></dl><Button variant="secondary" onClick={()=>setDetail(null)}>Close</Button></Dialog>}
   </section>;
 }

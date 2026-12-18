@@ -11,6 +11,8 @@ const apiRoutes = [
   "/logout",
   "/auth/me",
   "/register",
+  "/accounts",
+  "/get-rejected-users",
   "/approval",
   "/rejected",
   "/deactivated",
