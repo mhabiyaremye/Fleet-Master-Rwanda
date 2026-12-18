@@ -1,5 +1,8 @@
 # Fleet Master Rwanda — authoritative engineering master plan
 
+> **2026-12-15 progress checkpoint:** See [REPO-01 governance and release readiness](REPOSITORY_GOVERNANCE.md) for current evidence and priority sequence. The dated baseline below is historical; do not interpret its outstanding items as current status without reconciliation. ADM-06A/B/C/D.1/D.2A have CI evidence, but hosted release remains blocked. PR #122 remains a separate dependency-adoption candidate until reviewed and merged. B5 NO-GO.
+
+
 Date: 2026-12-03. Inspected baseline: master 34686c8e1359508f339539a78744733cb6165bf1. PR 23 subsequently merged 430ac2d1862ac82ba9a6ed3a729402bd74acac81 (security gate documentation). This plan supersedes the delivery priorities of DEVELOPMENT_ROADMAP.md and FRONTEND_PRODUCT_ROADMAP_2026-12-02.md; those remain historical evidence. January 2027 is a conditional pilot target, not a deadline that overrides safety.
 
 ## Product goal and scope
