@@ -565,7 +565,7 @@ def run():
                                 until(lambda:js("return document.querySelector('[data-overview-total]')?.textContent==='4'"),"overview restored")
                         if w in (390,1366):
                             click_label(".fmr-admin__overview-total button","View all employees")
-                            until(lambda:js("return document.querySelector('.fmr-dashboard__navigation button[aria-current=page]')?.textContent.trim()==='All employees'"),"all employee navigation")
+                            until(lambda:js("return [...document.querySelectorAll('.fmr-admin__section h2')].some(e=>e.textContent.trim()==='All employees'&&e.getBoundingClientRect().height>0)"),"all employee navigation")
                             until(lambda:js("return document.querySelector('.fmr-admin__muted[role=status]')?.textContent.includes('4 of 4 accounts')"),"all employee count")
                             assert js("return !![...document.querySelectorAll('select')].find(e=>[...e.options].some(o=>o.textContent==='All statuses'))"),"all employee status filter"
                             if w<1024:
