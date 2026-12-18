@@ -1,0 +1,172 @@
+# ADM-06D.2C.4 — private completion storage checkpoint
+
+Scope: disposable PostgreSQL only. This checkpoint adds private receipt storage
+bound to an exact claimed operation and session identifier. It does not create
+sessions, authorize a request, install a finalizer, or expose any route. No
+existing login receives additional privileges. The storage is not an assurance
+decision and its foreign keys alone do not prove that a session belongs to the
+claim's account or tenant.
+
+The remaining finalizer must recheck authoritative account, organization,
+membership, credential and generation bindings under locks, including the
+session digest/version and strictly increasing counter. Session creation,
+counter mutation, claim consumption, assurance and receipt persistence must
+commit together. Existing session readers and password-only privileged
+issuance must not be enabled as part of this checkpoint. C.5 consumer
+enforcement remains a separate gate. Uncertain outcomes must fail closed;
+any permitted read-only reconciliation requires its own exact identity,
+time and authority checks. No raw credentials belong in this record or logs.
+
+The CI schema audit checks the foreign key and uniqueness inventory, NOLOGIN
+owner flags and absence of effective receipt access for non-superuser logins.
+It is not a behavioral witness of complete finalization or an exhaustive
+audit of all other database privileges.
+
+## Repository hygiene checkpoint
+
+At review time, master and the C.4 development branch are retained. PR #123
+is an open governance proposal; its branch is not obsolete. The old Codespace
+branch and the G3-04A feature branch diverge from master. A squash merge can
+leave commit ancestry divergent even when changes are present. Reconcile
+their unique changes before any deletion. Do not modify or delete them
+during C.4. Keep this checkpoint within PR #129, without a separate PR.
+
+Production release gates and B5 NO-GO remain unchanged.
+
+## Database finalizer candidate
+
+The subsequent candidate adds a dedicated NOLOGIN execute-only role and a
+separate NOLOGIN routine owner. The routine rechecks the claim, exact tenant
+authority, credential/key, four generations, current counter and expiration,
+and writes the session, counter, consumed timestamp, receipt and assurance in
+one transaction. The SQL witness uses synthetic trusted-evidence fields in a
+rolled-back fixture, not a real browser assertion or committed login. No login
+assignment is made. This is not an accepted finalizer or a complete C.4.
+The trusted verifier adapter, genuine browser-to-finalizer test, uncertainty
+reconciliation, concurrent/expiry/ABA and failure-at-each-write witnesses,
+network deadline and consumer gates remain open. No raw credentials returned.
+
+## Browser-to-session and reconciliation candidate
+
+The disposable composition owns its assertion verifier and holds the existing
+admission lease through finalization and any reconciliation. Only the exact
+trusted claim snapshot and verified counter reach the atomic finalizer. A
+separate execute-only reconciliation role has a read-only NOLOGIN owner. The
+receipt check is one consistent database statement checking exact identities,
+current authority and generations, receipt age, live session, assurance and
+counter. Uncertain COMMIT discards the original connection; there is at most
+one reconciliation attempt, no mutation retry, and no raw credential delivery
+if the outcome or admission release is not confirmed. Test pool connection and
+query timeouts are bounded; complete production network deadline handling is
+not accepted by this checkpoint.
+
+The existing Chromium registration/assertion harness retains its original
+behavior by default. New C4 tests cover acknowledged commit, committed lost
+acknowledgement, rolled back acknowledgement, unavailable and mismatched
+reconciliation. Cookie delivery is confined to a loopback witness; there is
+no business authorization route. Receipt fixtures are retained to disposable
+database teardown. Password and enrollment are still synthetic server-side
+fixture inputs, not the full administrator login UI. Concurrent claim races,
+expiry/ABA, per-write injected failures, rotation, process loss and all C5
+consumer gates still require review. No production grants, deployment, merge
+or B5 change. CI evidence is pending for this candidate.
+
+## Acceptance checkpoint — 16 December 2026
+
+Backend CI #527 and Frontend CI #507 passed at 0c4211bec91a1ef8d71baf5d7e008703b84825d8.
+The raw backend log contained all 10 C4 markers, 19 C2/C3 markers and 53
+mandatory negative-control executions with the existing suite counts retained.
+The three browser test cases cover five scenarios. This is scoped evidence,
+not complete mandatory privileged MFA consumer enforcement.
+
+The next candidate adds failure-injection witnesses at all five finalizer
+writes and a real PostgreSQL lock-contention rollback test on an inert fixture.
+The injection function and triggers exist only inside a rolled-back disposable
+SQL transaction; no grant or production migration is added. New CI evidence
+is pending. This does not yet establish concurrent finalizer races, expiry
+during authority locking, all authority-generation changes, session rotation
+or process-loss behavior. C5 consumer enforcement and release gates remain open.
+
+Additional rollback-only fixture checks cover an expired claim and restored account, membership and credential authority. Each requires denial with unchanged session, counter, claim consumption, receipt and assurance state. Organization generation changes, concurrent finalizer races, expiry during a lock wait, rotation and process loss remain outstanding; these checks do not establish complete C4 acceptance. CI verification pending.
+
+The concurrent browser fixture submits the same genuine assertion twice in
+the local HTTPS harness, requires one successful response and one denial,
+and independently checks one finalizer invocation, one stored session and
+no reconciliation on acknowledged commit. This is a same-claim service-level
+race witness, not a different-claim or multi-replica finalizer acceptance.
+CI pending. Session rotation, process loss, organization generation change
+and expiry during lock acquisition remain explicit gaps. Rotation is not
+introduced without a trusted prior-session binding contract.
+
+## Closure review checkpoint
+
+Verified base of this checkpoint: 3ec85a70dbe879eb4afe63889fba58f0ac4514d6,
+Backend CI #529 and Frontend CI #509 successful; independently observed 14
+C4 markers, 19 C2/C3 markers, and 53 mandatory negative controls. The current
+candidate adds restored organization authority to the rollback-only fixture
+and a fresh service instance after a committed but undelivered browser
+session. The latter requires old claim replay denial and no second issuance;
+it does not simulate actual OS process death. Both new markers require CI.
+
+Full C4 closure remains NO-GO until the agreed exact-head review covers
+prior-session binding/rotation (not implemented), distinct-claim concurrency,
+expiry during blocking lock acquisition, and actual process-loss scope.
+Do not count a same-claim replay test as any of those. C5 consumer enforcement
+and production release remain separate. No merge authorization inferred.
+
+Backend CI #530 and Frontend CI #510 passed at c6f5e80121719fb1d56b6f0225a31f37ebc05c3f; raw backend logs confirmed 15 C4 markers and 53 mandatory controls. The next candidate adds two PostgreSQL contention witnesses after the existing regression suite, seeded by the existing disposable CI administrator without any new grants. Two deliberately synthetic claims compete for the same counter, with one committed outcome expected. A separate witness requires an observed lock wait before expiry, releases the lock after expiry, and requires no session or counter change. These are not browser proof or real-world attacker simulations; the fixture digests have no deliverable token. CI pending. Prior-session binding/rotation and actual process death remain separate outstanding gates.
+
+## Worker-loss and rotation review
+
+The new worker-loss witness kills only its own disposable Node child, before
+and after a real commit of an inert organization display-name update. A fresh
+transaction independently checks that the row lock is released and the expected
+state is durable. No PostgreSQL backend termination, credential issuance,
+production access or secret recovery is involved. This is actual worker death
+at the transaction boundary, not full authentication-process-loss acceptance.
+CI pending.
+
+Existing opaque-session rotation binds an exact previous credential digest and
+version, and only replaces a session belonging to the freshly verified account.
+The C4 finalizer cannot simply call that repository: doing so would create a
+second transaction. Rotation must bind the trusted prior session to the claim,
+lock and validate the exact previous session after the authority locks, then
+revoke it atomically with all five finalization writes. Reconciliation must
+also confirm any required revocation. Missing, stale or mismatched prior-session
+identity must not silently convert rotation into fresh issuance. A same-tenant
+rotation contract should be explicitly reviewed before expanding the disposable
+finalizer owner's write permissions. No such permission change is made here.
+
+## Regression registration correction
+
+Backend CI #532 and #533 failed at the mandatory suite-registration check:
+"Mandatory integration suite not reachable: adm-06d2c4-contention". Neither
+run reached the contention or new worker-loss tests. Register the suite in
+package.json and append it to test:legacy; remove the separate workflow
+invocation to prevent double execution. Preserve the registration check,
+existing suites and all acceptance markers. CI verification is pending.
+Backend #531 and Frontend #511 passed at a6e6d087798518e647dd63b0c2b041f3786481ee.
+No finalizer or runtime permission changes in this correction.
+
+## Same-tenant rotation candidate
+
+A separate internal prior-session argument is validated and reduced to its
+credential digest and version. The disposable issuer binds the prior session
+ID/digest/version to the password-checked claim in the same transaction.
+The finalizer locks the exact prior session after account, membership,
+organization, credential and claim, rechecks its live status after blocking
+locks, and revokes it in the same transaction as the new session, counter,
+consumption, assurance and receipt. No fallback to fresh issuance when a
+bound prior session is missing, expired or revoked. Reconciliation requires
+the exact prior revocation at the recorded completion instant. Only the
+existing disposable NOLOGIN finalizer owner receives narrow additional session
+column privileges; the dedicated disposable issuer receives one execute grant.
+No general runtime permissions, live route or production migration change.
+
+Four additional Chromium harness scenarios cover acknowledged rotation,
+committed acknowledgement loss, rollback acknowledgement loss and prior logout.
+An unrelated session is preserved in each. Prior context is supplied by the
+trusted loopback fixture, not a client body or an activated application route.
+CI pending. Cross-account/tenant negative witnesses, full authentication
+process-loss and end-to-end C5 enforcement remain acceptance gaps; do not
+infer closure or deployment readiness from the candidate.
