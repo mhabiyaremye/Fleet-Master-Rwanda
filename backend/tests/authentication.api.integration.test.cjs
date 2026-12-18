@@ -557,7 +557,7 @@ if (process.env.RUN_AUTHENTICATION_API_INTEGRATION !== "1") {
       const profile = await fetch(baseUrl + "/auth/me", { headers });
       assert.equal(profile.status, 200);
       assert.equal((await profile.json()).profile.role, user.role);
-      for (const route of ["/vehicles", "/vehicles/approved-employees", "/fuel-planning", "/get-all-users", "/get-pending-users", "/get-deactivated-users", "/get-rejected-users"]) {
+      for (const route of ["/vehicles", "/vehicles/approved-employees", "/fuel-planning", "/get-all-users", "/get-pending-users", "/get-deactivated-users", "/get-rejected-users", "/accounts"]) {
         const result = await fetch(baseUrl + route, { headers, signal: AbortSignal.timeout(10000) });
         assert.equal(result.status, 403, user.role + " " + route);
       }
@@ -673,6 +673,18 @@ if (process.env.RUN_AUTHENTICATION_API_INTEGRATION !== "1") {
     assert.equal((await del(token,target.employeeId,"approved")).status,400);
     assert.equal((await del(token,admin.employeeId,"deactivated")).status,403);
     assert.equal((await del(token,users.approved.employeeId,"deactivated")).status,409);
+    const snapshot=await fetch(baseUrl+"/accounts",{headers:{Authorization:"Bearer "+token}});
+    assert.equal(snapshot.status,200);
+    assert.equal(snapshot.headers.get("cache-control"),"no-store");
+    const managed=(await snapshot.json()).users;
+    assert.ok(managed.some(u=>u.employee_id===target.employeeId&&u.status==="rejected"));
+    assert.ok(managed.some(u=>u.employee_id===blocked.employeeId&&u.status==="deactivated"));
+    assert.ok(managed.some(u=>u.employee_id===users.approved.employeeId&&u.status==="approved"));
+    assert.ok(managed.some(u=>u.employee_id===users.pending.employeeId&&u.status==="pending"));
+    assert.ok(managed.every(u=>u.role!=="admin"&&!Object.hasOwn(u,"password")));
+    assert.equal(new Set(managed.map(u=>u.employee_id)).size,managed.length);
+    assert.equal((await fetch(baseUrl+"/accounts")).status,401);
+    assert.equal((await fetch(baseUrl+"/accounts",{headers:{Authorization:"Bearer "+driver}})).status,403);
     const listed=await fetch(baseUrl+"/get-rejected-users",{headers:{Authorization:"Bearer "+token}});
     assert.equal(listed.status,200);
     const records=(await listed.json()).users;
