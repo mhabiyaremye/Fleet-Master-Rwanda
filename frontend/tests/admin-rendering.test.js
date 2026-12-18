@@ -66,12 +66,23 @@ test("overview derives totals and role counts from records and exposes category 
  assert.match(html,/data-account-role="Finance Manager"/);
  assert.deepEqual([...html.matchAll(/fmr-stat-card__value">([^<]+)<\/dd>/g)].map(m=>m[1]),["1","3","0","0","1","0","1"]);
  assert.match(html,/1 approved account has a role outside/);
- for(const label of ["Review requests","View approved","View deactivated","View rejected","View drivers","View fleet managers","View finance managers"])assert.ok(html.includes(">"+label+"</span>"));
+ for(const label of ["View all employees","Review requests","View approved","View deactivated","View rejected","View drivers","View fleet managers","View finance managers"])assert.ok(html.includes(">"+label+"</span>"));
  assert.doesNotMatch(html,/disabled=""/);
 });
 test("overview disables shortcuts for unavailable data and loading",()=>{
  for(const props of [{accounts:null},{accounts:{pending:[],approved:[],deactivated:[],rejected:[]},loading:true}]){
   const html=renderToStaticMarkup(createElement(AccountOverview,{...props,onNavigate:()=>{}}));
-  assert.equal((html.match(/disabled=""/g)||[]).length,7);
+  assert.equal((html.match(/disabled=""/g)||[]).length,8);
  }
+});
+
+test("all employee directory renders status-specific actions for mixed records",()=>{
+ const users=[user,{...user,employee_id:"EMP-002",status:"approved",role:"Driver"},{...user,employee_id:"EMP-003",status:"deactivated",role:"Driver"},{...user,employee_id:"EMP-004",status:"rejected"}];
+ const html=renderToStaticMarkup(createElement(AccountList,{status:"all",users,query:"",role:"all"}));
+ assert.match(html,/<table aria-label="All employees"/);
+ assert.match(html,/All statuses/);
+ assert.match(html,/4 of 4 accounts/);
+ for(const action of ["Approve","Reject","Deactivate","Reactivate","Delete","Details"])assert.ok(html.includes(">"+action+"</span>"));
+ assert.equal((html.match(/>Reactivate<\/span>/g)||[]).length,1);
+ assert.equal((html.match(/>Deactivate<\/span>/g)||[]).length,1);
 });
