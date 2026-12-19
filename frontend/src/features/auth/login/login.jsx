@@ -6,7 +6,10 @@ import Input from "../../../shared/components/Input.jsx";
 import Button from "../../../shared/components/Button.jsx";
 import Alert from "../../../shared/components/Alert.jsx";
 import Feedback from "../../../shared/components/Feedback.jsx";
-import { resolveLoginDestination } from "./login-response.js";
+import {
+  resolveLoginDestination,
+  resolveLoginErrorMessage
+} from "./login-response.js";
 import "./login.css";
 import {useInvitedRegistrationAvailability} from "../registration/invited-registration-availability.js";
 import {useEmailVerificationAvailability} from "../registration/email-verification-availability.js";
@@ -49,9 +52,7 @@ export default function Login() {
       const data = await response.json();
       if (controller.signal.aborted) throw new Error("Sign-in interrupted");
       if (!response.ok || data?.success !== true) {
-        setMessage(response.status === 401
-          ? "Unable to sign in. Check your credentials and account access."
-          : "Unable to sign in right now. Please try again.");
+        setMessage(resolveLoginErrorMessage(response.status));
         return;
       }
       const destination = resolveLoginDestination(data);
