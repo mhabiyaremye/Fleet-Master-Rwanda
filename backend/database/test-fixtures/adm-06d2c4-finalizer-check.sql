@@ -333,6 +333,242 @@ SELECT (
 \endif
 ROLLBACK TO SAVEPOINT fixture_state;
 RELEASE SAVEPOINT fixture_state;
+
+-- Cross-account and cross-tenant rotation fixtures.
+INSERT INTO public.users(email,password,role,status)
+VALUES (
+ gen_random_uuid()::text || '@example.invalid',
+ 'inert-synthetic-placeholder',
+ 'Driver',
+ 'approved'
+)
+RETURNING id AS rotation_uid, email AS rotation_email \gset
+
+INSERT INTO public.organizations(display_name,slug,status)
+VALUES (
+ 'Disposable rotation fixture',
+ gen_random_uuid()::text,
+ 'active'
+)
+RETURNING organization_id AS rotation_org \gset
+-- Membership of the new account in the original organization.
+INSERT INTO public.organization_memberships(
+ organization_id,user_id,role,status,employee_id
+)
+VALUES (
+ :org,:rotation_uid,'admin','approved',gen_random_uuid()::text
+)
+RETURNING membership_id AS rotation_member \gset
+
+-- Membership of the same account in the second organization.
+INSERT INTO public.organization_memberships(
+ organization_id,user_id,role,status,employee_id
+)
+VALUES (
+ :rotation_org,:rotation_uid,'admin','approved',gen_random_uuid()::text
+)
+RETURNING membership_id AS rotation_other_member \gset
+
+-- Synthetic authentication credential.
+INSERT INTO fmr_mfa.credential(
+ user_id,credential_id,public_key,sign_count
+)
+VALUES (
+ :rotation_uid,
+ sha256(gen_random_uuid()::text::bytea),
+ decode(repeat('42',91),'hex'),
+ 1
+);
+-- Valid session: same account and same organization.
+WITH tick AS (SELECT clock_timestamp() AS t)
+INSERT INTO public.user_sessions(
+ id,user_id,organization_id,membership_id,
+ credential_kind,token_digest,session_version,
+ created_at,last_activity_at,expires_at
+)
+SELECT
+ gen_random_uuid(),:rotation_uid,:org,:rotation_member,
+ 'opaque_v1',sha256(gen_random_uuid()::text::bytea),
+ gen_random_uuid(),t,t,t+interval '8 hours'
+FROM tick
+RETURNING id AS valid_sid,
+ encode(token_digest,'hex') AS valid_digest,
+ session_version AS valid_version \gset
+
+-- Foreign session: different account, same organization.
+WITH tick AS (SELECT clock_timestamp() AS t)
+INSERT INTO public.user_sessions(
+ id,user_id,organization_id,membership_id,
+ credential_kind,token_digest,session_version,
+ created_at,last_activity_at,expires_at
+)
+SELECT
+ gen_random_uuid(),:uid,:org,:member,
+ 'opaque_v1',sha256(gen_random_uuid()::text::bytea),
+ gen_random_uuid(),t,t,t+interval '8 hours'
+FROM tick
+RETURNING id AS foreign_account_sid,
+ encode(token_digest,'hex') AS foreign_account_digest,
+ session_version AS foreign_account_version \gset
+
+-- Foreign session: same account, different organization.
+WITH tick AS (SELECT clock_timestamp() AS t)
+INSERT INTO public.user_sessions(
+ id,user_id,organization_id,membership_id,
+ credential_kind,token_digest,session_version,
+ created_at,last_activity_at,expires_at
+)
+SELECT
+ gen_random_uuid(),:rotation_uid,:rotation_org,
+ :rotation_other_member,'opaque_v1',
+ sha256(gen_random_uuid()::text::bytea),
+ gen_random_uuid(),t,t,t+interval '8 hours'
+FROM tick
+RETURNING id AS foreign_org_sid,
+ encode(token_digest,'hex') AS foreign_org_digest,
+ session_version AS foreign_org_version \gset
+ -- Capture the exact original session records.
+SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id)::text
+ AS rotation_sessions_before
+FROM public.user_sessions s
+WHERE user_id IN (:uid,:rotation_uid) \gset
+ -- Generate distinct operation IDs.
+SELECT gen_random_uuid() AS account_op,
+ gen_random_uuid() AS organization_op \gset
+
+-- Execute using the restricted authentication issuer.
+SET SESSION AUTHORIZATION fleet_master_preauth_issuer_ci;
+
+SELECT account_generation AS rotation_generation,
+ password_hash AS rotation_hash,
+ snapshot_at AS rotation_snapshot
+FROM fmr_mfa.preauth_password_snapshot(:'rotation_email') \gset
+
+-- Different account: must be denied.
+SELECT count(*)=0 AS foreign_account_denied
+FROM fmr_mfa.issue_rotation_preauth(
+ :rotation_uid,:org,:rotation_generation,
+ :'rotation_hash',:'account_op',
+ sha256(gen_random_uuid()::text::bytea),
+ sha256(gen_random_uuid()::text::bytea),
+ :'rotation_snapshot'::timestamptz,
+ decode(:'foreign_account_digest','hex'),
+ :'foreign_account_version'
+) \gset
+
+\if :foreign_account_denied
+\else
+ SELECT 1/0;
+\endif
+
+-- Different organization: must be denied.
+SELECT count(*)=0 AS foreign_org_denied
+FROM fmr_mfa.issue_rotation_preauth(
+ :rotation_uid,:org,:rotation_generation,
+ :'rotation_hash',:'organization_op',
+ sha256(gen_random_uuid()::text::bytea),
+ sha256(gen_random_uuid()::text::bytea),
+ :'rotation_snapshot'::timestamptz,
+ decode(:'foreign_org_digest','hex'),
+ :'foreign_org_version'
+) \gset
+
+\if :foreign_org_denied
+\else
+ SELECT 1/0;
+\endif
+
+RESET SESSION AUTHORIZATION;
+-- Independently verify that denied attempts changed no security state.
+SELECT (
+ NOT EXISTS (
+  SELECT 1 FROM fmr_mfa.preauth_operation
+  WHERE user_id=:rotation_uid
+ )
+ AND (
+  SELECT count(*) FROM public.user_sessions
+  WHERE user_id IN (:uid,:rotation_uid)
+ )=3
+ AND (
+  SELECT count(*) FROM public.user_sessions
+  WHERE id IN (
+   :'valid_sid',:'foreign_account_sid',:'foreign_org_sid'
+  )
+  AND revoked_at IS NULL
+  AND revocation_reason IS NULL
+  AND created_at=last_activity_at
+  AND expires_at=created_at+interval '8 hours'
+ )=3
+ AND (
+  SELECT sign_count FROM fmr_mfa.credential
+  WHERE user_id=:rotation_uid
+ )=1
+ AND NOT EXISTS (
+  SELECT 1 FROM fmr_mfa.preauth_completion_receipt
+  WHERE operation_id IN (:'account_op',:'organization_op')
+ )
+ AND NOT EXISTS (
+  SELECT 1 FROM fmr_mfa.preauth_session_assurance
+  WHERE operation_id IN (:'account_op',:'organization_op')
+ )
+) AS rotation_state_unchanged \gset
+
+\if :rotation_state_unchanged
+\else
+ SELECT 1/0;
+\endif
+-- Verify that every original session field remains unchanged.
+SELECT (
+ SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id)
+ FROM public.user_sessions s
+ WHERE user_id IN (:uid,:rotation_uid)
+)=:'rotation_sessions_before'::jsonb
+ AS rotation_sessions_exact \gset
+
+\if :rotation_sessions_exact
+\else
+ SELECT 1/0;
+\endif
+-- Positive control: matching account, organization and membership.
+SELECT gen_random_uuid() AS valid_op \gset
+
+SET SESSION AUTHORIZATION fleet_master_preauth_issuer_ci;
+
+SELECT count(*)=1 AS valid_rotation_issued
+FROM fmr_mfa.issue_rotation_preauth(
+ :rotation_uid,:org,:rotation_generation,
+ :'rotation_hash',:'valid_op',
+ sha256(gen_random_uuid()::text::bytea),
+ sha256(gen_random_uuid()::text::bytea),
+ :'rotation_snapshot'::timestamptz,
+ decode(:'valid_digest','hex'),
+ :'valid_version'
+) \gset
+
+RESET SESSION AUTHORIZATION;
+
+\if :valid_rotation_issued
+\else
+ SELECT 1/0;
+\endif
+
+-- Verify that the operation is bound to the exact prior session.
+SELECT count(*)=1 AS correct_rotation_binding
+FROM fmr_mfa.preauth_operation
+WHERE operation_id=:'valid_op'
+ AND user_id=:rotation_uid
+ AND organization_id=:org
+ AND membership_id=:rotation_member
+ AND prior_session_id=:'valid_sid'
+ AND prior_session_digest=decode(:'valid_digest','hex')
+ AND prior_session_version=:'valid_version'
+ AND claimed_at IS NULL
+ AND consumed_at IS NULL \gset
+
+\if :correct_rotation_binding
+\else
+ SELECT 1/0;
+\endif
 ROLLBACK;
 \echo ADM06D2C4_FINALIZER_ATOMIC_STORAGE_VERIFIED
 \echo ADM06D2C4_FINALIZER_ROLLBACK_VERIFIED
@@ -341,3 +577,4 @@ ROLLBACK;
 \echo ADM06D2C4_EXPIRED_CLAIM_FINALIZATION_DENIED_VERIFIED
 \echo ADM06D2C4_RESTORED_AUTHORITY_FINALIZATION_DENIED_VERIFIED
 \echo ADM06D2C4_ORGANIZATION_GENERATION_DENIAL_VERIFIED
+\echo ADM06D2C4_ROTATION_SCOPE_DENIAL_VERIFIED

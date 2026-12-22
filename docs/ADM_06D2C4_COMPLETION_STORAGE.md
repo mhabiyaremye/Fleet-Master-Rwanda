@@ -170,3 +170,18 @@ trusted loopback fixture, not a client body or an activated application route.
 CI pending. Cross-account/tenant negative witnesses, full authentication
 process-loss and end-to-end C5 enforcement remain acceptance gaps; do not
 infer closure or deployment readiness from the candidate.
+## Rotation scope rejection candidate — 22 December 2026
+
+Added disposable PostgreSQL witnesses for cross-account and
+cross-organization rotation rejection, with a valid same-account,
+same-organization issuance as a positive control.
+
+Independent database-state assertions verify that rejected operations
+leave existing sessions unchanged and create no preauthentication
+operation, completion receipt or session assurance record.
+
+The mandatory CI marker is
+ADM06D2C4_ROTATION_SCOPE_DENIAL_VERIFIED.
+
+Exact-head CI verification is pending. No production authentication
+route, runtime privilege, deployment or B5 release gate was changed.
