@@ -10,7 +10,7 @@ const {registrationOptions,verifyEnrollment}=require("../src/modules/auth/enroll
 const {createAdmissionIntegrationPool}=require("../src/modules/auth/admitted-credential-verifier.mts");
 const {digestSessionCredential,generateSessionCredential}=require("../src/modules/auth/session-credential.js");
 const {mkdtempSync,readFileSync,rmSync}=require("node:fs"),{tmpdir}=require("node:os"),{join,resolve}=require("node:path");
-const {execFileSync,spawn}=require("node:child_process"),https=require("node:https"),express=require("express");
+const {execFileSync,spawn,fork}=require("node:child_process"),https=require("node:https"),express=require("express");
 const config={host:"127.0.0.1",port:Number(process.env.db_port),database:"fleet_master_assignment_test",ssl:false,connectionTimeoutMillis:3000,query_timeout:5000,max:2};
 const pool=(user,password)=>new Pool({...config,user,password});
 async function browser(fixture){
@@ -23,7 +23,81 @@ async function browser(fixture){
   child.once("close",code=>{clearTimeout(timer);if(code===0&&out.includes("ADM06D2B2_CHROMIUM_REGISTRATION_PASSED"))ok();else fail(Error("Completion browser failed: "+err.slice(-1000)));});
  });
 }
-async function exercise(mode){
+async function interruptAuthenticationWorker(input) {
+  const child = fork(
+    resolve(
+      __dirname,
+      "helpers/adm-06d2c4-process-loss-worker.cjs"
+    ),
+    [],
+    {
+      env: { ...process.env },
+      serialization: "advanced",
+      stdio: ["ignore", "ignore", "ignore", "ipc"]
+    }
+  );
+
+  const closed = new Promise(resolve => {
+    child.once("close", (code, signal) => {
+      resolve({ code, signal });
+    });
+  });
+
+  let timer;
+
+  try {
+    const finalArgs = await new Promise((resolve, reject) => {
+      timer = setTimeout(() => {
+        reject(Error("Authentication worker boundary timeout"));
+      }, 10000);
+
+      child.once("error", reject);
+
+      child.once("close", () => {
+        reject(Error("Worker exited before boundary"));
+      });
+
+      child.once("message", message => {
+        if (
+          message?.type !== "boundary" ||
+          !Array.isArray(message.finalArgs) ||
+          message.finalArgs.length !== 10
+        ) {
+          return reject(Error("Invalid worker boundary"));
+        }
+
+        resolve(message.finalArgs);
+      });
+
+      child.send(input, error => {
+        if (error) reject(error);
+      });
+    });
+
+    assert.equal(child.kill("SIGKILL"), true);
+
+    assert.deepEqual(await closed, {
+      code: null,
+      signal: "SIGKILL"
+    });
+
+    return finalArgs;
+
+  } finally {
+    clearTimeout(timer);
+
+    if (
+      child.exitCode === null &&
+      child.signalCode === null
+    ) {
+      child.kill("SIGKILL");
+      await closed;
+    }
+  }
+}
+async function exercise(mode, processState = null){
+ const processLoss = mode === "process-before" ||
+                     mode === "process-after";
  const owner=pool("fleet_master_ci","ci_only_app_password"),probe=pool("fleet_master_mfa_probe","ci_only_mfa_probe");
  const issuer=pool("fleet_master_preauth_issuer_ci","ci_only_preauth_issuer"),claim=pool("fleet_master_preauth_claim_ci","ci_only_preauth_claim");
  const finalizer=pool("fleet_master_preauth_final_ci","ci_only_preauth_final"),recon=pool("fleet_master_preauth_recon_ci","ci_only_preauth_recon"),admission=createAdmissionIntegrationPool();
@@ -52,11 +126,33 @@ async function exercise(mode){
   },release:destroy=>c.release(destroy)};
  }};
  const success=["normal","committed","concurrent","rotation-normal","rotation-committed"].includes(mode);
- const persisted=!["rollback","rotation-rollback","rotation-logout"].includes(mode);
+ const persisted = ![
+ "rollback",
+ "rotation-rollback",
+ "rotation-logout",
+ "process-before"
+].includes(mode);
  try{
-  assert.equal((await admission.query("SELECT count(*)::int n FROM fmr_auth_admission.leases")).rows[0].n,0);
-  await admission.query("DELETE FROM fmr_auth_admission.buckets");
-  await admission.query("UPDATE fmr_auth_admission.guard SET key_fingerprint=NULL");
+  const initialLeases = (
+ await admission.query(
+  "SELECT lease_id FROM fmr_auth_admission.leases"
+ )
+).rows.map(row => row.lease_id);
+
+assert.equal(
+ initialLeases.length,
+ processLoss ? processState.expectedLeases : 0
+);
+
+if (initialLeases.length === 0) {
+ await admission.query(
+  "DELETE FROM fmr_auth_admission.buckets"
+ );
+
+ await admission.query(
+  "UPDATE fmr_auth_admission.guard SET key_fingerprint=NULL"
+ );
+}
   const tag=randomUUID(),email=tag+"@example.invalid",password="synthetic-"+tag,hash=await bcrypt.hash(password,10);
   user=(await owner.query("INSERT INTO public.users(email,password,role,status) VALUES($1,$2,'Driver','approved') RETURNING id",[email,hash])).rows[0].id;
   org=(await owner.query("INSERT INTO public.organizations(display_name,slug,status) VALUES('Completion fixture',$1,'active') RETURNING organization_id",[tag])).rows[0].organization_id;
@@ -76,7 +172,17 @@ async function exercise(mode){
   await new Promise((ok,fail)=>{server.once("error",fail);server.listen(0,"127.0.0.1",ok);});
   const origin="https://localhost:"+server.address().port;
   const enroll=await registrationOptions({origin,userHandle:randomBytes(32),userName:email});
-  const serviceConfig={origin,issuerPool:issuer,claimPool:claim,admissionPool:admission,admissionKey:randomBytes(32),finalizerPool:wrapper,reconciliationPool:reconWrapper};
+  const serviceConfig={
+ origin,
+ issuerPool: issuer,
+ claimPool: claim,
+ admissionPool: admission,
+ admissionKey: processLoss
+  ? processState.key
+  : randomBytes(32),
+ finalizerPool: wrapper,
+ reconciliationPool: reconWrapper
+};
   let service=await createPrivilegedSessionService(serviceConfig),freshInstanceDenied=false;
   const allowed=req=>req.secure&&req.headers["x-fmr-request"]==="1";
   app.get("/",(_req,res)=>res.type("html").send("<!doctype html><title>Disposable completion</title>"));
@@ -98,10 +204,44 @@ async function exercise(mode){
   });
   app.post("/assertion-verify",async(req,res)=>{
    if(!allowed(req)||req.headers.origin!==origin||attempt?.status!==200)return res.sendStatus(403);
+   if (processLoss && !result) {
+ finalArgs = await interruptAuthenticationWorker({
+  mode: mode === "process-before" ? "before" : "after",
+  origin,
+  admissionKey: serviceConfig.admissionKey,
+  attempt,
+  assertion: req.body
+ });
+
+ finalCalls++;
+
+ const lock = await owner.query(
+  "SELECT id FROM public.users WHERE id=$1 FOR UPDATE",
+  [user]
+ );
+
+ assert.equal(lock.rowCount, 1);
+
+ result = { status: 503 };
+
+ service = await createPrivilegedSessionService(
+  serviceConfig
+ );
+
+ return res.sendStatus(503);
+}
    const outcome=await service.finish(attempt,req.body,req);
    if(mode==="concurrent"&&outcome.status===401)return res.sendStatus(403);
-   if(result){assert.equal(outcome.status,401);if(mode==='unavailable')freshInstanceDenied=true;return res.sendStatus(403);}
-   result=outcome;
+  if (result) {
+ assert.equal(outcome.status, 401);
+
+ if (mode === "unavailable" || processLoss) {
+  freshInstanceDenied = true;
+ }
+
+ return res.sendStatus(403);
+}
+result = outcome;
    // A new service instance has no in-memory session credential from the
    // committed but undelivered outcome. This is not a real process crash.
    if(mode==='unavailable')service=await createPrivilegedSessionService(serviceConfig);
@@ -122,6 +262,9 @@ async function exercise(mode){
   if(success)assert.equal(result.outcome,lostAck?"reconciled":"committed");
   else assert.deepEqual(result,{status:mode==="rotation-logout"?401:503});
   if(mode==='unavailable'){assert.equal(freshInstanceDenied,true);console.log('ADM06D2C4_FRESH_INSTANCE_REPLAY_DENIED_VERIFIED');}
+  if (processLoss) {
+ assert.equal(freshInstanceDenied, true);
+}
   const allRows=(await owner.query("SELECT id,session_version,token_digest,organization_id,membership_id,credential_kind,revoked_at,revocation_reason,created_at,expires_at=created_at+interval '8 hours' lifetime FROM public.user_sessions WHERE user_id=$1",[user])).rows;
   const rows=allRows.filter(r=>r.id!==priorId&&r.id!==unrelatedId);
   assert.equal(rows.length,persisted?1:0);
@@ -150,7 +293,20 @@ async function exercise(mode){
    assert.equal((await c.query(q,[...finalArgs.slice(0,8),randomUUID(),finalArgs[9]])).rows[0].confirmed,false);
    await c.query("COMMIT");
   }finally{c.release(true);}
-  assert.equal((await admission.query("SELECT count(*)::int n FROM fmr_auth_admission.leases")).rows[0].n,0);
+  const remainingLeases = (
+ await admission.query(
+  "SELECT lease_id FROM fmr_auth_admission.leases"
+ )
+).rows.map(row => row.lease_id);
+
+assert.equal(
+ remainingLeases.length,
+ initialLeases.length + (processLoss ? 1 : 0)
+);
+
+for (const id of initialLeases) {
+ assert.ok(remainingLeases.includes(id));
+}
  }finally{
   if(server?.listening)await new Promise(ok=>server.close(ok));
   rmSync(dir,{recursive:true,force:true});
@@ -182,3 +338,22 @@ test("ADM06D2C4 rotation rollback and prior logout preserve unrelated sessions",
  for(const mode of ["rotation-rollback","rotation-logout"])await exercise(mode);
  console.log("ADM06D2C4_BROWSER_ROTATION_ROLLBACK_LOGOUT_VERIFIED");
 });
+test(
+ "ADM06D2C4 authentication worker loss before and after commit",
+ { timeout: 230000 },
+ async () => {
+  const key = randomBytes(32);
+
+  await exercise("process-before", {
+   key,
+   expectedLeases: 0
+  });
+
+  await exercise("process-after", {
+   key,
+   expectedLeases: 1
+  });
+
+  console.log("ADM06D2C4_AUTH_PROCESS_LOSS_VERIFIED");
+ }
+);

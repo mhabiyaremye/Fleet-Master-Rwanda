@@ -185,3 +185,35 @@ ADM06D2C4_ROTATION_SCOPE_DENIAL_VERIFIED.
 
 Exact-head CI verification is pending. No production authentication
 route, runtime privilege, deployment or B5 release gate was changed.
+
+## Rotation scope CI verification
+
+Backend and frontend CI passed at commit
+80cc6a1236ce1549069fc9a41b63a7c5e7e16ec5.
+
+The backend passed 670 tests and the frontend
+passed 266 tests, for a total of 936 tests.
+The mandatory rotation scope denial marker was verified.
+
+## Authentication process-loss candidate
+
+Added disposable authentication worker tests that
+interrupt genuine assertion finalization immediately
+before and after PostgreSQL COMMIT.
+
+The tests require:
+
+- No persisted session before commit.
+- An exact persisted session after commit.
+- No browser session cookie in either scenario.
+- Replay denial through a fresh service instance.
+- Preservation of retained admission leases.
+- Independent database outcome verification.
+
+The mandatory CI evidence marker is
+ADM06D2C4_AUTH_PROCESS_LOSS_VERIFIED.
+
+CI verification of this candidate is pending.
+No production routes, runtime privileges, database
+migrations or deployment settings were changed.
+C5 consumer enforcement and B5 NO-GO remain unchanged.
