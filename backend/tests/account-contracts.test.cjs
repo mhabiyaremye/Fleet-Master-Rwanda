@@ -54,3 +54,31 @@ test("ACC-01 deactivation cannot accept status, role, tenant selector or invalid
     assert.equal(parseAccountAction("deactivate",input).success,false);
   }
 });
+
+const {proposeEmployeeInvitation}=require("../src/modules/accounts/tenant-onboarding-policy.cjs");
+const inviteActor={organizationId:"9007199254740993",membershipId:"2",userId:3,role:"admin",membershipStatus:"approved",accountStatus:"approved",organizationStatus:"active"};
+const inviteInput={email:"Employee@Example.invalid",employeeId:"EMP-01",role:"Driver"};
+test("onboarding proposal binds organization and actor to trusted context and never grants access",()=>{
+ for(const role of ["Driver","Fleet Manager","Finance Manager"]){
+  const result=proposeEmployeeInvitation(inviteActor,{...inviteInput,role});
+  assert.deepEqual(result,{ok:true,proposal:{organizationId:"9007199254740993",actorMembershipId:"2",email:"employee@example.invalid",employeeId:"EMP-01",requestedRole:role,membershipStatus:"pending"}});
+  assert.ok(Object.isFrozen(result.proposal));
+ }
+});
+test("onboarding denies non-admin, suspended or malformed actor snapshots",()=>{
+ for(const actor of [null,{...inviteActor,role:"Fleet Manager"},{...inviteActor,membershipStatus:"pending"},{...inviteActor,accountStatus:"deactivated"},{...inviteActor,organizationStatus:"suspended"},{...inviteActor,organizationId:1},{...inviteActor,organizationId:"9223372036854775808"}])
+  assert.deepEqual(proposeEmployeeInvitation(actor,inviteInput),{ok:false,code:"ONBOARDING_ACCESS_DENIED"});
+});
+test("onboarding rejects privileged role, caller scope, credentials and unrequested fields",()=>{
+ for(const field of ["organizationId","actorMembershipId","userId","status","membershipStatus","password","token","expiresAt","invitationId","approved","__proto__","constructor"]){
+  const input=JSON.parse(JSON.stringify(inviteInput).replace(/}$/,","+JSON.stringify(field)+":\"forged\"}"));
+  assert.deepEqual(proposeEmployeeInvitation(inviteActor,input),{ok:false,code:"INVALID_INVITATION_INPUT"},field);
+ }
+ for(const role of ["admin","driver","owner",null])assert.equal(proposeEmployeeInvitation(inviteActor,{...inviteInput,role}).ok,false);
+});
+test("onboarding rejects malformed addresses and noncanonical employee IDs",()=>{
+ for(const email of [" employee@example.invalid","employee@example.invalid ","a\nb@example.invalid","invalid","a@b","x".repeat(255)+"@a.b",null])
+  assert.equal(proposeEmployeeInvitation(inviteActor,{...inviteInput,email}).ok,false);
+ for(const employeeId of [""," "," EMP-01","EMP-01 ","a\0b","a\nb","é".repeat(65),1,null])
+  assert.equal(proposeEmployeeInvitation(inviteActor,{...inviteInput,employeeId}).ok,false);
+});

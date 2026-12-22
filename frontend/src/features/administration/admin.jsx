@@ -4,6 +4,7 @@ import DashboardLayout from "../../shared/layouts/DashboardLayout.jsx";
 import DashboardNavigation from "../../shared/components/DashboardNavigation.jsx";
 import Button from "../../shared/components/Button.jsx";
 import Alert from "../../shared/components/Alert.jsx";
+import Feedback from "../../shared/components/Feedback.jsx";
 import { AccountOverview, AccountList, AccountConfirmation } from "./AccountViews.jsx";
 import { accountLists, readAccountList, accountOperation, readAccountMutation } from "./account-management.js";
 import "./admin.css";
@@ -108,7 +109,7 @@ export default function AdminDashboard() {
     workspaceLabel="Account administration" currentSection={navigation.find(item=>item.id===section)?.label||"Overview"}
     navigation={close=><DashboardNavigation items={navigation} active={section} onChange={id=>{changeSection(id);close();}} disabled={saving} label="Administrator navigation" />}>
         <div className="fmr-admin__toolbar"><p>Manage employee access and account permissions.</p><Button variant="secondary" icon="refresh" loading={loading} loadingLabel="Refreshing…" disabled={saving} onClick={refresh}>Refresh accounts</Button></div>
-        <Alert variant="success">{success}</Alert>
+        <Feedback message={success} clear={setSuccess} title="Completed" />
         <Alert variant="error">{message}</Alert>
         <Alert variant="error">{loadError}</Alert>
         {loading && <Alert variant="info">Loading account records…</Alert>}

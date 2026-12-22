@@ -13,3 +13,53 @@
   .fmr-login-options .fmr-button { padding-inline:4px; font-size:.8125rem; }
   .fmr-login-recovery { margin-top:12px; padding:12px; }
 }
+
+/* Login is a single task. Keep the form compact, and let the brand support it. */
+.fmr-auth-layout--login .fmr-login-form > .fmr-button { font-weight: 650; }
+@media (min-width:881px) {
+  .fmr-auth-layout--login { grid-template-columns: minmax(0, 42fr) minmax(0, 58fr); }
+  .fmr-auth-layout--login .fmr-auth-brand {
+    background: #09192d;
+  }
+  .fmr-auth-layout--login .fmr-auth-brand__identity { max-width: 24rem; gap: 20px; }
+  .fmr-auth-layout--login .fmr-auth-main { background: var(--fmr-color-background); }
+  .fmr-auth-layout--login .fmr-auth-panel {
+    max-width: 30rem;
+    border-color: var(--fmr-color-border);
+    box-shadow: var(--fmr-shadow-md);
+  }
+}
+@media (min-width:881px) and (forced-colors:active) {
+  .fmr-auth-layout--login .fmr-auth-brand,
+  .fmr-auth-layout--login .fmr-auth-main { background: Canvas; }
+  .fmr-auth-layout--login .fmr-auth-panel { border-color: CanvasText; box-shadow: none; }
+}
+
+/* Three credential fields must fit a small phone without shrinking touch targets. */
+@media (max-width:360px) {
+  .fmr-auth-layout--login .fmr-auth-main { padding-block: 12px; }
+  .fmr-auth-layout--login .fmr-auth-panel__header { margin-bottom: 12px; }
+}
+
+/* Original navy / teal identity; the form remains a light, readable surface. */
+.fmr-auth-layout--login .fmr-auth-panel__header p { font-size:1rem; line-height:1.5; }
+.fmr-auth-layout--login .fmr-field__label { font-size:.875rem; }
+.fmr-auth-layout--login .fmr-login-form > .fmr-button { font-size:1rem; }
+.fmr-auth-layout--login .fmr-login-options .fmr-button { font-size:.875rem; }
+@media (min-width:881px) {
+  .fmr-auth-layout--login .fmr-auth-brand { background:#09192d; border-color:#09192d; }
+  .fmr-auth-layout--login .fmr-auth-brand__mark { --fmr-logo-accent:#11d6bf; color:#fff; width:clamp(108px,12vw,180px); }
+  .fmr-auth-layout--login .fmr-auth-brand__identity strong { color:#fff; text-transform:uppercase; letter-spacing:.025em; font-size:clamp(1.5rem,2.4vw,2.125rem); }
+  .fmr-auth-layout--login .fmr-auth-brand__identity div > span { color:#c2d5e5; }
+  .fmr-auth-layout--login .fmr-auth-panel { max-width:34rem; padding:clamp(26px,3vw,44px); }
+  .fmr-auth-layout--login .fmr-field__control { min-height:50px; }
+}
+@media (max-width:600px) {
+  .fmr-auth-layout--login .fmr-auth-panel__header p { font-size:.9375rem; }
+}
+@media (min-width:881px) and (forced-colors:active) {
+  .fmr-auth-layout--login .fmr-auth-brand { background:Canvas; border-color:CanvasText; }
+  .fmr-auth-layout--login .fmr-auth-brand__mark { --fmr-logo-accent:CanvasText; color:CanvasText; }
+  .fmr-auth-layout--login .fmr-auth-brand__identity strong,
+  .fmr-auth-layout--login .fmr-auth-brand__identity div > span { color:CanvasText; }
+}

@@ -5,8 +5,14 @@ import AuthLayout from "../../../shared/layouts/AuthLayout.jsx";
 import Input from "../../../shared/components/Input.jsx";
 import Button from "../../../shared/components/Button.jsx";
 import Alert from "../../../shared/components/Alert.jsx";
-import { resolveLoginDestination } from "./login-response.js";
+import Feedback from "../../../shared/components/Feedback.jsx";
+import {
+  resolveLoginDestination,
+  resolveLoginErrorMessage
+} from "./login-response.js";
 import "./login.css";
+import {useInvitedRegistrationAvailability} from "../registration/invited-registration-availability.js";
+import {useEmailVerificationAvailability} from "../registration/email-verification-availability.js";
 
 export default function Login() {
   const [organizationId,setOrganizationId]=useState("");
@@ -20,6 +26,8 @@ export default function Login() {
   const requestRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
+  const invitedRegistrationAvailable=useInvitedRegistrationAvailability();
+  const verificationAvailable=useEmailVerificationAvailability();
 
   useEffect(() => () => { requestRef.current?.abort(); }, []);
 
@@ -42,11 +50,9 @@ export default function Login() {
         body: JSON.stringify({ email, password, ...(tenantMode?{organizationId}: {}) }),
       });
       const data = await response.json();
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) throw new Error("Sign-in interrupted");
       if (!response.ok || data?.success !== true) {
-        setMessage(response.status === 401
-          ? "Unable to sign in. Check your credentials and account access."
-          : "Unable to sign in right now. Please try again.");
+        setMessage(resolveLoginErrorMessage(response.status));
         return;
       }
       const destination = resolveLoginDestination(data);
@@ -78,19 +84,19 @@ export default function Login() {
   }
 
   return (
-    <AuthLayout title="Sign in to FMR" description="Use your registered employee email and password."
-      footer={tenantMode ? <>Organization access is provisioned by your administrator.</> : <>Don't have an account? <Link to="/create-account">Create an account</Link></>}>
+    <AuthLayout title="Welcome back" description="Sign in with your employee account to access your workspace."
+      footer={tenantMode ? (invitedRegistrationAvailable?<><Link to="/create-account">Register with an invitation</Link> {verificationAvailable&&<> · <Link to="/verify-account">Verify your account</Link></>} · Need your organization ID? Contact your administrator.</>:<>Need an account or your organization ID? Contact your administrator.</>) : <>Don't have an account? <Link to="/create-account">Create an account</Link></>}>
       {new URLSearchParams(location.search).get("session") === "expired" && (
         <Alert variant="warning" title="Session no longer available">Please sign in again. If you were saving changes, check the relevant records before repeating the operation.</Alert>
       )}
       {location.state?.logoutUnconfirmed === true && (
         <Alert variant="warning" title="Signed out of this browser">Server session revocation could not be confirmed. If you suspect another person has your session token, contact your administrator.</Alert>
       )}
-      <form className="fmr-login-form" onSubmit={handleLogin}>
-        {tenantMode&&<Input label="Organization ID" name="organizationId" inputMode="numeric" pattern="[1-9][0-9]{0,18}" required value={organizationId} disabled={pending} onChange={e=>setOrganizationId(e.target.value)}/>}
+      <form className="fmr-login-form tw:min-w-0" onSubmit={handleLogin}>
+        {tenantMode&&<Input label="Organization ID" name="organizationId" placeholder="Organization ID" labelIcon="identity" inputMode="numeric" pattern="[1-9][0-9]{0,18}" required value={organizationId} disabled={pending} onChange={e=>setOrganizationId(e.target.value)}/>}
         <Input labelIcon="mail" label="Employee email" name="email" type="email" autoComplete="username" placeholder="name@company.com"
           required value={email} disabled={pending} onChange={(event) => setEmail(event.target.value)} />
-        <Input labelIcon="lock" label="Password" name="password" type={visible ? "text" : "password"}
+        <Input labelIcon="lock" label="Password" name="password" placeholder="Enter your password" type={visible ? "text" : "password"}
           autoComplete="current-password" required value={password} disabled={pending}
           onChange={(event) => setPassword(event.target.value)} />
         <div className="fmr-login-options">
@@ -98,12 +104,12 @@ export default function Login() {
             disabled={pending}>{visible ? "Hide password" : "Show password"}</Button>
           <Button variant="ghost" size="sm" aria-controls="password-recovery" aria-expanded={recoveryOpen} onClick={() => setRecoveryOpen(open => !open)}>Forgot password?</Button>
         </div>
-        <Alert variant="error">{message}</Alert>
+        <Feedback variant="error" title="Sign-in unsuccessful" message={message} clear={setMessage} duration={12000} />
         <Button icon="shield" type="submit" size="lg" loading={pending} loadingLabel="Signing in…">Sign in</Button>
       </form>
       <section id="password-recovery" className="fmr-login-recovery" hidden={!recoveryOpen}>
         <h2>Password recovery</h2>
-        <p>Self-service password reset is not available yet. Contact your administrator for account assistance.</p>
+        <p>Contact your organization administrator for help resetting your password. Self-service reset is not available yet.</p>
       </section>
     </AuthLayout>
   );

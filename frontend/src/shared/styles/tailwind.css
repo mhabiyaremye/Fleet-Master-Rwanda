@@ -1,0 +1,14 @@
+/* Opt-in utilities: no Preflight reset and no collision with legacy classes. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme) prefix(tw);
+@import "tailwindcss/utilities.css" layer(utilities) prefix(tw) source(none);
+@source "../../";
+
+/* Existing application tokens remain the single source of truth. */
+@theme inline {
+  --color-fmr-heading: var(--fmr-color-heading);
+  --color-fmr-muted: var(--fmr-color-text-muted);
+  --color-fmr-surface: var(--fmr-color-surface);
+  --color-fmr-border: var(--fmr-color-border);
+  --color-fmr-primary: var(--fmr-color-primary);
+}

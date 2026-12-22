@@ -39,6 +39,24 @@ if(tenantOnly || tenantIntegration) {
   if(process.env.ADM05B_INTEGRATION==="true"){
     app.locals.auditReader=require("./config/audit-integration-reader.js").createAuditIntegrationReader();
   }
+  if(process.env.ONB04_INTEGRATION==="true"){
+    app.locals.invitationExecutor=require("./config/invitation-integration-executor.cjs").createInvitationExecutor();
+    if(process.env.ONB08_RENEWAL_INTEGRATION==="true"){
+      const {randomBytes,randomUUID}=require("node:crypto");
+      app.locals.invitationRenewalDelivery=Object.freeze({key:randomBytes(32),keyId:"ci-renewal-"+randomUUID()});
+    }
+  }
+  if(process.env.ONB05_INTEGRATION==="true"){
+    app.locals.invitationAcceptanceExecutor=require("./config/invitation-acceptance-integration-executor.cjs").createInvitationAcceptanceExecutor();
+  }
+  if(process.env.ONB06_REGISTRATION_INTEGRATION==="true"){
+    app.locals.invitationRegistrationExecutor=require("./config/invitation-registration-integration-executor.cjs").createRegistrationExecutor();
+    app.use("/api/tenant/onboarding/registration",require("./modules/accounts/tenant-invitation-register-http.cjs"));
+  }
+  if(process.env.ONB07_VERIFICATION_INTEGRATION==="true"){
+    app.locals.emailVerificationExecutor=require("./config/email-verification-integration-executor.cjs").createVerificationExecutor();
+    app.use("/api/tenant/onboarding/verification",require("./modules/accounts/tenant-email-verification-http.cjs"));
+  }
   app.use("/api/tenant",require("./modules/tenant/tenant.routes.js"));
   app.use("/api/tenant",(req,res)=>res.status(404).json({success:false,code:"NOT_FOUND"}));
 }

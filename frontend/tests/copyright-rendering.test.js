@@ -66,7 +66,7 @@ test("footer renders a single semantic ownership landmark without caller overrid
 });
 
 for (const [path, role, heading] of [
-  ["/login", null, "Sign in to FMR"],
+  ["/login", null, "Welcome back"],
   ["/create-account", null, "Create your account"],
   ["/admin", "admin", "Account overview"],
   ["/fleet-manager", "Fleet Manager", "Fleet Manager Dashboard"],
@@ -90,6 +90,7 @@ for (const [path, role, heading] of [
       if (role) {
         assert.match(html, />Log out<\/span>/);
         assert.ok(html.includes("fmr-dashboard__header"));
+        assert.equal((html.match(/data-brand="fleet-master"/g) || []).length, 1);
         assert.ok(html.includes('class="fmr-dashboard__sidebar" aria-label="Workspace sections"'));
         assert.ok(html.includes('aria-label="Signed-in employee"'));
         assert.ok(html.includes('data-icon="user"'));
@@ -111,7 +112,11 @@ for (const [path, role, heading] of [
           assert.ok(html.includes("Request account"));
         } else {
           assert.ok(html.includes("Forgot password?"));
-          assert.ok(html.includes("Self-service password reset is not available yet"));
+          assert.ok(html.includes("Self-service reset is not available yet."));
+          assert.match(html, /<main(?:\s[^>]*|)>/);
+          assert.equal((html.match(/<main(?:\s[^>]*|)>/g) || []).length, 1);
+          assert.equal((html.match(/<form(?:\s[^>]*|)>/g) || []).length, 1);
+          assert.ok(html.includes("Sign in with your employee account to access your workspace."));
         }
       }
       assert.equal((html.match(/class="fmr-copyright-footer"/g) || []).length, 1);

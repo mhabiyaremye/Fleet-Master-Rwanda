@@ -3,6 +3,7 @@ import Button from "../components/Button.jsx";
 import Dialog from "../components/Dialog.jsx";
 import LogoutButton from "../components/LogoutButton.jsx";
 import DashboardProfile from "../components/DashboardProfile.jsx";
+import FleetMasterLogo from "../branding/FleetMasterLogo.jsx";
 import { PRODUCT_OWNERSHIP } from "../config/ownership.js";
 import "./DashboardLayout.css";
 
@@ -51,7 +52,7 @@ export default function DashboardLayout({ title, navigation, children, className
     <a className="fmr-dashboard__skip" href="#dashboard-main">Skip to main content</a>
     <header className="fmr-dashboard__header">
       <div className="fmr-dashboard__identity">
-        <span className="fmr-dashboard__brand" aria-hidden="true">FMR</span>
+        <span className="fmr-dashboard__brand" aria-hidden="true"><FleetMasterLogo className="fmr-dashboard__brand-mark" /></span>
         <div className="fmr-dashboard__titles">
           <span className="fmr-dashboard__product">{PRODUCT_OWNERSHIP.product}</span>
           <h1>{title}</h1>

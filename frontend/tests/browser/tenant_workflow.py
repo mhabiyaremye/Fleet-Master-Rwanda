@@ -178,6 +178,25 @@ def run():
             return js("return [...document.querySelectorAll('table[aria-label=\\\"'+arguments[0]+'\\\"] tbody tr')].some(r=>r.innerText.includes(arguments[1]))",label,value)
         login("admin")
         expect_counts(24,3,20,1,0)
+        text_present("Manage test invitations")
+        click("Manage test invitations")
+        field("invitationEmail")
+        fill("invitationEmail","browser-invite@example.invalid")
+        fill("invitationEmployeeId","browser-invitation")
+        fill("invitationRole","Driver")
+        click("Create test invitation")
+        text_present("browser-invitation")
+        text_present("Not queued")
+        assert js("return !!document.querySelector('[data-invitation-delivery-status=not_queued]')")
+        click("Revoke invitation")
+        click("Confirm revocation")
+        wait(lambda:js("return [...document.querySelectorAll(\'[data-invitation-status]\')].some(e=>e.textContent===\'revoked\')"),"invitation revoked")
+        click("Renew test invitation")
+        click("Confirm renewal")
+        text_present("Replacement invitation queued. No email was sent.")
+        text_present("Queued — not sent")
+        text_present("Replacement invitation")
+        click("Close invitation management")
         click("View approved memberships")
         wait(lambda:category_has("Approved memberships","directory-01"),"approved first page")
         assert not category_has("Approved memberships","pending-approval")
@@ -246,6 +265,27 @@ def run():
         text_present("No records returned.")
         click("Clear search")
         wait(lambda:register_has("directory-01"),"clear search restores first page")
+        field("employeePageSize")
+        fill("employeePageSize","30")
+        wait(lambda:js("return document.querySelectorAll('table[aria-label=Employees] tbody tr').length===24"),"server page size renders all 24 records")
+        text_present("Employee page 1 · 24 records")
+        fill("employeeRoleFilter","Finance Manager")
+        wait(lambda:register_has("directory-16") and js("return [...document.querySelectorAll('table[aria-label=Employees] tbody tr td[data-column=role] .fmr-data-table__field-value')].every(e=>e.textContent==='Finance Manager')"),"server role filter")
+        fill("employeeSearch","directory-16")
+        click("Search employees")
+        wait(lambda:register_has("directory-16") and js("return document.querySelectorAll('table[aria-label=Employees] tbody tr').length===1"),"combined role and name filter")
+        view_employee("directory-16")
+        click("Back to employees")
+        wait(lambda:register_has("directory-16"),"filtered detail back")
+        assert js("return document.querySelector('[name=employeeRoleFilter]').value==='Finance Manager' && document.querySelector('[name=employeePageSize]').value==='30'")
+        click("Clear search")
+        wait(lambda:register_has("directory-16") and js("return document.querySelector(\'[name=employeeSearch]\').value===\'\'"),"clear search retains role")
+        assert js("return document.querySelector('[name=employeeRoleFilter]').value==='Finance Manager'")
+        fill("employeeRoleFilter","")
+        wait(lambda:js("return document.querySelectorAll('table[aria-label=Employees] tbody tr').length===24"),"all roles restores full page")
+        fill("employeePageSize","15")
+        wait(lambda:js("return document.querySelectorAll('table[aria-label=Employees] tbody tr').length===15"),"restore standard page")
+        print("ADMIN_DIRECTORY_FILTERS_BROWSER_PASSED",flush=True)
         logout()
         login("foreignAdmin")
         expect_counts(3,1,2,0,0)
@@ -481,12 +521,53 @@ def run():
             """)
             assert result["viewport"]==w and result["scroll"]<=result["width"]+1 and result["inside"] and result["footerAfter"] and result["touch"],(label,w,result)
             assert_workspace_design(js,label,w)
+        # Exercise the actual tenant login before supplying synthetic credentials.
+        command("/url",{"url":origin+"/login"})
+        field("organizationId")
+        login_sizes=[(320,568,True),(390,844,True),(768,1024,False),(1157,768,False),(1280,800,False),(1366,768,False),(1440,900,False),(1920,1080,False),(2560,1440,False)]
+        for w,h,mobile in login_sizes:
+            viewport(w,h,mobile)
+            js("window.scrollTo(0,0)")
+            assert js("""
+              const f=document.querySelector('.fmr-login-form'), width=document.documentElement.clientWidth;
+              const controls=[...f.querySelectorAll('input,button')];
+              return innerWidth===arguments[0] && document.documentElement.scrollWidth<=width+1 &&
+                document.querySelectorAll('main').length===1 && document.querySelectorAll('form').length===1 &&
+                controls.every(e=>{const r=e.getBoundingClientRect();return r.left>=-1&&r.right<=width+1&&r.height>=44;}) &&
+                [...f.querySelectorAll('input')].every(e=>e.value===''&&parseFloat(getComputedStyle(e).fontSize)>=16) &&
+                f.querySelector('button[type=submit]').getBoundingClientRect().bottom<=innerHeight;
+            """,w),(w,h,"tenant login geometry")
+        print("TENANT_LOGIN_RESPONSIVE_PASS",len(login_sizes),flush=True)
+        # Failure feedback is generic, manually dismissible and expires after reading.
+        viewport(390,844,True)
+        fill("organizationId",fixture["admin"]["organizationId"])
+        fill("email","nonexistent-feedback@example.invalid")
+        fill("password","synthetic-invalid-password")
+        click("Sign in")
+        text_present("Sign-in unsuccessful")
+        assert js("return !!document.querySelector('.fmr-feedback [aria-label=\"Dismiss message\"]') && document.querySelector('[name=password]').value===''")
+        wait(lambda:js("return (()=>{const b=document.querySelector('.fmr-feedback [aria-label=\"Dismiss message\"]');if(!b)return false;b.click();return true;})()"),"dismiss login feedback")
+        wait(lambda:js("return !document.querySelector('.fmr-feedback .fmr-alert')"),"login feedback dismissed")
+        print("TENANT_LOGIN_FEEDBACK_DISMISS_VERIFIED",flush=True)
         checks=0
+        wide_checks=0
         for who,route,section in [("admin","/admin","Employees"),("fleet","/fleet-manager","Overview"),("driver","/driver","Overview"),("finance","/finance-manager","Overview")]:
             viewport(1440,900,False)
             login(who)
             if who=="admin":
                 expect_counts(24,1,21,1,1)
+                # Check the real overview separately from the long employee register.
+                for w,h,mobile in login_sizes:
+                    viewport(w,h,mobile)
+                    js("window.scrollTo(0,0)")
+                    geometry(w,"admin overview")
+                    assert js("""
+                      const grid=document.querySelector('[aria-label="Membership statistics"]'),cards=[...grid.children];
+                      return cards.length===5 && cards.every(e=>{const r=e.getBoundingClientRect(),g=grid.getBoundingClientRect();
+                        return r.left>=g.left-1&&r.right<=g.right+1&&r.width>=Math.min(272,g.width)-1 && e.scrollWidth<=e.clientWidth+1 &&\n                        parseFloat(getComputedStyle(e.querySelector(".fmr-stat-card__label")).fontSize)>=16 &&\n                        parseFloat(getComputedStyle(e.querySelector(".fmr-stat-card__detail")).fontSize)>=15 &&\n                        [...e.querySelectorAll("button")].every(b=>b.scrollWidth<=b.clientWidth+1);});
+                    """),(w,"admin metric grid")
+                    capture("admin-overview-"+str(w)+"x"+str(h))
+                viewport(1440,900,False)
                 nav("Employees")
             wait(lambda:js("return location.pathname===arguments[0] && document.querySelector('.fmr-dashboard__profile-name')?.textContent.includes('Synthetic Browser Employee')",route),"tenant role and profile")
             for w,h,mobile in [(320,568,True),(390,844,True),(430,932,True),(844,390,True),(768,1024,False),(1023,768,False),(1024,768,False),(1280,800,False),(1440,900,False)]:
@@ -495,6 +576,7 @@ def run():
                 wait(lambda:js("return !!document.querySelector('.fmr-dashboard__menu-toggle')===arguments[0] && !!document.querySelector('.fmr-dashboard__sidebar-toggle')!==arguments[0]",compact),"tenant navigation breakpoint")
                 js("window.scrollTo(0,0)")
                 geometry(w,who)
+                assert js("return document.querySelectorAll(\'.fmr-dashboard__brand svg[data-brand=\\\"fleet-master\\\"]\').length===1"),(who,w,"shared original brand mark")
                 assert js("return (getComputedStyle(document.querySelector('.fmr-dashboard__breadcrumb')).display==='none')===arguments[0]",compact),"breadcrumb visibility"
                 if w in (390,844,1440):
                     capture(who+"-"+str(w)+"x"+str(h))
@@ -517,6 +599,13 @@ def run():
                     wait(lambda:js("return document.querySelector('.fmr-dashboard').dataset.sidebarCollapsed==='false'"),"tenant expanded")
                 checks+=1
                 print("TENANT_RESPONSIVE_PASS",who,w,flush=True)
+            for w,h in [(1920,1080),(2560,1440)]:
+                viewport(w,h,False)
+                wait(lambda:js("return !!document.querySelector('.fmr-dashboard__sidebar-toggle')"),"wide desktop navigation")
+                js("window.scrollTo(0,0)")
+                geometry(w,who+" wide desktop")
+                capture(who+"-"+str(w)+"x"+str(h))
+                wide_checks+=1
             for boundary in (1157,1158,1280,1366):
                 viewport(boundary,800,False)
                 geometry(boundary,who+" action boundary")
@@ -560,7 +649,50 @@ def run():
             wait(lambda:js("return !!document.querySelector(arguments[0])",selector),"tenant record visible")
             capture_record_preview(js,cdp,preview_dir,"register-"+who+"-390",selector)
             logout()
-        assert checks==36
+        # Exercise the existing-account recipient flow only after legacy
+        # directory and responsive assertions, without changing their fixtures.
+        viewport(390,844,True)
+        login("foreign")
+        click("Accept organization invitation")
+        field("acceptInvitationId")
+        fill("acceptInvitationId",fixture["acceptance"]["invitationId"])
+        fill("acceptInvitationCredential",fixture["acceptance"]["secret"])
+        geometry(390,"invitation acceptance")
+        click("Submit invitation acceptance")
+        text_present("Invitation accepted. Your membership is pending Administrator approval.")
+        text_present("Organization "+fixture["foreign"]["organizationId"])
+        assert js("return location.pathname==='/fleet-manager' && !document.querySelector('[name=acceptInvitationCredential]')")
+        logout()
+        # New employee registration is exercised without an existing session.
+        wait(lambda:js("return [...document.querySelectorAll('a')].some(a=>a.textContent.trim()==='Register with an invitation')"),"registration available")
+        command("/url",{"url":origin+"/create-account"})
+        field("invitationId")
+        assert js("return !sessionStorage.getItem('token')")
+        for w,h,mobile in [(320,568,True),(390,844,True),(1280,800,False)]:
+            viewport(w,h,mobile)
+            assert js("return document.documentElement.scrollWidth<=document.documentElement.clientWidth+1"),("registration width",w)
+        viewport(390,844,True)
+        for n,v in {"invitationId":fixture["registration"]["invitationId"],"secret":fixture["registration"]["secret"],"firstname":"New","lastname":"Employee","password":fixture["password"],"confirmation":fixture["password"]}.items():
+            fill(n,v)
+        click("Register invited account")
+        text_present("Your account and membership are pending identity verification and Administrator approval.")
+        assert js("return !sessionStorage.getItem('token') && !document.querySelector('[name=secret]') && !document.querySelector('[name=password]')")
+        # A separate pending account uses the trusted test harness challenge.
+        # Preserve the original browser-registered account's pending state.
+        command("/url",{"url":origin+"/verify-account"})
+        field("verificationReference")
+        assert js("return !sessionStorage.getItem('token')")
+        for w,h,mobile in [(320,568,True),(390,844,True),(1280,800,False)]:
+            viewport(w,h,mobile)
+            assert js("return document.documentElement.scrollWidth<=document.documentElement.clientWidth+1"),("verification width",w)
+        viewport(390,844,True)
+        fill("verificationReference",fixture["verification"]["challengeId"])
+        fill("verificationCredential",fixture["verification"]["secret"])
+        click("Verify employee account")
+        text_present("Your identity is verified. Your organization membership is still pending Administrator approval.")
+        assert js("return !sessionStorage.getItem('token') && !document.querySelector('[name=verificationCredential]')")
+        assert checks==36 and wide_checks==8
+        print("TENANT_WIDE_RESPONSIVE_PASS",wide_checks,flush=True)
         print("TENANT_RESPONSIVE_CHECKS_PASSED 36",flush=True)
         print("TENANT_BROWSER_WORKFLOW_PASSED",flush=True)
     finally:

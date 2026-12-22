@@ -147,3 +147,13 @@
 .fmr-admin .fmr-data-table--records td[data-column="status"] .fmr-status-badge { gap:4px; padding-inline:6px; }
 .fmr-admin .fmr-data-table--records td[data-column="status"] .fmr-status-badge__dot { width:6px; height:6px; }
 .fmr-admin .fmr-data-table--records td[data-column="status"] .fmr-status-badge__text { white-space:nowrap; }
+
+/* Avoid compressed cards at laptop widths; expand only when space permits. */
+.fmr-admin .fmr-admin__overview .fmr-admin__stats {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));
+}
+.fmr-admin .fmr-admin__overview .fmr-stat-card { padding:clamp(16px,2vw,24px); }
+@container dashboard-content (min-width:75rem) {
+  .fmr-admin .fmr-admin__overview .fmr-admin__status-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .fmr-admin .fmr-admin__overview .fmr-admin__role-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
