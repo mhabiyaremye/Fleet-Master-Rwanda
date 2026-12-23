@@ -1,0 +1,207 @@
+"use strict";
+// Candidate exercises actual application primitives against only the verified CI container.
+const assert = require("node:assert/strict");
+const { Pool } = require("pg");
+const { randomUUID, randomBytes } = require("node:crypto");
+const { execFileSync } = require("node:child_process");
+
+const env = process.env;
+const port = Number(env.C5_TEST_PORT);
+const container = env.POSTGRES_CONTAINER_ID;
+if (env.CI !== "true" || env.RUN_ADM06D2C5_INTEGRATION !== "1" ||
+    env.NODE_ENV === "production" || env.DATABASE_URL ||
+    !/^[a-f0-9]{12,64}$/.test(container ?? "") ||
+    !/^\d+$/.test(env.C5_TEST_PORT ?? "") || !Number.isInteger(port) || port < 1 || port > 65535) {
+  throw Error("Disposable C5 enforcement witness only");
+}
+const mapped = execFileSync("docker", ["port", container, "5432/tcp"], {encoding:"utf8", timeout:10000}).trim().split(/\r?\n/);
+assert.ok(mapped.length && mapped.every(x => x.endsWith(":" + port)), "Wrong disposable port");
+const systemId = execFileSync("docker", ["exec", container, "psql", "-X", "-qAt", "-U", "postgres", "-d",
+  "fleet_master_assignment_test", "-v", "ON_ERROR_STOP=1", "-c", "SELECT system_identifier::text FROM pg_control_system()"],
+  {encoding:"utf8", timeout:10000}).trim();
+const pool = new Pool({host:"127.0.0.1", port, database:"fleet_master_assignment_test", user:"postgres",
+  password:"ci_only_bootstrap_password", ssl:false, max:5, connectionTimeoutMillis:3000, query_timeout:17000});
+
+Object.assign(env,{FMR_C5_ENFORCEMENT:"1",TENANT_ONLY_MODE:"true",DB_HOST:"127.0.0.1",db_host:"127.0.0.1",
+  DB_NAME:"fleet_master_assignment_test",db_name:"fleet_master_assignment_test",DB_PORT:String(port),db_port:String(port),
+  DB_USER:"fleet_master_c5_runtime_ci",db_user:"fleet_master_c5_runtime_ci",
+  DB_PASSWORD:"ci_only_c5_runtime_password",db_password:"ci_only_c5_runtime_password",DB_SSL_MODE:"disable"});
+const runtime=require("../src/config/database.js");
+const {candidateEnabled}=require("../src/config/privileged-mfa-candidate.js");
+const {issueOpaqueSession,readOpaqueSession,revokeOpaqueSession}=require("../src/modules/auth/opaque-session.repository.js");
+const {generateSessionCredential,digestSessionCredential}=require("../src/modules/auth/session-credential.js");
+const {deriveCsrfToken}=require("../src/modules/auth/session-csrf.js");
+const {createOpaqueProtectedRequest}=require("../src/middleware/opaque-protected-request.js");
+const {withOpaqueTenantTransaction}=require("../src/middleware/opaque-tenant-transaction.js");
+const {TenantAccessDenied}=require("../src/middleware/tenant-transaction.js");
+const {login}=require("../src/modules/auth/auth.service.js");
+const {tenantLogin}=require("../src/modules/auth/tenant-login.service.js");
+const {createOrganizationSession}=require("../src/modules/auth/organization-session.js");
+const {verifyTenantToken}=require("../src/middleware/tenant-authentication.js");
+const {resolveOrganizationContext}=require("../src/middleware/organization-context.js");
+const {authenticateUser,authorizeRoles}=require("../src/middleware/authentication.js");
+const jwt=require("jsonwebtoken");
+const roles=["admin","Fleet Manager","Finance Manager","Driver"];
+const origin="https://fleet.example.test",csrfKey=randomBytes(32);
+async function one(client,sql,values=[]){
+  const r=await client.query(sql,values);assert.equal(r.rowCount,1);return r.rows[0];
+}
+async function seed(role,assured=false){
+  const c=await pool.connect();
+  try{
+    await c.query("BEGIN");
+    const f={role,sid:randomUUID(),version:randomUUID(),credential:generateSessionCredential(),
+      op:randomUUID(),claim:randomBytes(32),challenge:randomBytes(32),cred:randomBytes(32),
+      email:randomUUID()+"@example.invalid",hash:"inert-c5-"+randomUUID()};
+    f.digest=digestSessionCredential(f.credential);
+    f.uid=(await one(c,"INSERT INTO public.users(email,password,role,status) VALUES($1,$2,'Driver','approved') RETURNING id",[f.email,f.hash])).id;
+    f.org=(await one(c,"INSERT INTO public.organizations(display_name,slug,status) VALUES('C5 candidate witness',$1,'active') RETURNING organization_id",[randomUUID()])).organization_id;
+    f.member=(await one(c,"INSERT INTO public.organization_memberships(organization_id,user_id,role,status,employee_id) VALUES($1,$2,$3,'approved',$4) RETURNING membership_id",[f.org,f.uid,role,randomUUID()])).membership_id;
+    if(assured){
+      f.key=(await one(c,"INSERT INTO fmr_mfa.credential(user_id,credential_id,public_key,sign_count) VALUES($1,$2,decode(repeat('42',91),'hex'),1) RETURNING sha256(public_key) AS key_digest",[f.uid,f.cred])).key_digest;
+      await c.query("INSERT INTO fmr_mfa.preauth_operation(operation_id,token_digest,challenge_digest,user_id,organization_id,membership_id,role,credential_id,key_digest,generations,created_at,expires_at,claimed_at,claim_digest) "+
+        "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,fmr_mfa.enrollment_generations($4,$6,$5),clock_timestamp()-interval '1 second',clock_timestamp()+interval '119 seconds',clock_timestamp()-interval '500 milliseconds',$10)",
+        [f.op,randomBytes(32),f.challenge,f.uid,f.org,f.member,role,f.cred,f.key,f.claim]);
+      await c.query("SET SESSION AUTHORIZATION fleet_master_preauth_final_ci");
+      assert.equal((await one(c,"SELECT fmr_mfa.finalize_preauth($1,$2,$3,$4,$5,1,2,$6,$7,$8) AS accepted",
+        [f.op,f.claim,f.challenge,f.cred,f.key,f.sid,f.version,f.digest])).accepted,true);
+      await c.query("RESET SESSION AUTHORIZATION");
+    }
+    await c.query("COMMIT");return f;
+  }finally{await c.query("ROLLBACK").catch(()=>{});c.release(true);}
+}
+const issue=(f,extra={})=>issueOpaqueSession(runtime,{mode:"tenant",verifiedUserId:f.uid,verifiedPasswordHash:f.hash,organizationId:f.org,...extra});
+const read=(credential,extra={})=>readOpaqueSession(runtime,{mode:"tenant",credential,...extra});
+const insert="WITH tick AS MATERIALIZED (SELECT clock_timestamp() AS t) INSERT INTO public.user_sessions(id,user_id,organization_id,membership_id,credential_kind,token_digest,session_version,created_at,last_activity_at,expires_at) SELECT $1,$2,$3,$4,'opaque_v1',$5,$6,t,t,t+interval '8 hours' FROM tick";
+async function preflight(credential,version,{method="POST",csrf=true,allowed=roles,mode="tenant"}={}){
+  const headers={cookie:"__Host-fmr_session="+credential,"x-fmr-session-version":version};
+  if(method!=="GET")Object.assign(headers,{origin,"x-fmr-request":"1","x-fmr-csrf":csrf?deriveCsrfToken(credential,csrfKey):"invalid"});
+  const req={headers,rawHeaders:Object.entries(headers).flat(),secure:true,method};
+  const res={code:0,set(){return this;},status(code){this.code=code;return this;},json(){return this;},end(){return this;}};
+  let next=false;
+  await createOpaqueProtectedRequest({pool:runtime,mode,expectedOrigin:origin,csrfKey})(allowed)(req,res,()=>{next=true;});
+  return {next,code:res.code,access:req.opaqueAccess};
+}
+const business=(access,work,effect="write")=>withOpaqueTenantTransaction(runtime,access,{allowedRoles:roles,touch:effect==="write",effect},work);
+const vehicle=async org=>(await one(pool,"INSERT INTO public.vehicles(plate_number,make,model,year,organization_id) VALUES($1,'Synthetic','Test',2022,$2) RETURNING vehicle_id",["C"+randomBytes(5).toString("hex"),org])).vehicle_id;
+async function main(){
+  assert.ok(/^\d+$/.test(systemId));
+  assert.equal((await one(pool,"SELECT system_identifier::text AS id FROM pg_control_system()")).id,systemId);
+  assert.equal((await one(runtime,"SELECT current_database() AS name, session_user AS role")).role,"fleet_master_c5_runtime_ci");
+  assert.equal(candidateEnabled(),true);
+  const oldNodeEnv=env.NODE_ENV;
+  env.NODE_ENV="production";
+  try{assert.throws(candidateEnabled,/Invalid disposable/);}finally{if(oldNodeEnv===undefined)delete env.NODE_ENV;else env.NODE_ENV=oldNodeEnv;}
+  // A valid Driver remains usable. Password-only privileged requests cannot
+  // rotate that source or return a session, even for the same account.
+  const driver=await seed("Driver"),issued=await issue(driver);
+  assert.ok(issued);assert.equal(issued.session.role,"Driver");
+  assert.equal((await read(issued.credential)).role,"Driver");
+  assert.equal(await issue(driver,{verifiedPasswordHash:"wrong"}),null);
+  assert.equal(await issue(driver,{mode:"legacy",organizationId:null}),null);
+  assert.equal(await read(issued.credential,{mode:"legacy"}),null);
+  const privilegedOrg=(await one(pool,"INSERT INTO public.organizations(display_name,slug,status) VALUES('C5 switch',$1,'active') RETURNING organization_id",[randomUUID()])).organization_id;
+  await pool.query("INSERT INTO public.organization_memberships(organization_id,user_id,role,status,employee_id) VALUES($1,$2,'admin','approved',$3)",[privilegedOrg,driver.uid,randomUUID()]);
+  assert.equal(await issue(driver,{organizationId:privilegedOrg,previousCredential:issued.credential,previousVersion:issued.session.sessionVersion}),null);
+  assert.ok(await read(issued.credential));
+  for(const role of roles.slice(0,3)){
+    const f=await seed(role);
+    assert.equal(await issue(f),null);
+    await assert.rejects(runtime.query(insert,[f.sid,f.uid,f.org,f.member,f.digest,f.version]),{code:"P4095"});
+  }
+  await assert.rejects(runtime.query("INSERT INTO public.user_sessions(id,user_id,expires_at) VALUES($1,$2,clock_timestamp()+interval '8 hours')",[randomUUID(),driver.uid]),{code:"P4095"});
+  assert.equal((await login({email:driver.email,password:"inert"})).status,401);
+  assert.equal((await tenantLogin({email:driver.email,password:"inert",organizationId:driver.org})).status,401);
+  const never={query(){throw Error("Legacy query must not run");}};
+  assert.equal(await createOrganizationSession(never,{verifiedUserId:driver.uid,organizationId:driver.org}),null);
+  const identity={userId:driver.uid,sid:issued.session.sid};
+  assert.equal(await resolveOrganizationContext(never,identity,driver.org),null);
+  const token=jwt.sign({...identity,organizationId:driver.org},"synthetic",{algorithm:"HS256",audience:"fleet-master-tenant",issuer:"fleet-master",expiresIn:"8h"});
+  assert.equal(verifyTenantToken(token,"synthetic"),null);
+  const resp={status(code){this.code=code;return this;},json(){return this;}};
+  await authenticateUser({headers:{authorization:"Bearer "+token}},resp,()=>assert.fail("Legacy JWT accepted"));assert.equal(resp.code,401);
+  authorizeRoles("admin")({user:{role:"admin"}},resp,()=>assert.fail("Legacy role accepted"));assert.equal(resp.code,403);
+  assert.equal((await one(pool,"SELECT count(*)::int AS n FROM public.user_sessions WHERE credential_kind='legacy_jwt' AND revoked_at IS NULL")).n,0);
+  console.log("ADM06D2C5_PASSWORD_AND_LEGACY_ISSUANCE_DENIED_VERIFIED");
+
+  // Driver promotion cannot reinterpret a password-only session as MFA.
+  const dg=await preflight(issued.credential,issued.session.sessionVersion);
+  assert.ok(dg.next);
+  await pool.query("UPDATE public.organization_memberships SET role='admin' WHERE membership_id=$1",[driver.member]);
+  assert.equal(await read(issued.credential),null);
+  assert.equal((await preflight(issued.credential,issued.session.sessionVersion)).next,false);
+  await assert.rejects(business(dg.access,()=>assert.fail("Promoted Driver authorized")),TenantAccessDenied);
+  console.log("ADM06D2C5_UNASSURED_PROMOTION_DENIED_VERIFIED");
+
+  // C4 finalization uses synthetic trusted evidence, not a browser proof.
+  // The resulting exact opaque credential must pass real request/transaction
+  // boundary for every privileged role; verify real RLS and committed effects.
+  const foreignId=await vehicle(privilegedOrg);
+  for(const role of roles.slice(0,3)){
+    const f=await seed(role,true),ownId=await vehicle(f.org);
+    const session=await read(f.credential);
+    assert.equal(session.role,role);assert.equal(session.sid,f.sid);assert.equal(session.sessionVersion,f.version);
+    assert.equal(await read(f.credential,{expectedVersion:randomUUID()}),null);
+    assert.equal((await preflight(f.credential,f.version,{csrf:false})).next,false);
+    assert.equal((await preflight(f.credential,randomUUID())).next,false);
+    assert.equal((await preflight(f.credential,f.version,{allowed:["Driver"]})).next,false);
+    const g=await preflight(f.credential,f.version,{method:"GET"});
+    assert.ok(g.next);assert.equal(JSON.stringify(g.access).includes(f.credential),false);
+    await business(g.access,async(client,context)=>{
+      assert.equal(context.role,role);
+      assert.deepEqual((await client.query("SELECT vehicle_id FROM public.vehicles WHERE vehicle_id=ANY($1::int[]) ORDER BY vehicle_id",[[ownId,foreignId]])).rows,[{vehicle_id:ownId}]);
+    },"read");
+    await assert.rejects(business(g.access,()=>assert.fail("Grant replay"),"read"),TenantAccessDenied);
+    if(role==="Fleet Manager"){
+      const w=await preflight(f.credential,f.version);assert.ok(w.next);
+      await business(w.access,async(client,context)=>{
+        assert.equal((await client.query("UPDATE public.vehicles SET make='Foreign denied' WHERE vehicle_id=$1",[foreignId])).rowCount,0);
+        assert.equal((await client.query("UPDATE public.vehicles SET make='Committed' WHERE vehicle_id=$1 AND organization_id=$2",[ownId,context.organizationId])).rowCount,1);
+      });
+      assert.equal((await one(pool,"SELECT make FROM public.vehicles WHERE vehicle_id=$1",[ownId])).make,"Committed");
+      assert.equal((await one(pool,"SELECT make FROM public.vehicles WHERE vehicle_id=$1",[foreignId])).make,"Synthetic");
+      // Inject a same-transaction invalidation after actual business SQL.
+      // Fixture-owned trigger cannot be called by a runtime login and is
+      // removed in finally. Both the effect and invalidation must roll back.
+      assert.match(f.sid,/^[a-f0-9-]{36}$/);
+      assert.ok(Number.isInteger(ownId)&&ownId>0);
+      await pool.query(`CREATE FUNCTION fmr_mfa.c5_test_revoke_vehicle() RETURNS trigger
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
+        BEGIN
+          IF current_database()<>'fleet_master_assignment_test' THEN RAISE EXCEPTION 'Disposable test only'; END IF;
+          IF NEW.vehicle_id=${ownId} AND NEW.make='Invalidate C5' THEN
+            UPDATE public.user_sessions SET revoked_at=clock_timestamp(),revocation_reason='user_logout' WHERE id='${f.sid}'::uuid;
+          END IF;
+          RETURN NEW;
+        END $fn$;
+        REVOKE ALL ON FUNCTION fmr_mfa.c5_test_revoke_vehicle() FROM PUBLIC;
+        CREATE TRIGGER c5_test_revoke_vehicle AFTER UPDATE ON public.vehicles
+          FOR EACH ROW EXECUTE FUNCTION fmr_mfa.c5_test_revoke_vehicle();`);
+      try{
+        const w2=await preflight(f.credential,f.version);assert.ok(w2.next);
+        await assert.rejects(business(w2.access,async(client)=>{
+          assert.equal((await client.query("UPDATE public.vehicles SET make='Invalidate C5' WHERE vehicle_id=$1",[ownId])).rowCount,1);
+        }),TenantAccessDenied);
+        assert.equal((await one(pool,"SELECT make FROM public.vehicles WHERE vehicle_id=$1",[ownId])).make,"Committed");
+        assert.ok(await read(f.credential));
+        console.log("ADM06D2C5_ACTUAL_POST_EFFECT_RECHECK_ROLLBACK_VERIFIED");
+      }finally{
+        await pool.query("DROP TRIGGER c5_test_revoke_vehicle ON public.vehicles; DROP FUNCTION fmr_mfa.c5_test_revoke_vehicle()");
+      }
+    }
+    const stale=await preflight(f.credential,f.version);assert.ok(stale.next);
+    // Authority ABA after preflight cannot grant a business effect.
+    await pool.query("UPDATE public.organization_memberships SET role='Driver' WHERE membership_id=$1",[f.member]);
+    await pool.query("UPDATE public.organization_memberships SET role=$1 WHERE membership_id=$2",[role,f.member]);
+    assert.equal(await read(f.credential),null);
+    await assert.rejects(business(stale.access,()=>assert.fail("Restored authority granted")),TenantAccessDenied);
+    assert.equal(await revokeOpaqueSession(runtime,{mode:"tenant",credential:f.credential,expectedVersion:f.version}),true);
+  }
+  console.log("ADM06D2C5_ASSURED_ACTUAL_TRANSACTION_RLS_VERIFIED");
+  console.log("ADM06D2C5_CREDENTIAL_CSRF_REPLAY_AUTHORITY_DENIAL_VERIFIED");
+  await assert.rejects(runtime.query("SELECT * FROM fmr_mfa.preauth_session_assurance"),{code:"42501"});
+  await assert.rejects(runtime.query("SELECT * FROM fmr_mfa.c5_transaction_witness"),{code:"42501"});
+  console.log("ADM06D2C5_PRIVATE_DATA_BOUNDARY_VERIFIED");
+}
+main().catch(e=>{console.error("C5 enforcement witness failed:",e.stack);process.exitCode=1;})
+  .finally(()=>Promise.all([runtime.end(),pool.end()]));

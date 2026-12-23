@@ -1,4 +1,5 @@
 "use strict";
+const { candidateEnabled } = require("../../config/privileged-mfa-candidate.js");
 const jwt=require("jsonwebtoken");
 const {assertTenantRuntime}=require("../../config/tenant-runtime-guard.js");
 const pool=require("../../config/database.js");
@@ -7,6 +8,7 @@ const {createOrganizationSession}=require("./organization-session.js");
 const {validOrganizationId}=require("../../middleware/organization-context.js");
 const {audience,issuer}=require("../../middleware/tenant-authentication.js");
 async function tenantLogin({email,password,organizationId,deviceInfo=null}={}){
+  if(candidateEnabled())return invalidCredentials();
  if(!validOrganizationId(organizationId))return invalidInput();
  await assertTenantRuntime(pool);
  const verified=await verifyCredentials({email,password});

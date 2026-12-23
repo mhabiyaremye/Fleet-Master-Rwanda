@@ -1,8 +1,10 @@
 "use strict";
+const { candidateEnabled } = require("../config/privileged-mfa-candidate.js");
 const jwt=require("jsonwebtoken");
 const {validOrganizationId}=require("./organization-context.js");
 const audience="fleet-master-tenant",issuer="fleet-master";
 function verifyTenantToken(token,secret){
+  if(candidateEnabled())return null;
  try{
   const c=jwt.verify(token,secret,{algorithms:["HS256"],audience,issuer});
   if(!Number.isSafeInteger(c.userId)||c.userId<1||c.userId>2147483647||typeof c.sid!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(c.sid)||!validOrganizationId(c.organizationId)||!Number.isSafeInteger(c.exp))return null;

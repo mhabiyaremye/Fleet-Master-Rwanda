@@ -1,4 +1,5 @@
 "use strict";
+const { candidateEnabled, lockCandidateAssurance } = require("../config/privileged-mfa-candidate.js");
 const { consumeOpaqueTransactionGrant } = require("./opaque-protected-request.js");
 const { enterRestrictedOperationalRole, TenantAccessDenied } = require("./tenant-transaction.js");
 const { assertTenantRuntime } = require("../config/tenant-runtime-guard.js");
@@ -22,7 +23,7 @@ const validTime="s.revoked_at IS NULL AND s.created_at<=tick.instant AND s.last_
 const binding="s.id=$1 AND s.user_id=$2 AND s.organization_id=$3 AND s.membership_id=$4 AND s.session_version=$5 AND s.credential_kind='opaque_v1'";
 const parameters=access=>[access.identity.sid,access.identity.userId,access.organizationId,access.membershipId,access.sessionVersion];
 
-async function lockAuthority(client,access) {
+async function lockAuthority(client,access,proof) {
   // Same lock ordering as the opaque session repository: account, membership/
   // organization, then session. Revocation and authority changes serialize.
   const account=await client.query("SELECT id FROM public.users WHERE id=$1 AND status='approved' FOR SHARE",[access.identity.userId]);
@@ -34,7 +35,10 @@ async function lockAuthority(client,access) {
       AND m.status='approved' AND o.status='active' FOR SHARE OF m,o`,
     [access.identity.userId,access.organizationId,access.membershipId]);
   if(!member || member.role!==access.role || typeof member.employee_id!=="string" || !member.employee_id.trim())throw new TenantAccessDenied();
-  const session=await client.query(`SELECT s.id FROM public.user_sessions s WHERE ${binding} FOR UPDATE`,parameters(access));
+  if(proof && !await lockCandidateAssurance(client,{sid:access.identity.sid,version:access.sessionVersion,digest:proof.digest,
+    userId:access.identity.userId,organizationId:access.organizationId,membershipId:access.membershipId,role:access.role}))throw new TenantAccessDenied();
+  const session=await client.query(`SELECT s.id FROM public.user_sessions s WHERE ${binding}${proof?" AND s.token_digest=$6":""} FOR UPDATE`,
+    proof?[...parameters(access),proof.digest]:parameters(access));
   if(session.rowCount!==1)throw new TenantAccessDenied();
   return Object.freeze({organizationId:access.organizationId,membershipId:access.membershipId,
     userId:access.identity.userId,employeeId:member.employee_id,role:member.role});
@@ -58,10 +62,13 @@ async function verifyTime(client,access,touch) {
  * must not reset roles or transaction control. This is not an arbitrary SQL sandbox.
  * Role-change rotation, MFA/step-up and route classification remain gates. */
 async function withOpaqueTenantTransaction(pool,access,{allowedRoles,touch,effect}={},work) {
+  const candidate=candidateEnabled();
   if(process.env.TENANT_ONLY_MODE!=="true" || !validGrant(access) ||
     !Array.isArray(allowedRoles) || !allowedRoles.length || !allowedRoles.every(role=>roles.has(role)) ||
-    !allowedRoles.includes(access.role) || typeof touch!=="boolean" || typeof work!=="function" ||
-    !consumeOpaqueTransactionGrant(access,pool,effect))throw new TenantAccessDenied();
+    !allowedRoles.includes(access.role) || typeof touch!=="boolean" || typeof work!=="function")throw new TenantAccessDenied();
+  const grant=consumeOpaqueTransactionGrant(access,pool,effect,candidate);
+  if(!grant)throw new TenantAccessDenied();
+  const proof=candidate?grant:null;
   let client,begun=false,destroy=false,committing=false;
   try {
     client=await pool.connect();
@@ -72,7 +79,7 @@ async function withOpaqueTenantTransaction(pool,access,{allowedRoles,touch,effec
     await assertTenantRuntime(client);
     const initial=await scope(client);
     if(!initial||initial.organization_id||initial.membership_id){destroy=true;throw Error("Contaminated tenant context");}
-    const context=await lockAuthority(client,access);
+    const context=await lockAuthority(client,access,proof);
     await verifyTime(client,access,false);
     await client.query("SELECT set_config('fmr.organization_id',$1,true),set_config('fmr.membership_id',$2,true)",[context.organizationId,context.membershipId]);
     await enterRestrictedOperationalRole(client,effect);
@@ -87,7 +94,7 @@ async function withOpaqueTenantTransaction(pool,access,{allowedRoles,touch,effec
       destroy=true;throw Error("Tenant scope changed");
     }
     // Authority locks are retained; recheck current fields and time at commit.
-    const current=await lockAuthority(client,access);
+    const current=await lockAuthority(client,access,proof);
     if(current.employeeId!==context.employeeId)throw new TenantAccessDenied();
     await verifyTime(client,access,touch);
     committing=true;

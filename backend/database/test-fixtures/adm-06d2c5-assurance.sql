@@ -37,7 +37,7 @@ CREATE FUNCTION fmr_mfa.check_session_assurance(
  RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
  WITH tick AS MATERIALIZED(SELECT clock_timestamp() AS t)
  SELECT CASE WHEN current_database()='fleet_master_assignment_test'
- AND session_user='fleet_master_preauth_assurance_ci'
+ AND session_user IN ('fleet_master_preauth_assurance_ci','fleet_master_c5_runtime_ci')
  AND p_sid IS NOT NULL AND p_version IS NOT NULL AND p_digest IS NOT NULL AND octet_length(p_digest)=32
  AND p_uid>0 AND p_org>0 AND p_member>0 AND p_role IN ('admin','Fleet Manager','Finance Manager')
  THEN EXISTS(

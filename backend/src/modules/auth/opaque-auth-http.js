@@ -1,4 +1,5 @@
 "use strict";
+const { candidateEnabled } = require("../../config/privileged-mfa-candidate.js");
 const { Router } = require("express");
 const { SESSION_COOKIE_NAME, MAX_SESSION_AGE_SECONDS, readSessionCookie, serializeSessionCookie, clearSessionCookie } = require("./session-cookie.js");
 const { isCanonicalHttpsOrigin, deriveCsrfToken, verifyCsrfToken } = require("./session-csrf.js");
@@ -39,6 +40,8 @@ function createOpaqueAuthHandlers({pool,mode,expectedOrigin,csrfKey,verifyLogin,
       if(!verifyCsrfToken(req.headers["x-fmr-csrf"],previous,key))return forbidden(res);
     }
     try {
+      const candidate=candidateEnabled();
+      if(candidate && mode!=="tenant")return fail(res,401,"INVALID_CREDENTIALS","Invalid email or password.");
       // Dependency must implement admission, password validation and MFA before activation.
       const verified=await verifyLogin({email:input.email,password:input.password,organizationId:mode==="tenant"?input.organizationId:null});
       if(!verified?.user){
@@ -55,6 +58,7 @@ function createOpaqueAuthHandlers({pool,mode,expectedOrigin,csrfKey,verifyLogin,
         previousCredential:previous,previousVersion});
       if(!issued)return fail(res,401,"INVALID_CREDENTIALS","Invalid email or password.");
       if(issued.conflict===true)return changed(res);
+      if(candidate && issued.session?.role!=="Driver")return fail(res,401,"INVALID_CREDENTIALS","Invalid email or password.");
       const payload=body(issued.session,issued.credential);
       const remaining=Math.min(MAX_SESSION_AGE_SECONDS,Math.floor((Date.parse(issued.session.expiresAt)-Date.now())/1000));
       res.set("Set-Cookie",serializeSessionCookie(issued.credential,remaining));
@@ -66,6 +70,7 @@ function createOpaqueAuthHandlers({pool,mode,expectedOrigin,csrfKey,verifyLogin,
     const credential=readSessionCookie(req.headers.cookie);
     if(!credential)return invalidSession(res);
     try {
+      if(candidateEnabled() && mode!=="tenant")return invalidSession(res);
       // Bootstrap is non-touching: polling must not keep idle tabs alive.
       const session=await repository.readOpaqueSession(pool,{mode,credential,touch:false});
       if(!session)return invalidSession(res);

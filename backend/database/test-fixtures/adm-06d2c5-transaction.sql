@@ -75,7 +75,7 @@ CREATE FUNCTION fmr_mfa.lock_c5_session_assurance(
  RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
 DECLARE op uuid;
 BEGIN
- IF current_database()<>'fleet_master_assignment_test' OR session_user<>'fleet_master_preauth_assurance_ci'
+ IF current_database()<>'fleet_master_assignment_test' OR session_user NOT IN ('fleet_master_preauth_assurance_ci','fleet_master_c5_runtime_ci')
  OR current_setting('transaction_isolation')<>'read committed'
  OR p_sid IS NULL OR p_version IS NULL OR p_digest IS NULL OR octet_length(p_digest)<>32
  OR p_uid IS NULL OR p_uid<=0 OR p_org IS NULL OR p_org<=0 OR p_member IS NULL OR p_member<=0

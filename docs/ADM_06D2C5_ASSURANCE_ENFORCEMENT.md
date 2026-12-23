@@ -118,3 +118,41 @@ direct issuance, role/tenant switch, recovery, legacy JWT and every HTTP,
 service and definer consumer (including membership/audit/onboarding), real
 browser cookie/CSRF, negative mutation controls and final C6 exact-head review.
 B5 NO-GO and AUTH14 remain open. Qualification pending exact-head CI.
+
+
+## C5.3A — actual application candidate boundary (23 December 2026)
+
+Starting qualified C5.2 head `469eb0b903c52c648206a68d463009eac2182d62`;
+Backend CI 51280064166, Frontend CI 51280064185. Scope remains Phase 1.
+- Explicit disposable-only candidate configuration; an invalid explicit flag fails
+  closed. Ordinary execution without the flag retains baseline behavior.
+- Password-only issuance is limited to current approved tenant Drivers, before
+  any source rotation. Global/tenant legacy JWT issuance and verification and
+  legacy opaque authorization are denied in this mode. A disposable database
+  trigger independently rejects new legacy/global and password-only privileged
+  sessions; existing legacy JWT rows are revoked only in the throwaway database.
+- A dedicated synthetic CI runtime has equivalent baseline public column grants,
+  restricted operational role membership and exactly one new MFA routine
+  capability, the locked boolean predicate. Existing general runtime grants
+  are unchanged. The C4 definer is the only privileged issuance exception.
+- The actual opaque session repository checks the locked predicate after account
+  and membership locks and before the session lock. Actual opaque preflight
+  stores the exact credential digest privately in a one-use grant. The actual
+  tenant business helper checks digest, authority, assurance and time before
+  entering the restricted RLS role and rechecks before actual COMMIT. No raw
+  credential or digest is exposed in the request access projection.
+- CI witnesses Driver issuance, role/tenant switch denial, direct SQL and JWT
+  denial, privileged candidate reads for all three privileged roles, CSRF,
+  version, role and grant replay rejection, actual scoped vehicle read and
+  Fleet Manager write, authority ABA denial, post-effect invalidation and rollback
+  via a temporary disposable trigger, and no direct MFA data access.
+
+This is not live activation. The positive privileged sessions are constructed
+with real C4 SQL finalization and synthetic trusted assertion evidence, not
+a new real browser assertion to actual business route. The application
+primitives remain unmounted. Complete route inventory, actual HTTP/browser
+flow, membership/audit/onboarding definer conversion, recovery/step-up,
+contention/commit fault injection in actual application transactions, and
+C6 final review remain mandatory. No production migration, dependency
+change, hosted deployment or existing general runtime grant change.
+B5 NO-GO and AUTH14 remain open; exact-head candidate CI pending.

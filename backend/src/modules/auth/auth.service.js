@@ -1,4 +1,5 @@
 "use strict";
+const { candidateEnabled } = require("../../config/privileged-mfa-candidate.js");
 
 const { randomUUID } = require("node:crypto");
 const bcrypt = require("bcryptjs");
@@ -135,6 +136,7 @@ const passwordMatches = await verifyLoginPassword(
   return {user};
 }
 async function login({email,password,deviceInfo}={}) {
+  if(candidateEnabled())return invalidCredentials();
   const verified=await verifyCredentials({email,password});
   if(!verified.user)return verified;
   const {user}=verified;
