@@ -260,3 +260,46 @@ No route activation, production migrations, general runtime privileges,
 hosted deployment, merge or B5 change. Production network deadlines,
 safe recovery of retained leases under real replica uncertainty, and C5
 consumer enforcement remain separate unresolved release concerns.
+
+## Combined worker-loss and rotation exact-head verification
+
+Backend CI run 51256715995 (job 158328846250) and Frontend CI run
+51256715996 (job 158328846406) passed at
+9dc3a47e4982fec712430b2d426258fe3316a77e.
+Independent raw logs confirmed 671 backend and 266 frontend tests passed
+(937 total), zero failures, cancelled, skipped or TODO; all 53 mandatory
+negative-control executions and 25 distinct C4 verification markers,
+including both AUTH_PROCESS_LOSS and ROTATION_PROCESS_LOSS. Chromium
+responsive checks also passed. No production permission or route was changed.
+
+## Exact runtime completion routine-inventory candidate
+
+The setup-time audit requires that each dedicated completion executor can
+execute only its intended fmr_mfa routine. The service connection guard
+previously checked the required routine, the opposite completion routine,
+effective identity, inheritance and relation privileges, but did not reject
+a grant of a third fmr_mfa routine after installation.
+
+Check the complete effective executable routine inventory in fmr_mfa at
+both finalization and read-only reconciliation, retaining all existing checks.
+Exercise real disposable PostgreSQL privilege drift by temporarily granting
+the existing unrelated claim-identity routine to each dedicated executor
+separately, verifying the changed capability and restoring it in a finally
+block. The fixture uses the existing disposable bootstrap administrator,
+never the general runtime role, and requires the grant to be absent before
+and after mutation. The unexpected function is not invoked.
+
+The genuine browser assertion finalizer-drift case requires generic unavailable,
+no finalizer invocation, no new session or counter change, unconsumed claimed
+operation, no receipt or assurance, no cookie and old-claim replay denial.
+The reconciliation-drift case loses the acknowledgment of a real commit,
+requires the runtime guard to reject reconciliation before invoking its
+routine, preserves the exact durable committed outcome and denies cookie
+delivery and replay. A positive committed-acknowledgment-loss case after
+revocation confirms the baseline capabilities work again.
+
+Mandatory CI marker: ADM06D2C4_RUNTIME_ROUTINE_DRIFT_DENIED_VERIFIED.
+Exact-head CI is pending. This is a scoped fmr_mfa capability check, not a
+full cluster privilege assessment. Temporary test mutations restore the
+original grants; no production permission, live route, release gate or B5
+change.

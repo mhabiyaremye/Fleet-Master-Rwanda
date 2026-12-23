@@ -22,11 +22,12 @@ async function assertCapability(c,read){
  "has_schema_privilege(current_user,'public','CREATE') public_create,has_schema_privilege(current_user,'fmr_mfa','CREATE') mfa_create,"+
  "has_database_privilege(current_user,current_database(),'CREATE') database_create,"+
  "has_function_privilege(current_user,$1,'EXECUTE') allowed,has_function_privilege(current_user,$2,'EXECUTE') forbidden,"+
+ "EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='fmr_mfa' AND p.oid<>to_regprocedure($1) AND has_function_privilege(current_user,p.oid,'EXECUTE')) unexpected_execute,"+
  "EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN('public','fmr_mfa') AND c.relkind IN('r','p','v','m','f') AND (has_table_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_any_column_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,REFERENCES'))) direct_access "+
  "FROM pg_roles WHERE rolname=current_user",[expected,forbidden]);
  const b=rows[0];
  if(!enabled()||rows.length!==1||b.db!=="fleet_master_assignment_test"||b.effective!==role||b.login!==role||b.allowed!==true||
- ["rolsuper","rolbypassrls","rolinherit","rolcreaterole","rolcreatedb","rolreplication","inherited","public_create","mfa_create","database_create","forbidden","direct_access"].some(k=>b[k]!==false))throw Error("Completion capability rejected");
+ ["rolsuper","rolbypassrls","rolinherit","rolcreaterole","rolcreatedb","rolreplication","inherited","public_create","mfa_create","database_create","forbidden","unexpected_execute","direct_access"].some(k=>b[k]!==false))throw Error("Completion capability rejected");
 }
 async function reconcileOnce(pool,args){
  let c,begun=false,destroy=false;

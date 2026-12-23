@@ -121,7 +121,7 @@ async function resetTerminatedFixtureLeases(ids) {
   await admission.end();
  }
 }
-async function exercise(mode, processState = null){
+async function exercise(mode, processState = null, driftAdmin = null){
  const processLoss=mode.startsWith("process-");
  const owner=pool("fleet_master_ci","ci_only_app_password"),probe=pool("fleet_master_mfa_probe","ci_only_mfa_probe");
  const issuer=pool("fleet_master_preauth_issuer_ci","ci_only_preauth_issuer"),claim=pool("fleet_master_preauth_claim_ci","ci_only_preauth_claim");
@@ -129,7 +129,7 @@ async function exercise(mode, processState = null){
  const dir=mkdtempSync(join(tmpdir(),"fmr-completion-"));
  let server,attempt,registration,result,user,org,member,finalCalls=0,reconCalls=0,reconQueries=0,finalArgs,priorSession,priorId,unrelatedId,priorSnapshot,unrelatedSnapshot;
  const rotating=mode.startsWith("rotation-")||mode.startsWith("process-rotation-");
- const lostAck=["committed","rollback","unavailable","mismatch","rotation-committed","rotation-rollback"].includes(mode);
+ const lostAck=["committed","rollback","unavailable","mismatch","rotation-committed","rotation-rollback","drift-reconciliation"].includes(mode);
  const wrapper={connect:async()=>{
   const c=await finalizer.connect();
   return {query:async(sql,args)=>{
@@ -156,7 +156,8 @@ async function exercise(mode, processState = null){
  "rotation-rollback",
  "rotation-logout",
  "process-before",
- "process-rotation-before"
+ "process-rotation-before",
+ "drift-finalizer"
 ].includes(mode);
  try{
   const initialLeases = (
@@ -268,7 +269,7 @@ if (initialLeases.length === 0) {
   if (result) {
  assert.equal(outcome.status, 401);
 
- if (mode === "unavailable" || processLoss) {
+ if (mode === "unavailable" || mode.startsWith("drift-") || processLoss) {
   freshInstanceDenied = true;
  }
 
@@ -289,8 +290,9 @@ result = outcome;
    return res.sendStatus((req.headers.cookie??"").split(/;\s*/).includes(expected)?204:403);
   });
   await browser({origin,pin,options:enroll.options,completion:{status:success?204:mode==="rotation-logout"?403:503,cookie:success,concurrent:mode==="concurrent"}});
-  assert.equal(finalCalls,1);assert.equal(reconCalls,lostAck?1:0);
-  assert.equal(reconQueries,lostAck&&mode!=="unavailable"?1:0);
+  assert.equal(finalCalls,mode==="drift-finalizer"?0:1);assert.equal(reconCalls,lostAck?1:0);
+  assert.equal(reconQueries,lostAck&&mode!=="unavailable"&&mode!=="drift-reconciliation"?1:0);
+  if(mode.startsWith("drift-"))assert.equal(freshInstanceDenied,true);
   assert.equal(result.status,success?200:mode==="rotation-logout"?401:503);
   if(success)assert.equal(result.outcome,lostAck?"reconciled":"committed");
   else assert.deepEqual(result,{status:mode==="rotation-logout"?401:503});
@@ -324,6 +326,15 @@ result = outcome;
   const stored=(await probe.query("SELECT sign_count FROM fmr_mfa.credential WHERE user_id=$1",[user])).rows[0];
   assert.equal(Number(stored.sign_count),persisted?finalArgs[6]:registration.counter);
   // Independent read-only witness of exact receipt, live assurance and counter.
+  if(mode==="drift-finalizer"){
+   assert.ok(driftAdmin);
+   const {rows:[state]}=await driftAdmin.query(
+    "SELECT claimed_at IS NOT NULL claimed, consumed_at IS NULL unconsumed,"+
+    "(SELECT count(*)::int FROM fmr_mfa.preauth_completion_receipt WHERE operation_id=$1) receipts,"+
+    "(SELECT count(*)::int FROM fmr_mfa.preauth_session_assurance WHERE operation_id=$1) assurances "+
+    "FROM fmr_mfa.preauth_operation WHERE operation_id=$1",[attempt.operationId]);
+   assert.deepEqual(state,{claimed:true,unconsumed:true,receipts:0,assurances:0});
+  }else{
   const c=await recon.connect();
   try{
    await c.query("BEGIN READ ONLY");
@@ -332,6 +343,7 @@ result = outcome;
    assert.equal((await c.query(q,[...finalArgs.slice(0,8),randomUUID(),finalArgs[9]])).rows[0].confirmed,false);
    await c.query("COMMIT");
   }finally{c.release(true);}
+  }
   const remainingLeases = (
  await admission.query(
   "SELECT lease_id FROM fmr_auth_admission.leases"
@@ -381,6 +393,33 @@ test("ADM06D2C4 browser rotation binds the exact prior session and reconciles co
 test("ADM06D2C4 rotation rollback and prior logout preserve unrelated sessions",{timeout:230000},async()=>{
  for(const mode of ["rotation-rollback","rotation-logout"])await exercise(mode);
  console.log("ADM06D2C4_BROWSER_ROTATION_ROLLBACK_LOGOUT_VERIFIED");
+});
+test("ADM06D2C4 finalizer and reconciler reject unexpected executable routines",{timeout:350000},async()=>{
+ const admin=pool("postgres","ci_only_bootstrap_password");
+ const routine="fmr_mfa.preauth_claim_identity(uuid,bytea)";
+ try{
+  const {rows:[identity]}=await admin.query("SELECT current_database() db,session_user role");
+  assert.deepEqual(identity,{db:"fleet_master_assignment_test",role:"postgres"});
+  for(const [role,mode] of [
+   ["fleet_master_preauth_final_ci","drift-finalizer"],
+   ["fleet_master_preauth_recon_ci","drift-reconciliation"]
+  ]){
+   const canExecute=async()=>(await admin.query("SELECT has_function_privilege($1::name,$2::text,'EXECUTE') AS allowed",[role,routine])).rows[0].allowed;
+   assert.equal(await canExecute(),false);
+   await admin.query("GRANT EXECUTE ON FUNCTION "+routine+" TO "+role);
+   try{
+    assert.equal(await canExecute(),true);
+    await exercise(mode,null,admin);
+   }finally{
+    await admin.query("REVOKE EXECUTE ON FUNCTION "+routine+" FROM "+role);
+    assert.equal(await canExecute(),false);
+   }
+  }
+  // Genuine committed acknowledgement loss positively exercises both runtime
+  // capability checks again after removing the disposable privilege mutations.
+  await exercise("committed");
+  console.log("ADM06D2C4_RUNTIME_ROUTINE_DRIFT_DENIED_VERIFIED");
+ }finally{await admin.end();}
 });
 test(
  "ADM06D2C4 authentication worker loss before and after commit, including rotation",
