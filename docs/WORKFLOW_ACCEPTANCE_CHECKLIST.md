@@ -1,8 +1,8 @@
 # Active workflow checklist — 2026-12-03
 
-> **2026-12-15 progress checkpoint:** See [REPO-01 governance and release readiness](REPOSITORY_GOVERNANCE.md) for current evidence and priority sequence. The dated baseline below is historical; do not interpret its outstanding items as current status without reconciliation. ADM-06A/B/C/D.1/D.2A have CI evidence, but hosted release remains blocked. PR #122 remains a separate dependency-adoption candidate until reviewed and merged. B5 NO-GO.
+> **23 December 2026 controlling product sequence:** See the [owner-supplied Phases 0–8 roadmap and exact-head evidence](REPOSITORY_GOVERNANCE.md#owner-supplied-product-roadmap--phases-08). Current checklist: Phase 0 governance remains open; Phase 1 C4 latest candidate CI verified, exact-head review and subsequent C5/C6 acceptance pending; Phase 2 queued; Phases 3–8 not active. The dated checklist below is historical and must not be used as current completion status. B5 NO-GO; no release authorization.
 
-Source of truth: ENGINEERING_MASTER_PLAN.md. One active milestone; check only with evidence.
+Current source of truth for phase order: REPOSITORY_GOVERNANCE.md; ENGINEERING_MASTER_PLAN.md preserves detailed engineering requirements. One active implementation phase; check only with exact evidence.
 - [x] Verify master 34686c8 exact commit and postmerge CI 47099425058/47099424969 (246/246 backend, real Chromium DB verification).
 - [x] Inventory repository paths and inspect App routing, session/token handling, tenant transaction/runtime guard, role navigation, browser workflow, HTTP headers and server entry.
 - [x] PR 23 merged 430ac2d (security release-gate documentation).

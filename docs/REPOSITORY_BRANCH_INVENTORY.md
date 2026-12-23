@@ -1,5 +1,29 @@
 # REPO-01A — Complete ancestry inventory
 
+## Current exact-tip inventory — 23 December 2026
+
+Master: `4cf216f7e83ef1e559caff8df52593b4176c0c2f`. GitHub branches and all open PRs were inspected. This is a pre-governance-update snapshot; revalidate moved refs before later actions.
+
+| Branch | Inspected tip | Ahead of master | Behind master | Disposition |
+|---|---|---:|---:|---|
+| `codespace-bookish-space-goldfish-v6v5wgxp7qpwhx7vv` | `3b7707cc334080066effc0acb9a6ebefafe2d22e` | 1 | 800 | No associated PR returned; explicit reconciliation hold |
+| `dev/adm-06d2c4-atomic-session` | `ff0b8e5848bc5631d0bb02183a9228bf65d8d69c` | 17 | 0 | PR #129, Phase 1 active — retain |
+| `docs/repo-01-governance` | `72b61492a9b08d8149bd93159d061a609f1517a6` | 12 | 29 | PR #123, Phase 0 draft — retain |
+| `feat/admin-login-demo-consolidation` | `3d74fe0c5c323b0764f41bdab49951089c012e16` | 3 | 2 | PR #149, Phase 2 queued draft — retain |
+| `feat/dbt-g3-04a-session-identity` | `456a58b0329af841204e0adc15b632e35772d144` | 6 | 318 | PR #91 closed unmerged; explicit reconciliation hold |
+| `feat/hosted-admin-acceptance` | `a4256460e067c58640aa46060afca7f20a5dfb26` | 1 | 2 | PR #148, Phase 8 held draft — retain |
+| `master` | `4cf216f7e83ef1e559caff8df52593b4176c0c2f` | 0 | 0 | Canonical; retain |
+
+**Seven branches; four open PRs; zero eligible deletion candidates by ancestry.** The earlier 127-name inventory below is historical, not applicable to current cleanup. These are net inventory counts, not an assertion about the method or authorization of earlier deletion.
+
+Neither old exception is proven equivalent: the Codespace branch contains two paths absent from master (`.vscode/settings.json`, `migrations/000_create_core_tables.sql`); the closed-unmerged G3-04A branch has three branch-only paths and two changed paths. No identical blobs for their respective changed paths exist elsewhere in the current master tree. Preserve both tips until an explicit semantic/evidence reconciliation and owner-approved disposition; never treat a similar feature name or closed PR as proof of merge.
+
+PRs #148 and #149 have been converted back to draft without code changes to enforce the Phase 8 hold and Phase 2 queue. Keep #123 and #129 in draft pending the relevant review. No branch deleted, no new branch created, no repository setting changed. GitHub reports master as unprotected; full protection details could not be read (403). A read-only ruleset list returned no entries. Perform owner settings review separately.
+
+## Historical exact-tip inventory — 15 December 2026
+
+The following historical snapshot is retained solely for audit traceability.
+
 Point-in-time review: 2026-12-15. Master `b5bf022a8ef3ea6cb64cd0c0eddbcd280c8f61ce`. All 118 originally identified merged-PR branch tips and four unmatched tips were independently compared to master with zero branch-only commits and tip equal to merge base. This is ancestry evidence only, not deletion approval or proof of branch protection/deployment dependencies. Revalidate every live tip and all open PR head/base references, repository rules, shared use and external deployment dependencies before deletion. No deletion performed. Current connector cannot delete refs.
 
 127 current branch names reconciled: 122 candidates and five retains. Prior partial inventory remains in Git history.

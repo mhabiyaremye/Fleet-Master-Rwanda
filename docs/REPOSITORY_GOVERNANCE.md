@@ -1,5 +1,41 @@
 # REPO-01 — Repository governance and release readiness
 
+> **Current governance checkpoint — 23 December 2026:** The owner has specified the nine-phase product roadmap below. It governs implementation priority and exit criteria; previous milestone sequences and exact-head evidence remain historical engineering detail, not alternative product phase numbers. No phase is accepted by a green CI run alone. The Phase 0 approval record remains outstanding; finish its governance/reconciliation work without opening an unrelated feature track. Phase 1 is the owner's immediate implementation priority.
+
+## Owner-supplied product roadmap — Phases 0–8
+
+| Phase | Workspace / goal | Scope | Exit condition | Current disposition |
+|---|---|---|---|---|
+| 0 | Project consolidation and governance | Establish the definitive product scope, architecture, repository inventory, documentation and release strategy. | Approved engineering baseline | Governance in progress; baseline sign-off not recorded. PR #123 is the only governance draft. |
+| 1 | Authentication and account security | Login restrictions, registration, password recovery, secure sessions, MFA, logout and authorization. | Secure and functional authentication | ACTIVE — C4 exact-head disposable CI passed; C4 review, C5 privileged assurance/consumer enforcement, integrated C6 review and remaining authentication acceptance must be completed. |
+| 2 | Administrator workspace | Employee directory, account statistics, approval, rejection, deactivation, reactivation and audit history. | Complete employee administration | QUEUED — existing CI evidence and PR #149 preserved; reopen for implementation only after Phase 1 acceptance. |
+| 3 | Fleet Manager workspace | Vehicles, drivers, assignments, trips, maintenance, fuel planning and operational records. | Complete fleet operations | QUEUED — reconcile existing partial integration and role-specific browser/DB evidence after Phase 2. |
+| 4 | Driver workspace | Assigned vehicles, trips, inspections, incidents, expenses, documents and communications. | Connected driver operations | QUEUED — validate complete connected workflows after Phase 3. |
+| 5 | Finance Manager workspace | Budget requests, financial approvals, expenses, payments, reconciliation and financial reporting. | Complete financial oversight | QUEUED — payments are records of independently executed payments, not money-transfer initiation; retain maker/checker controls. |
+| 6 | System integration and multi-tenancy | Organization provisioning, isolation, role boundaries and cross-workspace workflows. | Integrated multi-organization product | QUEUED — existing tenant isolation remains mandatory in all earlier work, no deferral of invariants or production isolation changes. |
+| 7 | Quality assurance and operational readiness | Security review, performance, database recovery, migration rehearsal, usability and reliability. | Qualified release candidate | BLOCKED pending earlier exits and independent operational/security evidence. Quality checks remain mandatory in every phase. |
+| 8 | Deployment and customer acceptance | Controlled release, hosted verification, customer acceptance, monitoring and support documentation. | Approved customer-ready application | HELD — PR #148 is a preserved draft; no hosted release, migration, customer activation or expenditure authorized. |
+
+### Execution rules
+
+- One active product implementation phase at a time. Phase 0 governance is cross-cutting; do not create separate feature branches merely to update status.
+- Before moving to the next phase, reconcile existing work against its exit condition, complete missing positive/negative real PostgreSQL and Chromium evidence, review exact head, obtain owner merge authorization where required, and verify postmerge CI. Record limitations and any unresolved release gate.
+- Keep existing meaningful in-progress branches; do not merge a queued or held later-phase PR, deploy it, or create a parallel replacement branch. Re-evaluate their bases at phase entry. Do not cherry-pick unrelated work into the current security candidate.
+- Preserve historical engineering ADRs, acceptance specifications, applied migration checksums, prior tests, 53 mandatory negative controls, tenant isolation, runtime permissions, and B5 NO-GO. Security and quality invariants apply in all phases, even before the integrated Phase 6/7 gates.
+- Conditional target dates are planning estimates only; no release or hosted readiness is inferred from an accepted disposable checkpoint.
+
+### Current verified engineering baseline (read-only inventory)
+
+- Canonical master `4cf216f7e83ef1e559caff8df52593b4176c0c2f`: [Backend CI](https://github.com/mhabiyaremye/Fleet-Master-Rwanda/actions/runs/50989548308) and [Frontend CI](https://github.com/mhabiyaremye/Fleet-Master-Rwanda/actions/runs/50989548256) passed. Raw summaries: 658 backend + 266 frontend = 924 passing tests, no failed/cancelled/skipped/TODO, 53 mandatory negative-control executions.
+- Phase 1 C4 candidate `ff0b8e5848bc5631d0bb02183a9228bf65d8d69c`, PR #129: [Backend CI](https://github.com/mhabiyaremye/Fleet-Master-Rwanda/actions/runs/51257885387) and [Frontend CI](https://github.com/mhabiyaremye/Fleet-Master-Rwanda/actions/runs/51257885338) passed. Raw summaries: 672 backend + 266 frontend = 938 passing tests, 53 mandatory negative-control executions, 26 distinct C4 markers including runtime routine-drift denial and rotation/process-loss. Disposable verification only, no merge or Phase 1 closure inferred.
+- Exact-tip branch [inventory](REPOSITORY_BRANCH_INVENTORY.md) has seven remote branches, four open PRs and zero current ancestry-based deletion candidates. PRs #149 (Phase 2) and #148 (Phase 8) were returned to draft with their head SHAs unchanged. The two old divergent branches have unique commits and differing/absent blobs; retain until separately reviewed.
+- GitHub branch listing reports master `protected=false` and ruleset listing returned no entries. Detailed branch-protection endpoint returned 403; full protection policy remains unverified. Owner review of PR-only changes, appropriate CI requirements, force-push/deletion restrictions and eligible merged-head deletion is needed before settings changes.
+- This governance draft is divergent from master and must be reconciled without losing its historical evidence after the active C4 checkpoint; it is not a merge-ready base or an approved release baseline.
+
+## Historical REPO-01 checkpoint — 15 December 2026
+
+All dated evidence, inventory and procedures below are preserved for traceability. The historic exact-tip deletion manifest is not a current cleanup authorization. Apply only the 23 December roadmap and live branch disposition for current priority; the earlier technical sequence remains useful for requirements and traceability.
+
 Date: 2026-12-15. Proposed operational SOPs for owner review. Baseline: b5bf022a8ef3ea6cb64cd0c0eddbcd280c8f61ce. This checkpoint updates progress interpretation; historical ADRs and acceptance evidence remain intact. No live release approval.
 
 ## Product objective
