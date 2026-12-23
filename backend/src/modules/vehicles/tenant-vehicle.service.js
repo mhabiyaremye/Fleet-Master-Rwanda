@@ -1,5 +1,7 @@
 "use strict";
 const {withTenantTransaction}=require("../../middleware/tenant-transaction.js");
+const {candidateEnabled}=require("../../config/privileged-mfa-candidate.js");
+const {withOpaqueTenantTransaction}=require("../../middleware/opaque-tenant-transaction.js");
 class VehicleInputError extends Error {
  constructor(){super("Invalid vehicle details");this.code="INVALID_VEHICLE_INPUT";}
 }
@@ -24,16 +26,18 @@ function validateVehicle(input){
  if(!plate||!make||!model||year===null||odometer===null)throw new VehicleInputError();
  return {plate,make,model,year,odometer};
 }
-// Internal services only. The caller supplies verified JWT identity and explicit
-// selected organization. Neither request body nor legacy global role grants scope.
-function fleetTransaction(pool,access,work){
- return withTenantTransaction(pool,{identity:access?.identity,organizationId:access?.organizationId,allowedRoles:["Fleet Manager"]},work);
+// Internal service authorization: the disposable candidate accepts only the
+// original method-bound opaque preflight grant. No JWT or copied-access fallback.
+function fleetTransaction(pool,access,effect,work){
+ const allowedRoles=["Fleet Manager"];
+ if(candidateEnabled())return withOpaqueTenantTransaction(pool,access,{allowedRoles,effect,touch:true},work);
+ return withTenantTransaction(pool,{identity:access?.identity,organizationId:access?.organizationId,allowedRoles},work);
 }
 const projection="v.vehicle_id,v.plate_number,v.make,v.model,v.year,v.current_odometer,v.status,v.assigned_membership_id::text AS assigned_membership_id,v.created_at,v.updated_at,(SELECT h.assignment_id::text FROM public.vehicle_assignment_history h WHERE h.organization_id=v.organization_id AND h.vehicle_id=v.vehicle_id AND h.driver_membership_id=v.assigned_membership_id AND h.unassigned_at IS NULL) AS assignment_id";
 async function listTenantVehicles(pool,access,{after=0,limit=50}={}){
  const cursor=integer(after,0,2147483647),size=integer(limit,1,100);
  if(cursor===null||size===null)throw new VehicleInputError();
- return fleetTransaction(pool,access,async(client,context)=>{
+ return fleetTransaction(pool,access,"read",async(client,context)=>{
   const {rows}=await client.query(
    "SELECT "+projection+" FROM public.vehicles v WHERE v.organization_id=$1 AND v.vehicle_id>$2 ORDER BY v.vehicle_id LIMIT $3",
    [context.organizationId,cursor,size+1]);
@@ -44,14 +48,14 @@ async function listTenantVehicles(pool,access,{after=0,limit=50}={}){
 async function getTenantVehicle(pool,access,vehicleId){
  const id=integer(vehicleId,1,2147483647);
  if(id===null)throw new VehicleInputError();
- return fleetTransaction(pool,access,async(client,context)=>{
+ return fleetTransaction(pool,access,"read",async(client,context)=>{
   const {rows}=await client.query("SELECT "+projection+" FROM public.vehicles v WHERE v.organization_id=$1 AND v.vehicle_id=$2",[context.organizationId,id]);
   return rows[0]??null;
  });
 }
 async function createTenantVehicle(pool,access,input){
  const v=validateVehicle(input);
- return fleetTransaction(pool,access,async(client,context)=>{
+ return fleetTransaction(pool,access,"write",async(client,context)=>{
   const result=await client.query(
    "INSERT INTO public.vehicles(organization_id,plate_number,make,model,year,current_odometer) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (plate_number) DO NOTHING RETURNING vehicle_id,plate_number,make,model,year,current_odometer,status",
    [context.organizationId,v.plate,v.make,v.model,v.year,v.odometer]);

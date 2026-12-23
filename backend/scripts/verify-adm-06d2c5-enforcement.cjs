@@ -4,6 +4,10 @@ const assert = require("node:assert/strict");
 const { Pool } = require("pg");
 const { randomUUID, randomBytes } = require("node:crypto");
 const { execFileSync } = require("node:child_process");
+const {mkdtempSync,readFileSync,rmSync}=require("node:fs");
+const {tmpdir}=require("node:os");
+const {join}=require("node:path");
+const https=require("node:https");
 
 const env = process.env;
 const port = Number(env.C5_TEST_PORT);
@@ -84,6 +88,89 @@ async function preflight(credential,version,{method="POST",csrf=true,allowed=rol
 }
 const business=(access,work,effect="write")=>withOpaqueTenantTransaction(runtime,access,{allowedRoles:roles,touch:effect==="write",effect},work);
 const vehicle=async org=>(await one(pool,"INSERT INTO public.vehicles(plate_number,make,model,year,organization_id) VALUES($1,'Synthetic','Test',2022,$2) RETURNING vehicle_id",["C"+randomBytes(5).toString("hex"),org])).vehicle_id;
+// The actual tenant router serves real loopback TLS requests. The credential
+// is still C4 synthetic evidence, not a genuine browser assertion.
+async function verifyMountedVehicleRoutes(){
+ const express=require("express");
+ const router=require("../src/modules/tenant/tenant.routes.js");
+ const service=require("../src/modules/vehicles/tenant-vehicle.service.js");
+ const app=express();
+ app.disable("x-powered-by");
+ app.use(express.json({limit:"16kb"}));
+ const dir=mkdtempSync(join(tmpdir(),"fmr-c5-http-"));
+ let server;
+ try{
+  const keyPath=join(dir,"key.pem"),certPath=join(dir,"cert.pem");
+  execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=127.0.0.1",
+    "-addext","subjectAltName=IP:127.0.0.1","-keyout",keyPath,"-out",certPath],{stdio:"ignore",timeout:10000});
+  const cert=readFileSync(certPath);
+  app.use("/api/tenant",router);
+  server=https.createServer({key:readFileSync(keyPath),cert},app);
+  await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",resolve);});
+  const base="https://127.0.0.1:"+server.address().port;
+  function http(path,{method="GET",fixture,body,headers={}}={}){
+   const reqHeaders={...(fixture?{cookie:"__Host-fmr_session="+fixture.credential,"x-fmr-session-version":fixture.version}:{}),
+    ...(method==="POST"?{"content-type":"application/json",origin:base,"x-fmr-request":"1",
+      ...(fixture?{"x-fmr-csrf":deriveCsrfToken(fixture.credential,csrfKey)}:{})}:{}),...headers};
+   return new Promise((resolve,reject)=>{
+    const req=https.request(base+"/api/tenant"+path,{method,headers:reqHeaders,ca:cert,timeout:20000},res=>{
+     let data="";res.setEncoding("utf8");res.on("data",chunk=>{data+=chunk;});
+     res.on("end",()=>{try{resolve({status:res.statusCode,body:JSON.parse(data),cache:res.headers["cache-control"]});}catch(e){reject(e);}});
+     res.on("error",reject);
+    });
+    req.on("error",reject);req.on("timeout",()=>req.destroy(Error("C5 HTTP timeout")));
+    req.end(body===undefined?undefined:JSON.stringify(body));
+   });
+  }
+  const f=await seed("Fleet Manager",true),other=await seed("Fleet Manager",true);
+  const admin=await seed("admin",true),driver=await seed("Driver");
+  const driverIssued=await issue(driver);assert.ok(driverIssued);
+  const ownId=await vehicle(f.org),foreignId=await vehicle(other.org);
+  assert.equal((await http("/vehicles",{fixture:f})).status,503);
+  app.locals.c5OpaqueAuth=Object.freeze({expectedOrigin:base,csrfKey});
+  const listing=await http("/vehicles",{fixture:f});
+  assert.equal(listing.status,200);assert.equal(listing.cache,"no-store");
+  assert.deepEqual(listing.body.vehicles.map(row=>row.vehicle_id),[ownId]);
+  const own=await http("/vehicles/"+ownId,{fixture:f});
+  assert.equal(own.status,200);assert.equal(own.body.vehicle.vehicle_id,ownId);
+  assert.equal((await http("/vehicles/"+foreignId,{fixture:f})).status,404);
+  assert.equal((await http("/vehicles")).status,401);
+  assert.equal((await http("/vehicles",{fixture:f,headers:{"x-fmr-session-version":randomUUID()}})).status,409);
+  assert.equal((await http("/vehicles",{fixture:f,headers:{authorization:"Bearer synthetic"}})).status,403);
+  assert.equal((await http("/vehicles",{fixture:admin})).status,403);
+  assert.equal((await http("/vehicles",{fixture:{credential:driverIssued.credential,version:driverIssued.session.sessionVersion}})).status,403);
+  await pool.query("UPDATE public.organization_memberships SET role='Fleet Manager' WHERE membership_id=$1",[driver.member]);
+  assert.equal((await http("/vehicles",{fixture:{credential:driverIssued.credential,version:driverIssued.session.sessionVersion}})).status,401);
+  // An unconverted path cannot fall through to a legacy consumer.
+  for(const path of ["/employees","/trips","/invitations","/employees/"+admin.member+"/history/audit","/vehicles/"+ownId+"/maintenance"]){
+   assert.equal((await http(path,{fixture:f})).status,403);
+  }
+  const plate="C5H"+randomBytes(5).toString("hex");
+  const body={plate_number:plate,make:"Synthetic",model:"HTTP",year:2022,current_odometer:1};
+  const count=async()=> (await one(pool,"SELECT count(*)::int AS n FROM public.vehicles WHERE plate_number=$1",[plate])).n;
+  assert.equal((await http("/vehicles",{fixture:f,method:"POST",body,headers:{"x-fmr-csrf":"invalid"}})).status,403);
+  assert.equal((await http("/vehicles",{fixture:f,method:"POST",body,headers:{origin:"https://untrusted.example.invalid"}})).status,403);
+  assert.equal(await count(),0);
+  const created=await http("/vehicles",{fixture:f,method:"POST",body});
+  assert.equal(created.status,201);assert.equal(created.body.vehicle.plate_number,plate);
+  assert.equal(await count(),1);
+  assert.equal((await one(pool,"SELECT organization_id::text AS org FROM public.vehicles WHERE plate_number=$1",[plate])).org,f.org);
+  const grant=await preflight(f.credential,f.version,{method:"GET"});
+  assert.ok(grant.next);
+  await assert.rejects(service.listTenantVehicles(runtime,{...grant.access}),TenantAccessDenied);
+  await assert.rejects(service.createTenantVehicle(runtime,grant.access,{...body,plate_number:plate+"x"}),TenantAccessDenied);
+  assert.ok((await service.listTenantVehicles(runtime,grant.access)).vehicles.some(row=>row.vehicle_id===ownId));
+  await assert.rejects(service.listTenantVehicles(runtime,grant.access),TenantAccessDenied);
+  assert.equal(await revokeOpaqueSession(runtime,{mode:"tenant",credential:f.credential,expectedVersion:f.version}),true);
+  assert.equal((await http("/vehicles",{fixture:f})).status,401);
+  assert.equal((await http("/vehicles",{fixture:f,method:"POST",body:{...body,plate_number:plate+"x"}})).status,401);
+  assert.equal((await one(pool,"SELECT count(*)::int AS n FROM public.vehicles WHERE plate_number=$1",[plate+"x"])).n,0);
+  console.log("ADM06D2C5_MOUNTED_VEHICLE_HTTP_BOUNDARY_VERIFIED");
+ }finally{
+  if(server?.listening)await new Promise(resolve=>server.close(resolve));
+  rmSync(dir,{recursive:true,force:true});
+ }
+}
 async function main(){
   assert.ok(/^\d+$/.test(systemId));
   assert.equal((await one(pool,"SELECT system_identifier::text AS id FROM pg_control_system()")).id,systemId);
@@ -202,6 +289,7 @@ async function main(){
   await assert.rejects(runtime.query("SELECT * FROM fmr_mfa.preauth_session_assurance"),{code:"42501"});
   await assert.rejects(runtime.query("SELECT * FROM fmr_mfa.c5_transaction_witness"),{code:"42501"});
   console.log("ADM06D2C5_PRIVATE_DATA_BOUNDARY_VERIFIED");
+  await verifyMountedVehicleRoutes();
 }
 main().catch(e=>{console.error("C5 enforcement witness failed:",e.stack);process.exitCode=1;})
   .finally(()=>Promise.all([runtime.end(),pool.end()]));

@@ -3,6 +3,9 @@ const express=require("express");
 const pool=require("../../config/database.js");
 const {assertTenantRuntime}=require("../../config/tenant-runtime-guard.js");
 const {authenticateTenant}=require("../../middleware/tenant-authentication.js");
+const {candidateEnabled}=require("../../config/privileged-mfa-candidate.js");
+const {createOpaqueProtectedRequest}=require("../../middleware/opaque-protected-request.js");
+const {forbidden,unavailable}=require("../auth/opaque-request-boundary.js");
 const {resolveOrganizationContext}=require("../../middleware/organization-context.js");
 const vehicles=require("../vehicles/tenant-vehicle.service.js");
 const employees=require("../accounts/tenant-employee.service.js");
@@ -20,6 +23,25 @@ const {lifecycleEnabled,lifecycleHttp}=require("../accounts/tenant-membership-li
 const {historyEnabled,historyHttp}=require("../accounts/tenant-employee-history-http.cjs");
 const router=express.Router();
 router.use((req,res,next)=>{res.set("Cache-Control","no-store");next();});
+// Explicit, loopback-only disposable route composition; do not fall through
+// to the existing Bearer/legacy stack when candidate configuration is invalid.
+const candidateRouter=express.Router();
+function candidateFleetPreflight(req,res,next){
+ const config=req.app.locals.c5OpaqueAuth;
+ try{
+  if(!config || req.socket.remoteAddress!=="127.0.0.1")return unavailable(res);
+  return createOpaqueProtectedRequest({pool,mode:"tenant",expectedOrigin:config.expectedOrigin,csrfKey:config.csrfKey})(["Fleet Manager"])(req,res,next);
+ }catch{return unavailable(res);}
+}
+registerVehicleRoutes(candidateRouter,[candidateFleetPreflight],"opaqueAccess");
+candidateRouter.use((req,res)=>forbidden(res));
+router.use((req,res,next)=>{
+ try{
+  if(!candidateEnabled())return next();
+  if(req.socket.remoteAddress!=="127.0.0.1" || req.secure!==true)return forbidden(res);
+  return candidateRouter(req,res,next);
+ }catch{return unavailable(res);}
+});
 router.use(authenticateTenant);
 // Preflight separates expired/revoked session (401) from role denial (403).
 // Every service independently rechecks live authority inside its transaction.
@@ -37,10 +59,10 @@ function page(req,vehicle=false){
  if(typeof after!=="string"||!/^(0|[1-9]\d{0,18})$/.test(after)||typeof limit!=="string"||!/^[1-9]\d{0,2}$/.test(limit)||Number(limit)>100)throw Object.assign(Error("Invalid pagination"),{code:"INVALID_INPUT"});
  return {after:vehicle?Number(after):after,limit:Number(limit)};
 }
-function endpoint(work,{status=200,key=null}={}){
+function endpoint(work,{status=200,key=null,accessKey="tenantAccess"}={}){
  return async(req,res)=>{
   try{
-   const data=await work(req,req.tenantAccess);
+   const data=await work(req,req[accessKey]);
    if(data===null)return res.status(404).json({success:false,code:"NOT_FOUND"});
    return res.status(status).json({success:true,...(key?{[key]:data}:data)});
   }catch(e){
@@ -51,9 +73,12 @@ function endpoint(work,{status=200,key=null}={}){
   }
  };
 }
-router.get("/vehicles",endpoint((r,a)=>vehicles.listTenantVehicles(pool,a,page(r,true))));
-router.get("/vehicles/:vehicleId",endpoint((r,a)=>vehicles.getTenantVehicle(pool,a,r.params.vehicleId),{key:"vehicle"}));
-router.post("/vehicles",endpoint((r,a)=>vehicles.createTenantVehicle(pool,a,r.body),{status:201,key:"vehicle"}));
+function registerVehicleRoutes(target,guards=[],accessKey="tenantAccess"){
+ target.get("/vehicles",...guards,endpoint((r,a)=>vehicles.listTenantVehicles(pool,a,page(r,true)),{accessKey}));
+ target.get("/vehicles/:vehicleId",...guards,endpoint((r,a)=>vehicles.getTenantVehicle(pool,a,r.params.vehicleId),{accessKey,key:"vehicle"}));
+ target.post("/vehicles",...guards,endpoint((r,a)=>vehicles.createTenantVehicle(pool,a,r.body),{accessKey,status:201,key:"vehicle"}));
+}
+registerVehicleRoutes(router);
 router.get("/drivers",endpoint((r,a)=>employees.listTenantDrivers(pool,a,page(r))));
 if(process.env.ONB05_INTEGRATION==="true"){
  const {acceptanceHttp}=require("../accounts/tenant-invitation-accept-http.cjs");

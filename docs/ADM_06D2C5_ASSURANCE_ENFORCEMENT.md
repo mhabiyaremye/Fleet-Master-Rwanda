@@ -167,3 +167,30 @@ Frontend CI 51283148183 passed 266/266 and responsive browser checks. Correct
 only the test timestamp construction using one materialized database tick;
 no relaxation of the existing constraint or product behavior. Repeat exact-head
 CI; do not qualify the candidate based on the incomplete first run.
+
+
+## C5.3A corrected-head qualification
+Head `0a75bf37a460712e279108d4a2f3e8da836b0782`: Backend CI 51284100672
+and Frontend CI 51284100683 passed. Independent raw output confirmed 672
+backend + 266 frontend regression passes, 27 C4 and 19 C5 markers, 36
+tenant responsive checks and frontend Chromium responsive success. Mandatory
+negative-control steps passed; independent full recount remains outstanding.
+
+## C5.3B — mounted vehicle HTTP candidate
+Reuse existing vehicle list, detail and create handlers and their queries.
+The disposable-only router selects the opaque preflight and actual locked
+business transaction, without aliasing opaque access into legacy JWT access.
+The service fixes the Fleet Manager role and read/write effect; copied or
+method-mismatched grants fail closed. Other tenant endpoints are explicitly
+denied in candidate mode instead of falling through to legacy authorization.
+Baseline mode retains the existing routes and service transaction semantics.
+
+The existing guarded disposable verifier exercises the actual Express tenant
+router over loopback TLS with an ephemeral trusted certificate, synthetic C4
+assurance, cookie/version/CSRF headers, scoped list/detail/create, foreign
+tenant denial, role denial, missing configuration, unsupported routes,
+copied/method-mismatched grants and revocation. A new mandatory marker follows
+all assertions. This is real HTTP, not browser WebAuthn acceptance.
+Exact-head CI pending. Remaining operational, membership/audit/onboarding,
+recovery, browser issuance/consumer paths and C6 are open. No production
+migration, general runtime grant, hosted activation or B5 change.
