@@ -124,10 +124,9 @@ const user = result.rows.length === 1
   ? result.rows[0]
   : null;
 
-const passwordMatches = await verifyLoginPassword(
-  password,
-  user,
-);
+const passwordMatches = candidateEnabled()
+  ? await require("./password-recovery.cjs").verifyCandidatePassword(password,user?.password)
+  : await verifyLoginPassword(password,user);
 
   if (!user || !passwordMatches || user.status !== "approved") {
     return invalidCredentials();

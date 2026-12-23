@@ -43,7 +43,6 @@ function createOpaqueAuthHandlers({pool,mode,expectedOrigin,csrfKey,verifyLogin,
       const candidate=candidateEnabled();
       if(candidate && mode!=="tenant")return fail(res,401,"INVALID_CREDENTIALS","Invalid email or password.");
       // Dependency must implement admission, password validation and MFA before activation.
-      if(candidate && Buffer.byteLength(input.password,"utf8")>72)return fail(res,401,"INVALID_CREDENTIALS","Invalid email or password.");
       const verified=await verifyLogin({email:input.email,password:input.password,organizationId:mode==="tenant"?input.organizationId:null},req);
       if(!verified?.user){
         if(verified?.status===429 && Number.isSafeInteger(verified.retryAfter) && verified.retryAfter>0){
@@ -162,6 +161,11 @@ function createOpaqueAuthRouter(options) {
   router.get("/me",handlers.me);
   router.post("/logout",handlers.logout);
   router.post("/session/clear-stale",handlers.clearStale);
+  if(options.recoveryHandlers){
+    if(!candidateEnabled()||options.mode!=="tenant")throw new TypeError("Disposable recovery routes only");
+    router.post("/recovery/request",options.recoveryHandlers.request);
+    router.post("/recovery/consume",options.recoveryHandlers.consume);
+  }
   if(options.privilegedService){
     router.post("/privileged/begin",handlers.beginPrivileged);
     router.post("/privileged/complete",handlers.completePrivileged);

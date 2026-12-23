@@ -242,7 +242,7 @@ async function verifyMountedVehicleRoutes(){
 // authentication router, actual restricted business router and logout. The
 // only test-specific HTTP endpoint is the synthetic enrollment bootstrap.
 async function verifyCandidateBrowser(){
- Object.assign(env,{RUN_ADM06A_INTEGRATION:"1",RUN_ADM06D1_INTEGRATION:"1",RUN_ADM06D2B2_INTEGRATION:"1",
+ Object.assign(env,{RUN_ADM06A_INTEGRATION:"1",RUN_ADM06C_INTEGRATION:"1",RUN_ADM06D1_INTEGRATION:"1",RUN_ADM06D2B2_INTEGRATION:"1",
   RUN_ADM06D2C2_INTEGRATION:"1",RUN_ADM06D2C3_INTEGRATION:"1",RUN_ADM06D2C4_INTEGRATION:"1",
   db_user:"fleet_master_ci",db_password:"ci_only_app_password"});
  // Lower-case fixture identity is required by the existing admission guard.
@@ -255,13 +255,15 @@ async function verifyCandidateBrowser(){
  const {verifyCredentials}=require("../src/modules/auth/auth.service.js");
  const {createPrivilegedSessionService}=require("../src/modules/auth/privileged-session-service.cjs");
  const {registrationOptions,verifyEnrollment}=require("../src/modules/auth/enrollment-registration.cjs");
+ const {createRecoveryPool,createRecoveryHandlers,createPasswordPolicy,hashResetPassword,verifyCandidatePassword}=require("../src/modules/auth/password-recovery.cjs");
  const bcrypt=require("bcryptjs"),express=require("express");
  const ciPool=(user,password)=>new Pool({host:"127.0.0.1",port,database:"fleet_master_assignment_test",user,password,ssl:false,max:2,connectionTimeoutMillis:3000,query_timeout:5000});
  const issuer=ciPool("fleet_master_preauth_issuer_ci","ci_only_preauth_issuer");
  const claim=ciPool("fleet_master_preauth_claim_ci","ci_only_preauth_claim");
  const finalizer=ciPool("fleet_master_preauth_final_ci","ci_only_preauth_final");
  const reconciliation=ciPool("fleet_master_preauth_recon_ci","ci_only_preauth_recon");
- const admission=createAdmissionIntegrationPool(),admissionKey=randomBytes(32);
+ const admission=createAdmissionIntegrationPool(),admissionKey=randomBytes(32),recovery=createRecoveryPool();
+ const policy=createPasswordPolicy(new Set(["synthetic-blocked-password"])),delivered=new Map();
  const dir=mkdtempSync(join(tmpdir(),"fmr-c5-browser-"));
  let server,registered=false;
  try{
@@ -271,9 +273,19 @@ async function verifyCandidateBrowser(){
   await admission.query("DELETE FROM fmr_auth_admission.buckets");
   await admission.query("UPDATE fmr_auth_admission.guard SET key_fingerprint=NULL WHERE singleton=true");
   const admin=await seed("admin"),driver=await seed("Driver");
-  const password="synthetic-"+randomUUID(),driverPassword="synthetic-"+randomUUID();
-  await pool.query("UPDATE public.users SET password=$2 WHERE id=$1",[admin.uid,await bcrypt.hash(password,10)]);
-  await pool.query("UPDATE public.users SET password=$2 WHERE id=$1",[driver.uid,await bcrypt.hash(driverPassword,10)]);
+  // Genuine privileged sign-in must accept the exact recovery KDF, including
+  // a valid password beyond bcrypt's byte ceiling. Driver recovery below
+  // exercises actual issuance/consumption, revocation, and new-password login.
+  const password="synthetic-"+randomUUID()+randomUUID()+randomUUID();
+  const oldDriverPassword="synthetic-"+randomUUID(),driverPassword="synthetic-"+randomUUID()+randomUUID()+randomUUID();
+  const oldDriverHash=await bcrypt.hash(oldDriverPassword,10);
+  await pool.query("UPDATE public.users SET password=$2 WHERE id=$1",[admin.uid,await hashResetPassword(password,policy)]);
+  await pool.query("UPDATE public.users SET password=$2 WHERE id=$1",[driver.uid,oldDriverHash]);
+  const maxBcrypt="x".repeat(72),maxHash=await bcrypt.hash(maxBcrypt,10);
+  assert.equal(await verifyCandidatePassword(maxBcrypt,maxHash),true);
+  assert.equal(await verifyCandidatePassword(maxBcrypt+"y",maxHash),false);
+  const oldSessions=[await issue(driver,{verifiedPasswordHash:oldDriverHash}),await issue(driver,{verifiedPasswordHash:oldDriverHash})];
+  assert.ok(oldSessions.every(Boolean));assert.notEqual(oldSessions[0].session.sid,oldSessions[1].session.sid);
   const certPath=join(dir,"cert.pem"),keyPath=join(dir,"key.pem");
   execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-keyout",keyPath,"-out",certPath,"-days","1","-subj","/CN=localhost","-addext","subjectAltName=DNS:localhost"],{stdio:"ignore",timeout:10000});
   const cert=readFileSync(certPath),pin=createHash("sha256").update(new X509Certificate(cert).publicKey.export({type:"spki",format:"der"})).digest("base64");
@@ -283,8 +295,11 @@ async function verifyCandidateBrowser(){
   const origin="https://localhost:"+server.address().port;
   const enroll=await registrationOptions({origin,userHandle:randomBytes(32),userName:admin.email});
   const privilegedService=await createPrivilegedSessionService({origin,issuerPool:issuer,claimPool:claim,admissionPool:admission,admissionKey,finalizerPool:finalizer,reconciliationPool:reconciliation});
-  const admitted=createAdmittedCredentialVerifier({acquire:createAdmission({pool:admission,key:admissionKey}),verify:verifyCredentials});
-  app.locals.c5OpaqueAuth=Object.freeze({expectedOrigin:origin,csrfKey,privilegedService,verifyLogin:(_input,req)=>admitted(req)});
+  const acquire=createAdmission({pool:admission,key:admissionKey});
+  const admitted=createAdmittedCredentialVerifier({acquire,verify:verifyCredentials});
+  const recoveryHandlers=createRecoveryHandlers({pool:recovery,acquire,expectedOrigin:origin,policy,
+    deliverSynthetic:async({email,token})=>{assert.equal(email,driver.email);delivered.set(email,token);}});
+  app.locals.c5OpaqueAuth=Object.freeze({expectedOrigin:origin,csrfKey,privilegedService,recoveryHandlers,verifyLogin:(_input,req)=>admitted(req)});
   app.get("/",(_req,res)=>res.type("html").send("<!doctype html><title>Disposable C5 browser</title>"));
   app.post("/finish",async(req,res)=>{
    if(req.secure!==true||req.socket.remoteAddress!=="127.0.0.1"||req.headers.origin!==origin||req.headers["x-fmr-request"]!=="1"||registered)return res.sendStatus(403);
@@ -297,6 +312,31 @@ async function verifyCandidateBrowser(){
   });
   app.use("/api/tenant/auth",require("../src/modules/auth/tenant-auth.routes.js"));
   app.use("/api/tenant",require("../src/modules/tenant/tenant.routes.js"));
+  function post(path,body,headers={}){
+   return new Promise((ok,fail)=>{
+    const request=https.request(origin+"/api/tenant/auth"+path,{method:"POST",family:4,ca:cert,timeout:20000,
+      headers:{"content-type":"application/json","x-fmr-request":"1",origin,...headers}},response=>{
+     let text="";response.setEncoding("utf8");response.on("data",d=>{text+=d;});
+     response.on("end",()=>{try{ok({status:response.statusCode,body:text?JSON.parse(text):null,cookie:response.headers["set-cookie"]});}catch(e){fail(e);}});
+     response.on("error",fail);
+    });
+    request.on("error",fail);request.on("timeout",()=>request.destroy(Error("Recovery HTTP timeout")));
+    request.end(JSON.stringify(body));
+   });
+  }
+  const unknown=await post("/recovery/request",{email:randomUUID()+"@example.invalid"});
+  assert.equal(unknown.status,202);assert.equal(delivered.size,0);
+  assert.equal((await post("/recovery/request",{email:driver.email},{origin:"https://untrusted.example.invalid"})).status,403);
+  const requested=await post("/recovery/request",{email:driver.email});
+  assert.equal(requested.status,202);assert.deepEqual(requested.body,unknown.body);assert.equal(requested.cookie,undefined);
+  const token=delivered.get(driver.email);assert.ok(token);assert.ok(!JSON.stringify(requested.body).includes(token));
+  assert.equal((await post("/recovery/consume",{token,newPassword:driverPassword})).status,204);
+  assert.equal((await post("/recovery/consume",{token,newPassword:driverPassword})).status,400);
+  for(const prior of oldSessions)assert.equal(await read(prior.credential),null);
+  const revoked=(await one(pool,"SELECT count(*)::int AS n FROM public.user_sessions WHERE user_id=$1 AND revoked_at IS NOT NULL AND revocation_reason='password_reset'",[driver.uid])).n;
+  assert.equal(revoked,2);
+  assert.equal((await post("/login",{email:driver.email,password:oldDriverPassword,organizationId:driver.org})).status,401);
+  console.log("ADM06D2C5_MOUNTED_RECOVERY_REVOCATION_VERIFIED");
   const fixture={origin,pin,options:enroll.options,candidate:{admin:{email:admin.email,password,organizationId:admin.org},
     driver:{email:driver.email,password:driverPassword,organizationId:driver.org},member:admin.member,foreignMember:driver.member}};
   await new Promise((ok,fail)=>{
@@ -312,15 +352,18 @@ async function verifyCandidateBrowser(){
   });
   for(const user of [admin,driver]){
    const rows=(await pool.query("SELECT credential_kind,revocation_reason,revoked_at,token_digest FROM public.user_sessions WHERE user_id=$1",[user.uid])).rows;
-   assert.equal(rows.length,1);assert.equal(rows[0].credential_kind,"opaque_v1");assert.equal(rows[0].revocation_reason,"user_logout");
-   assert.ok(rows[0].revoked_at);assert.equal(rows[0].token_digest.length,32);
+   assert.equal(rows.length,user===admin?1:3);
+   assert.equal(rows.filter(row=>row.revocation_reason==="user_logout").length,1);
+   assert.equal(rows.filter(row=>row.revocation_reason==="password_reset").length,user===admin?0:2);
+   for(const row of rows){assert.equal(row.credential_kind,"opaque_v1");assert.ok(row.revoked_at);assert.equal(row.token_digest.length,32);}
   }
   assert.equal((await one(admission,"SELECT count(*)::int AS n FROM fmr_auth_admission.leases")).n,0);
   console.log("ADM06D2C5_BROWSER_ASSERTION_APPLICATION_LOGOUT_VERIFIED");
+  console.log("ADM06D2C5_RECOVERY_KDF_BROWSER_REAUTH_VERIFIED");
  }finally{
   if(server?.listening)await new Promise(ok=>server.close(ok));
   rmSync(dir,{recursive:true,force:true});
-  await Promise.all([issuer.end(),claim.end(),finalizer.end(),reconciliation.end(),admission.end()]);
+  await Promise.all([issuer.end(),claim.end(),finalizer.end(),reconciliation.end(),admission.end(),recovery.end()]);
  }
 }
 async function main(){

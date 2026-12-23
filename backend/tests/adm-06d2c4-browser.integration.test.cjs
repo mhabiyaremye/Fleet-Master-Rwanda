@@ -452,11 +452,11 @@ test(
   await resetTerminatedFixtureLeases([before,after]);
 
   const rotationKey=randomBytes(32);
-  await exercise("process-rotation-before", {
+  const rotationBefore=await exercise("process-rotation-before", {
    key:rotationKey,
    expectedLeases:0
   });
-  await exercise("process-rotation-after", {
+  const rotationAfter=await exercise("process-rotation-after", {
    key:rotationKey,
    expectedLeases:1
   });

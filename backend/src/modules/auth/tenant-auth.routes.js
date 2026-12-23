@@ -18,7 +18,7 @@ router.use((req,res,next)=>{
   if(!config || typeof config.verifyLogin!=="function" || !config.privilegedService)return unavailable(res);
   // Terminal candidate composition: unmatched paths must not reach JWT routes.
   const candidate=createOpaqueAuthRouter({pool,mode:"tenant",expectedOrigin:config.expectedOrigin,
-    csrfKey:config.csrfKey,verifyLogin:config.verifyLogin,privilegedService:config.privilegedService});
+    csrfKey:config.csrfKey,verifyLogin:config.verifyLogin,privilegedService:config.privilegedService,recoveryHandlers:config.recoveryHandlers});
   candidate.use((r,s)=>forbidden(s));
   return candidate(req,res,next);
  }catch{return unavailable(res);}

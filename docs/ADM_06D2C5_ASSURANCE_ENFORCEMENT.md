@@ -253,3 +253,36 @@ dead-worker leases, not any unknown lease. No runtime lease reclamation
 behavior changes. Exact-head CI required. Remaining consumer conversion,
 rotation HTTP, recovery, real frontend client UX, security review and C6
 remain open; B5 NO-GO and all release restrictions unchanged.
+
+### C5.3D first CI attempt
+Head `78c7d96ed734d47baf3f8c62cd178b8169bc85f7`: Frontend CI #590
+51326875270 passed; Backend CI #610 51326875158 stopped at the established
+C4 worker-loss suite (7/8 in that suite) because the fixture cleanup referenced
+unassigned `rotationBefore` and `rotationAfter` variables. Capture the returned
+lease IDs from both independently verified process-loss exercises before
+cleanup. Preserve every original assertion and require exact-head requalification.
+The new C5 browser witness did not execute in this attempt.
+
+## C5.3E — recovery compatibility and mounted synthetic recovery
+Recovery had a critical integration gap: its existing Argon2id storage
+contract could not be used by the bcrypt-only privileged preauthentication
+or legacy password verifier. The candidate-only paired verifier supports
+the existing canonical Argon2id format and supported bcrypt encodings,
+uses both KDF families even for absent/malformed snapshots, and refuses
+bcrypt inputs beyond 72 bytes while permitting valid longer Argon2id
+inputs. Existing noncandidate verification is unchanged. Timing equivalence,
+production KDF calibration and blocklist remain explicit release gates.
+
+Mount the existing restricted synthetic recovery handlers only in the
+candidate auth router. No new database grants or real token delivery.
+Actual HTTPS tests check equivalent known/unknown responses, cross-origin
+denial, one-use reset, two prior Driver sessions durably revoked, old
+password denial and no reset credential in HTTP response. The genuine
+Chromium test must then sign in using that new Argon2id password and logout;
+the privileged Chromium assertion uses the same Argon2id hash format and
+a valid password exceeding the bcrypt limit. No hosted activation or phase
+exit claim; exact-head CI required.
+
+The historical development roadmap references the existing REPO-01
+governance draft PR #123 as the owner-supplied product sequencing source;
+do not maintain a competing governance track within the auth candidate.
