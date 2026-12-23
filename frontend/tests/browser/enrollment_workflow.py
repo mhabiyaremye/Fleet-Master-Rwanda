@@ -69,6 +69,21 @@ def run():
           })().catch(e=>done({ok:false,stage:e.message.slice(0,80)}));
         """})
         assert result=={"ok":True},str(result)
+        if f.get("completion") is not None:
+            # WebDriver inspects the real cookie store, including HttpOnly
+            # cookies that document.cookie cannot observe. Never log values.
+            expected=f["completion"]["cookie"]
+            assert type(expected) is bool
+            cookies=request("GET","/session/"+session+"/cookie")
+            session_cookies=[cookie for cookie in cookies if cookie.get("name")=="__Host-fmr-c4"]
+            assert len(session_cookies)==int(expected),"unexpected completion cookie count"
+            if expected:
+                cookie=session_cookies[0]
+                assert cookie.get("httpOnly") is True,"completion cookie is not HttpOnly"
+                assert cookie.get("secure") is True,"completion cookie is not Secure"
+                assert cookie.get("sameSite")=="Strict","completion cookie is not SameSite Strict"
+                assert cookie.get("path")=="/","incorrect completion cookie path"
+            print("ADM06D2C4_BROWSER_COOKIE_STORE_VERIFIED",flush=True)
         cdp("WebAuthn.removeVirtualAuthenticator",{"authenticatorId":auth})
         print("ADM06D2B2_CHROMIUM_REGISTRATION_PASSED",flush=True)
     finally:

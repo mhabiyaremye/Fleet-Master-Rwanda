@@ -20,7 +20,13 @@ async function browser(fixture){
   let out="",err="";child.stdout.on("data",v=>{out+=v});child.stderr.on("data",v=>{err+=v});
   const timer=setTimeout(()=>{child.kill("SIGKILL");fail(Error("Completion browser timeout"));},90000);
   child.once("error",e=>{clearTimeout(timer);fail(e);});
-  child.once("close",code=>{clearTimeout(timer);if(code===0&&out.includes("ADM06D2B2_CHROMIUM_REGISTRATION_PASSED"))ok();else fail(Error("Completion browser failed: "+err.slice(-1000)));});
+  child.once("close",code=>{
+   clearTimeout(timer);
+   const markers=out.split(/\r?\n/);
+   if(code===0&&markers.includes("ADM06D2B2_CHROMIUM_REGISTRATION_PASSED")&&
+    markers.includes("ADM06D2C4_BROWSER_COOKIE_STORE_VERIFIED"))ok();
+   else fail(Error("Completion browser failed: "+err.slice(-1000)));
+  });
  });
 }
 async function interruptAuthenticationWorker(input) {
@@ -285,9 +291,13 @@ result = outcome;
    return res.sendStatus(204);
   });
   app.get("/session-witness",(req,res)=>{
-   if(!allowed(req)||result?.status!==200)return res.sendStatus(403);
+   if(!allowed(req))return res.sendStatus(403);
+   const cookies=(req.headers.cookie??"").split(/;\s*/).filter(c=>c.startsWith("__Host-fmr-c4="));
+   // Independent observed delivery check before replay: an unexpected cookie
+   // must fail the browser witness, not masquerade as ordinary denial.
+   if(result?.status!==200)return res.sendStatus(cookies.length===0?403:409);
    const expected="__Host-fmr-c4="+result.credential;
-   return res.sendStatus((req.headers.cookie??"").split(/;\s*/).includes(expected)?204:403);
+   return res.sendStatus(cookies.length===1&&cookies[0]===expected?204:403);
   });
   await browser({origin,pin,options:enroll.options,completion:{status:success?204:mode==="rotation-logout"?403:503,cookie:success,concurrent:mode==="concurrent"}});
   assert.equal(finalCalls,mode==="drift-finalizer"?0:1);assert.equal(reconCalls,lostAck?1:0);
@@ -453,5 +463,6 @@ test(
 
   console.log("ADM06D2C4_ROTATION_PROCESS_LOSS_VERIFIED");
   console.log("ADM06D2C4_AUTH_PROCESS_LOSS_VERIFIED");
+  console.log("ADM06D2C4_BROWSER_COOKIE_STORE_VERIFIED");
  }
 );

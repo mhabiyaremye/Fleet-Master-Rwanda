@@ -303,3 +303,37 @@ Exact-head CI is pending. This is a scoped fmr_mfa capability check, not a
 full cluster privilege assessment. Temporary test mutations restore the
 original grants; no production permission, live route, release gate or B5
 change.
+
+## Runtime routine-inventory exact-head verification — 23 December 2026
+
+Backend CI run 51257885387 (job 158332628646) and Frontend CI run
+51257885338 (job 158332628511) passed at
+ff0b8e5848bc5631d0bb02183a9228bf65d8d69c. Independent raw CI logs report
+672 backend + 266 frontend = 938 passing tests with zero failed, cancelled,
+skipped or TODO, 53 mandatory negative-control executions and 26 distinct C4
+verification markers including ADM06D2C4_RUNTIME_ROUTINE_DRIFT_DENIED_VERIFIED.
+The Chromium responsive checks passed.
+
+## Exact-head review correction — independent browser cookie-store witness
+
+The previous test-only session witness returned 403 on an incomplete result
+without inspecting whether a cookie was sent. A JavaScript document.cookie
+check also cannot see HttpOnly cookies. Therefore that denial alone was not
+an independent absence witness.
+
+The loopback witness now inspects actual incoming completion cookies before
+the replay attempt: an unexpected cookie in a denied or unresolved result
+returns a distinct failure, and a successful result requires exactly its
+original credential. After replay, WebDriver independently reads the real
+browser cookie store for every completion scenario, requires exactly one
+completion cookie on success with Secure, HttpOnly, SameSite Strict and
+Path=/, and requires none on denial/unavailability. No cookie values are
+printed or returned in evidence. Existing assertion, DB, replay and browser
+storage checks remain. Earlier enrollment/assertion-only callers retain
+their original behavior.
+
+The Node completion harness requires the browser's exact cookie-store marker
+for each case; the complete backend suite requires
+ADM06D2C4_BROWSER_COOKIE_STORE_VERIFIED. Exact-head CI pending.
+This is a test/evidence-only correction, not a production cookie or route
+change. No deployment, privileges, merge or B5 release gate changed.

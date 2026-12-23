@@ -568,6 +568,7 @@ jobs:
           grep -Fx 'ADM06D2C4_ROTATION_PROCESS_LOSS_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -Fx 'ADM06D2C4_RUNTIME_ROUTINE_DRIFT_DENIED_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -Fx 'ADM06D2C4_BROWSER_SESSION_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
+          grep -Fx 'ADM06D2C4_BROWSER_COOKIE_STORE_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -Fx 'ADM06D2C4_BROWSER_RECONCILIATION_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -Fx 'ADM06D2C4_BROWSER_UNCERTAINTY_DENIED_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -Fx 'ADM06D2C4_BROWSER_SINGLE_SESSION_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
