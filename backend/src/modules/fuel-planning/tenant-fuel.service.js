@@ -1,5 +1,5 @@
 "use strict";
-const {withTenantTransaction,withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
+const {withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
 class FuelBudgetError extends Error{
  constructor(code){super(code==="NOT_FOUND"?"Fuel budget resource not found":"Invalid fuel budget");this.code=code;}
 }
@@ -35,7 +35,7 @@ function validateFuelDraft(input){
  return {budget_month:month+"-01",justification:reason.trim(),items,total:format(total)};
 }
 function transaction(pool,access,roles,work){
- return withTenantTransaction(pool,{identity:access?.identity,organizationId:access?.organizationId,allowedRoles:roles},work);
+ return withBusinessTenantTransaction(pool,access,{allowedRoles:roles,effect:"write",businessError:FuelBudgetError},work);
 }
 const projection="p.proposal_id,p.budget_month,p.justification,p.status,p.creator_membership_id::text AS creator_membership_id,p.created_at,p.updated_at";
 async function createTenantFuelDraft(pool,access,input){

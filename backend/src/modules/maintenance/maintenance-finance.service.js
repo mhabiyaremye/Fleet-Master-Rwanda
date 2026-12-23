@@ -1,5 +1,5 @@
 "use strict";
-const {withTenantTransaction,withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
+const {withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
 const {validOrganizationId}=require("../../middleware/organization-context.js");
 class FinancialRequestError extends Error{
  constructor(code){super(code==="NOT_FOUND"?"Financial resource not found":code==="INVALID_INPUT"?"Invalid financial request":"Financial request cannot be processed");this.code=code;}
@@ -22,7 +22,7 @@ function vehicleId(value){
  return Number(value);
 }
 function transaction(pool,access,roles,work){
- return withTenantTransaction(pool,{identity:access?.identity,organizationId:access?.organizationId,allowedRoles:roles},work);
+ return withBusinessTenantTransaction(pool,access,{allowedRoles:roles,effect:"write",businessError:FinancialRequestError},work);
 }
 const projection="request_id::text AS request_id,vehicle_id,requested_by_membership_id::text AS requested_by_membership_id,requested_amount,justification,status,submitted_at,decided_by_membership_id::text AS decided_by_membership_id,decided_at,approved_amount,decision_note";
 async function submitMaintenanceBudget(pool,access,input){

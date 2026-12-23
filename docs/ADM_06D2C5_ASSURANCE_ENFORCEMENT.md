@@ -327,3 +327,52 @@ synthetic administrator independently with a fresh real Chromium credential
 for the controller flow. Verify both administrators' separate session rows
 and revocations, plus all existing Driver recovery checks. The temporary
 same-account reauthentication restriction remains a functional UX gate.
+
+### C5.3F qualified evidence
+Head `64de6d3fe774e9ed31cd530f64f04e9895697467`: Backend CI #613
+(51330860357) and Frontend CI #593 (51330860292) passed. Raw logs confirmed
+946/946 tests (672 backend/274 frontend), 53 negative controls, 27 C4 and
+25 C5 distinct markers, 36 tenant responsive checks and responsive Chromium.
+The new controller genuine WebAuthn/browser/logout marker passed. PR #151
+comment 7992523321 records exact-head evidence. The same-account issuance
+fence remains unchanged and full product UI composition is not yet qualified.
+
+## C5.3G — operational authorization of existing mutations
+Use the same candidate-only cookie/session preflight, one-use grant, fixed
+role, restricted write-role, tenant RLS boundary and final authority recheck
+for fifteen existing mutations: assignment/unassignment; trip planning,
+submission, decision, dispatch, departure, return and completion; safety
+withdrawal; maintenance budget submission/decision; fuel draft,
+submission and decision. The existing legacy path and permissions remain
+unchanged. Unexpected SQL errors remain opaque and fail closed rather than
+exposing raw query diagnostics; domain conflicts are preserved after a
+confirmed rollback. No new business functionality or runtime grants.
+
+Actual TLS candidate routing must verify a same-tenant Fleet Manager,
+Driver and Finance Manager lifecycle, role and foreign-tenant denial,
+invalid CSRF denial, conflicting repeats, persisted state and no unauthorized
+side effects. This is Phase 1 consumer conversion, not completion of Phases
+3–5. Expense payment/settlement, locking balance, maintenance execution,
+restricted membership and onboarding functions and document workflows
+remain closed until individually qualified. B5 NO-GO, exact-head review,
+no hosted deployment and no migration unchanged.
+
+### Phase 1 product exit ledger (not a release authorization)
+The owner roadmap in governance PR #123 defines the product exit condition;
+this engineering ledger does not replace it. Evidence is limited to the
+exact CI-qualified candidate, never the hosted application.
+
+| Requirement | Candidate evidence / remaining gate |
+| --- | --- |
+| Login restrictions | Admitted password verification, role denial and generic credential feedback verified; production proxy/admission and timing calibration open |
+| Registration and approval | Existing legacy workflow remains intact; tenant invitation/registration, verified email and restricted account mutation integration still open |
+| Password recovery | Synthetic real request and reset, one-use proof, revocation and recovered password login verified; real delivery and production policy open |
+| Secure sessions | Opaque digest, cookie/version/CSRF, final authority check and transaction-bound roles verified on qualified routes; privileged rotation, reconnect and cross-tab coordination open |
+| MFA | Real Chromium enrollment/assertion and mandatory privileged authentication verified; independent controller Chromium qualification verified; retained per-account issuance fence and recovery path need UX acceptance |
+| Logout | Confirmed mounted logout and revocation verified; full workspace/UI and cross-tab acceptance open |
+| Authorization | Exact mapped routes only; special definer/locking/document consumers, product UI migration and independent C6 review open |
+
+Do not mark Phase 1 complete solely from unit/regression counts or synthetic
+browser checks. Require end-to-end product composition and explicit release
+gates before final acceptance. No phase advancement or hosted activation
+is implied by this ledger.

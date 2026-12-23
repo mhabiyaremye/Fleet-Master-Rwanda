@@ -1,5 +1,5 @@
 "use strict";
-const {withTenantTransaction,withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
+const {withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
 const {validOrganizationId}=require("../../middleware/organization-context.js");
 class TripError extends Error {
  constructor(code){super(code==="NOT_FOUND"?"Trip resource not found":code==="INVALID_INPUT"?"Invalid trip details":"Trip cannot be planned");this.code=code;}
@@ -30,7 +30,7 @@ function validateTrip(input){
  return {vehicle,driver,assignment,departure,returnDate,budget,purpose:text(input.purpose),origin:text(input.origin),destination:text(input.destination)};
 }
 function transaction(pool,access,roles,work){
- return withTenantTransaction(pool,{identity:access?.identity,organizationId:access?.organizationId,allowedRoles:roles},work);
+ return withBusinessTenantTransaction(pool,access,{allowedRoles:roles,effect:"write",businessError:TripError},work);
 }
 const fields="trip_id::text AS trip_id,vehicle_id,driver_membership_id::text AS driver_membership_id,assignment_id::text AS assignment_id,planned_by_membership_id::text AS planned_by_membership_id,purpose,origin,destination,departure_date::text AS departure_date,return_date::text AS return_date,estimated_budget,status,planned_at";
 async function createTenantTrip(pool,access,input){

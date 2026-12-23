@@ -113,17 +113,17 @@ if(process.env.ADM04B_INTEGRATION==="true"){
  router.post("/employees/:membershipId/lifecycle",lifecycleHttp("transition"));
 }
 if(process.env.ADM05B_INTEGRATION==="true")router.get("/employees/:membershipId/history/:kind",historyHttp);
-router.post("/vehicles/:vehicleId/assignment",endpoint((r,a)=>custody.assignTenantVehicle(pool,a,r.params.vehicleId,r.body?.membershipId),{status:201,key:"assignment"}));
-router.post("/vehicles/:vehicleId/unassignment",endpoint((r,a)=>custody.unassignTenantVehicle(pool,a,r.params.vehicleId,r.body?.assignmentId,r.body?.reason),{key:"vehicle"}));
+migrated("post","/vehicles/:vehicleId/assignment",["Fleet Manager"],(r,a)=>custody.assignTenantVehicle(pool,a,r.params.vehicleId,r.body?.membershipId),{status:201,key:"assignment"});
+migrated("post","/vehicles/:vehicleId/unassignment",["Fleet Manager"],(r,a)=>custody.unassignTenantVehicle(pool,a,r.params.vehicleId,r.body?.assignmentId,r.body?.reason),{key:"vehicle"});
 migrated("get","/trips",["Fleet Manager","Driver","Finance Manager"],(r,a)=>trips.listTenantTrips(pool,a,page(r)));
 migrated("get","/trips/:tripId",["Fleet Manager","Driver","Finance Manager"],(r,a)=>trips.getTenantTrip(pool,a,r.params.tripId),{key:"trip"});
-router.post("/trips",endpoint((r,a)=>trips.createTenantTrip(pool,a,r.body),{status:201,key:"trip"}));
-router.post("/trips/:tripId/submit",endpoint((r,a)=>trips.submitTenantTrip(pool,a,r.params.tripId),{key:"trip"}));
-router.post("/trips/:tripId/decision",endpoint((r,a)=>trips.decideTenantTrip(pool,a,r.params.tripId,r.body),{key:"trip"}));
-router.post("/trips/:tripId/dispatch",endpoint((r,a)=>trips.dispatchTenantTrip(pool,a,r.params.tripId,r.body),{key:"trip"}));
-router.post("/trips/:tripId/departure",endpoint((r,a)=>trips.acknowledgeTenantTrip(pool,a,r.params.tripId),{key:"trip"}));
-router.post("/trips/:tripId/return",endpoint((r,a)=>trips.reportTenantTripReturn(pool,a,r.params.tripId,r.body),{key:"trip"}));
-router.post("/trips/:tripId/complete",endpoint((r,a)=>trips.completeTenantTrip(pool,a,r.params.tripId,r.body),{key:"trip"}));
+migrated("post","/trips",["Fleet Manager"],(r,a)=>trips.createTenantTrip(pool,a,r.body),{status:201,key:"trip"});
+migrated("post","/trips/:tripId/submit",["Fleet Manager"],(r,a)=>trips.submitTenantTrip(pool,a,r.params.tripId),{key:"trip"});
+migrated("post","/trips/:tripId/decision",["Finance Manager"],(r,a)=>trips.decideTenantTrip(pool,a,r.params.tripId,r.body),{key:"trip"});
+migrated("post","/trips/:tripId/dispatch",["Fleet Manager"],(r,a)=>trips.dispatchTenantTrip(pool,a,r.params.tripId,r.body),{key:"trip"});
+migrated("post","/trips/:tripId/departure",["Driver"],(r,a)=>trips.acknowledgeTenantTrip(pool,a,r.params.tripId),{key:"trip"});
+migrated("post","/trips/:tripId/return",["Driver"],(r,a)=>trips.reportTenantTripReturn(pool,a,r.params.tripId,r.body),{key:"trip"});
+migrated("post","/trips/:tripId/complete",["Fleet Manager"],(r,a)=>trips.completeTenantTrip(pool,a,r.params.tripId,r.body),{key:"trip"});
 migrated("get","/trips/:tripId/expenses",["Driver","Fleet Manager","Finance Manager"],(r,a)=>expenses.listTripExpenses(pool,a,r.params.tripId,page(r)));
 router.post("/trips/:tripId/expenses",endpoint((r,a)=>expenses.submitTripExpense(pool,a,r.params.tripId,r.body),{status:201,key:"expense"}));
 router.post("/trips/:tripId/expenses/:expenseId/review",endpoint((r,a)=>expenses.reviewTripExpense(pool,a,r.params.tripId,r.params.expenseId,r.body),{key:"expense"}));
@@ -132,10 +132,10 @@ router.post("/trips/:tripId/expenses/:expenseId/payment",endpoint((r,a)=>expense
 router.post("/trips/:tripId/expenses/:expenseId/settlement",endpoint((r,a)=>expenses.settleTripAdvance(pool,a,r.params.tripId,r.params.expenseId,r.body),{status:201,key:"settlement"}));
 router.get("/trips/:tripId/balance",endpoint((r,a)=>expenses.getTripExpenseBalance(pool,a,r.params.tripId),{key:"balance"}));
 migrated("get","/vehicles/:vehicleId/maintenance",["Fleet Manager"],(r,a)=>maintenance.listTenantMaintenance(pool,a,r.params.vehicleId,page(r,true)));
-router.post("/vehicles/:vehicleId/withdraw",endpoint((r,a)=>maintenance.withdrawUnsafeVehicle(pool,a,r.params.vehicleId,r.body?.reason),{key:"withdrawal"}));
+migrated("post","/vehicles/:vehicleId/withdraw",["Fleet Manager"],(r,a)=>maintenance.withdrawUnsafeVehicle(pool,a,r.params.vehicleId,r.body?.reason),{key:"withdrawal"});
 migrated("get","/maintenance/budgets",["Fleet Manager","Finance Manager"],(r,a)=>budgets.listMaintenanceBudgets(pool,a,page(r)));
-router.post("/maintenance/budgets",endpoint((r,a)=>budgets.submitMaintenanceBudget(pool,a,r.body),{status:201,key:"request"}));
-router.post("/maintenance/budgets/:requestId/decision",endpoint((r,a)=>budgets.decideMaintenanceBudget(pool,a,r.params.requestId,r.body),{key:"request"}));
+migrated("post","/maintenance/budgets",["Fleet Manager"],(r,a)=>budgets.submitMaintenanceBudget(pool,a,r.body),{status:201,key:"request"});
+migrated("post","/maintenance/budgets/:requestId/decision",["Finance Manager"],(r,a)=>budgets.decideMaintenanceBudget(pool,a,r.params.requestId,r.body),{key:"request"});
 router.post("/vehicles/:vehicleId/maintenance/start",endpoint((r,a)=>execution.startAuthorizedMaintenance(pool,a,r.params.vehicleId,r.body?.requestId,r.body),{status:201}));
 router.post("/vehicles/:vehicleId/maintenance/:maintenanceId/complete",endpoint((r,a)=>execution.completeAuthorizedMaintenance(pool,a,r.params.vehicleId,r.params.maintenanceId,r.body)));
 router.post("/vehicles/:vehicleId/maintenance/:maintenanceId/ready",endpoint((r,a)=>execution.confirmAuthorizedMaintenanceReady(pool,a,r.params.vehicleId,r.params.maintenanceId,r.body)));
@@ -143,9 +143,9 @@ migrated("get","/maintenance/reconciliations",["Finance Manager","Fleet Manager"
 router.post("/vehicles/:vehicleId/maintenance/:maintenanceId/reconcile",endpoint((r,a)=>reconciliation.reconcileMaintenance(pool,a,r.params.vehicleId,r.params.maintenanceId,r.body),{status:201,key:"reconciliation"}));
 migrated("get","/fuel-budgets",["Fleet Manager","Finance Manager"],(r,a)=>fuel.listTenantFuelBudgets(pool,a,page(r,true)));
 migrated("get","/fuel-budgets/:proposalId",["Fleet Manager","Finance Manager"],(r,a)=>fuel.getTenantFuelBudget(pool,a,r.params.proposalId),{key:"proposal"});
-router.post("/fuel-budgets",endpoint((r,a)=>fuel.createTenantFuelDraft(pool,a,r.body),{status:201,key:"proposal"}));
-router.post("/fuel-budgets/:proposalId/submit",endpoint((r,a)=>fuel.submitTenantFuelBudget(pool,a,r.params.proposalId),{key:"proposal"}));
-router.post("/fuel-budgets/:proposalId/decision",endpoint((r,a)=>fuel.decideTenantFuelBudget(pool,a,r.params.proposalId,r.body),{key:"proposal"}));
+migrated("post","/fuel-budgets",["Fleet Manager"],(r,a)=>fuel.createTenantFuelDraft(pool,a,r.body),{status:201,key:"proposal"});
+migrated("post","/fuel-budgets/:proposalId/submit",["Fleet Manager"],(r,a)=>fuel.submitTenantFuelBudget(pool,a,r.params.proposalId),{key:"proposal"});
+migrated("post","/fuel-budgets/:proposalId/decision",["Finance Manager"],(r,a)=>fuel.decideTenantFuelBudget(pool,a,r.params.proposalId,r.body),{key:"proposal"});
 // Owner type and identifier are explicit; never infer driver ownership from a vehicle.
 router.get("/documents/:kind/:ownerId",endpoint((r,a)=>documents.listTenantDocuments(pool,a,r.params.kind,r.params.ownerId,page(r))));
 router.post("/documents/:kind/:ownerId",endpoint((r,a)=>documents.registerTenantDocument(pool,a,r.params.kind,r.params.ownerId,r.body),{status:201,key:"document"}));

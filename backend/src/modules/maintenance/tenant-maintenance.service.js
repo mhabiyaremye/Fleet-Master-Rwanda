@@ -1,5 +1,5 @@
 "use strict";
-const {withTenantTransaction,withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
+const {withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
 class TenantMaintenanceError extends Error{
  constructor(code){super(code==="NOT_FOUND"?"Vehicle not found":code==="INVALID_INPUT"?"Invalid maintenance input":"Maintenance operation cannot be completed");this.code=code;}
 }
@@ -8,7 +8,7 @@ function integer(value,min,max){
  return Number(value);
 }
 function transaction(pool,access,work){
- return withTenantTransaction(pool,{identity:access?.identity,organizationId:access?.organizationId,allowedRoles:["Fleet Manager"]},work);
+ return withBusinessTenantTransaction(pool,access,{allowedRoles:["Fleet Manager"],effect:"write",businessError:TenantMaintenanceError},work);
 }
 async function getVehicle(client,org,id,lock=false){
  const {rows}=await client.query("SELECT vehicle_id,status,assigned_driver_id,assigned_membership_id::text AS assigned_membership_id FROM public.vehicles WHERE organization_id=$1 AND vehicle_id=$2"+(lock?" FOR UPDATE":""),[org,id]);
