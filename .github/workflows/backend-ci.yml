@@ -578,6 +578,18 @@ jobs:
           grep -Fx 'ADM06D2C4_DISTINCT_CLAIM_COUNTER_RACE_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -Fx 'ADM06D2C4_EXPIRY_DURING_LOCK_WAIT_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
 
+      - name: Verify private privileged session assurance candidate
+        env:
+          POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 < database/test-fixtures/adm-06d2c5-assurance.sql | tee "$RUNNER_TEMP/c5-assurance.log"
+          grep -Fx ADM06D2C5_PRIVATE_ASSURANCE_PREDICATE_VERIFIED "$RUNNER_TEMP/c5-assurance.log"
+          docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 < database/test-fixtures/adm-06d2c5-assurance-check.sql | tee "$RUNNER_TEMP/c5-assurance-check.log"
+          for marker in EXACT_SESSION_BINDING UNASSURED_SESSION_DENIED BENIGN_ACTIVITY_COUNTER RESTORED_AUTHORITY_DENIED FIXTURE_ROLLBACK; do
+            grep -Fx "ADM06D2C5_${marker}_VERIFIED" "$RUNNER_TEMP/c5-assurance-check.log"
+          done
+
       - name: Verify tenant responsive screenshot set
         run: |
           for role in admin fleet driver finance; do
