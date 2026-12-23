@@ -65,12 +65,50 @@ async function browserAssertion(options,signal){
   response:{clientDataJSON:encode(r.clientDataJSON),authenticatorData:encode(r.authenticatorData),signature:encode(r.signature),userHandle:r.userHandle?encode(r.userHandle):null}};
 }
 
+// Both application modes use the same host cookie. Share a single origin-scoped
+// lock name; never send credentials, profiles or session versions across tabs.
+// A message can only invalidate UI, never authorize it. No persisted state.
+function sessionCoordination(invalidate,override){
+ if(typeof window==="undefined"&&override===undefined){
+  // Node unit-test context. Browser callers never silently fall back.
+  return {run:(_mode,work)=>work(),close(){}};
+ }
+ let channel,closed=false;
+ const locks=override?.locks??globalThis.navigator?.locks,Channel=override?.Channel??globalThis.BroadcastChannel;
+ try{
+  if(typeof locks?.request!=="function"||typeof Channel!=="function")throw Error("Coordination unavailable");
+  channel=new Channel("fmr-session-boundary-v1");
+  channel.onmessage=event=>{if(!closed&&event.data==="invalidate-session")invalidate();};
+ }catch{closed=true;try{channel?.close();}catch{/* fail closed */}}
+ return {
+  async run(mode,work){
+   if(closed)fail("SESSION_COORDINATION_UNAVAILABLE");
+   let entered=false;
+   try{
+    return await locks.request("fmr-session-cookie-v1",{mode,ifAvailable:true},async lock=>{
+     if(!lock||closed)fail("AUTH_OPERATION_BUSY");
+     if(mode==="exclusive"){
+      try{channel.postMessage("invalidate-session");}catch{fail("SESSION_COORDINATION_UNAVAILABLE");}
+     }
+     entered=true;
+     return work();
+    });
+   }catch(error){
+    if(entered||error instanceof CookieApiError)throw error;
+    fail("SESSION_COORDINATION_UNAVAILABLE");
+   }
+  },
+  close(){closed=true;try{if(channel){channel.onmessage=null;channel.close();}}catch{/* local state remains invalidated */}}
+ };
+}
+
 /** Inactive, per-browser-app controller for server profile restoration and
  * protected requests. Public snapshots omit CSRF and transport proof. Nothing
  * is persisted. Sign-in is serialized within this controller and confirmed
- * by /me. Cross-tab cookie mutation serialization and UI mounting remain gates.
+ * by /me. Browser coordination serializes cookie mutations with other candidate
+ * controllers. Suspended tabs and full product UI revalidation remain gates.
  * Consumers must check isCurrent immediately before applying business data. */
-export function createCookieSessionController({mode,fetchImpl,getAssertion=browserAssertion}={}){
+export function createCookieSessionController({mode,fetchImpl,getAssertion=browserAssertion,coordination}={}){
  if(!["tenant","legacy"].includes(mode)||typeof getAssertion!=="function")fail("INVALID_CLIENT_CONFIGURATION");
  let generation=0,abort=new AbortController(),proof=null,anchor=null,flight=null,mutation=null;
  let view=Object.freeze({status:"initial",generation,profile:null,expiresAt:null,lastActivityAt:null,effectiveExpiryAt:null});
@@ -99,6 +137,7 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
   return ()=>{listeners.delete(listener);};
  }
  const isCurrent=value=>view.status==="authenticated"&&generation===value;
+ const coordinator=sessionCoordination(()=>{flight=null;advance("session-changed");},coordination);
  function invalidate(){
   // Explicit local lock, not server logout. A later deliberate restoration
   // is necessary; a background focus check must not reopen protected UI.
@@ -115,6 +154,8 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
   const task=Promise.resolve().then(async()=>{
    if(generation!==expected)return view;
    try{
+    return await coordinator.run("shared",async()=>{
+    if(generation!==expected)return view;
     const result=await client.request("me");
     if(generation!==expected||result.generation!==expected)return view;
     if(result.status===401){advance("anonymous");return view;}
@@ -126,6 +167,7 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
     anchor=next;
     advance("authenticated",next);
     return view;
+    });
    }catch{
     if(generation===expected)advance("unavailable");
     return view;
@@ -147,7 +189,14 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
   const task=Promise.resolve().then(async()=>{
    try{
     if(generation!==expected)fail("STALE_RESPONSE");
-    return await work(expected);
+    return await coordinator.run("exclusive",async()=>{
+     if(generation!==expected)fail("STALE_RESPONSE");
+     return work(expected);
+    });
+   }catch(error){
+    // Refuse concurrent/unsupported browser coordination; no network retry.
+    if(generation===expected)advance("locked");
+    throw error;
    }finally{
     if(mutation===marker)mutation=null;
    }
@@ -358,14 +407,23 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
  async function requestBusiness(options){
   if(view.status!=="authenticated")fail("SESSION_REQUIRED");
   const expected=generation;
-  const result=await client.request("business",options);
-  if(!isCurrent(expected)||result.generation!==expected)fail("STALE_RESPONSE");
-  if(result.sessionRejected){
-   // Do not silently adopt another browser tab's cookie or retry a write.
-   advance("session-changed");
-   fail("SESSION_REVALIDATION_REQUIRED");
+  try{
+   return await coordinator.run("shared",async()=>{
+    if(!isCurrent(expected))fail("STALE_RESPONSE");
+    const result=await client.request("business",options);
+    if(!isCurrent(expected)||result.generation!==expected)fail("STALE_RESPONSE");
+    if(result.sessionRejected){
+     // Do not silently adopt another browser tab's cookie or retry a write.
+     advance("session-changed");
+     fail("SESSION_REVALIDATION_REQUIRED");
+    }
+    return result;
+   });
+  }catch(error){
+   if(isCurrent(expected)&&error instanceof CookieApiError&&["AUTH_OPERATION_BUSY","SESSION_COORDINATION_UNAVAILABLE"].includes(error.code))advance("session-changed");
+   throw error;
   }
-  return result;
  }
- return Object.freeze({getSnapshot,subscribe,isCurrent,restore,invalidate,signIn,signInPrivileged,signOut,requestRecovery,resetPassword,register,requestBusiness});
+ function dispose(){coordinator.close();invalidate();listeners.clear();}
+ return Object.freeze({getSnapshot,subscribe,isCurrent,restore,invalidate,dispose,signIn,signInPrivileged,signOut,requestRecovery,resetPassword,register,requestBusiness});
 }

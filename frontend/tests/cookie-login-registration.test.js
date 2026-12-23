@@ -11,9 +11,9 @@ const credentials={email:"synthetic@example.test",password:"synthetic-only",orga
 const registration={firstname:"Test",lastname:"Employee",employeeId:"D-1",gender:"Male",email:"test@example.test",password:"synthetic-only"};
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json"}});
 const err=code=>e=>e.code===code;
-function fixture({mode="tenant",getAssertion}={}){
+function fixture({mode="tenant",getAssertion,coordination}={}){
  const calls=[];let reply=()=>json({code:"SESSION_INVALID"},401);
- const controller=createCookieSessionController({mode,getAssertion,fetchImpl:async(path,options)=>{calls.push({path,options});return reply(path,options);}});
+ const controller=createCookieSessionController({mode,getAssertion,coordination,fetchImpl:async(path,options)=>{calls.push({path,options});return reply(path,options);}});
  return {controller,calls,reply:fn=>{reply=fn;}};
 }
 test("login is gated by initial server bootstrap and validates input before sending",async()=>{
@@ -185,4 +185,63 @@ test("password reset verifies anonymous state and sends token only in body; unce
  f.reply(path=>path.endsWith("/consume")?new Response(null,{status:204}):json(next));
  await assert.rejects(f.controller.resetPassword({token:csrf,newPassword:"synthetic reset password"}),err("RECOVERY_UNCONFIRMED"));
  assert.equal(f.controller.getSnapshot().status,"locked");
+});
+
+
+// Deterministic stand-in for origin-wide browser Web Locks and BroadcastChannel.
+// Real browser verification is separate; these assertions target ordering.
+function sharedCoordination(){
+ const channels=new Set();let exclusive=false,shared=0;
+ class Channel{
+  constructor(name){assert.equal(name,"fmr-session-boundary-v1");channels.add(this);}
+  postMessage(data){assert.equal(data,"invalidate-session");for(const other of channels)if(other!==this)queueMicrotask(()=>other.onmessage?.({data}));}
+  close(){channels.delete(this);}
+ }
+ const locks={async request(name,{mode,ifAvailable},work){
+  assert.equal(name,"fmr-session-cookie-v1");assert.equal(ifAvailable,true);
+  if(exclusive||(mode==="exclusive"&&shared))return work(null);
+  if(mode==="exclusive")exclusive=true;else shared++;
+  try{return await work({name,mode});}finally{if(mode==="exclusive")exclusive=false;else shared--;}
+ }};
+ return {locks,Channel};
+}
+test("cross-controller logout locks other UI before outgoing mutation finishes",async()=>{
+ const coordination=sharedCoordination(),a=fixture({coordination}),b=fixture({coordination});
+ a.reply(()=>json(auth));b.reply(()=>json(auth));await a.controller.restore();const old=await b.controller.restore();
+ let entered,release;const started=new Promise(ok=>{entered=ok;});
+ a.reply(path=>path.endsWith("/logout")?new Promise(ok=>{release=()=>ok(new Response(null,{status:204}));entered();}):json({code:"SESSION_INVALID"},401));
+ const pending=a.controller.signOut();await started;await Promise.resolve();
+ assert.equal(b.controller.getSnapshot().status,"session-changed");assert.equal(b.controller.isCurrent(old.generation),false);
+ await assert.rejects(b.controller.requestBusiness({path:"/api/tenant/vehicles"}),err("SESSION_REQUIRED"));
+ assert.equal((await b.controller.restore({explicit:true})).status,"unavailable");assert.equal(b.calls.length,1);
+ release();assert.equal((await pending).confirmed,true);
+ b.reply(()=>json({code:"SESSION_INVALID"},401));assert.equal((await b.controller.restore({explicit:true})).status,"anonymous");
+ a.controller.dispose();b.controller.dispose();
+});
+test("two anonymous controllers cannot overlap cookie mutations or retry the loser",async()=>{
+ const coordination=sharedCoordination(),a=fixture({coordination}),b=fixture({coordination});
+ await a.controller.restore();await b.controller.restore();
+ let release;const wait=new Promise(ok=>{release=ok;});
+ a.reply(async path=>{if(path.endsWith("/login"))await wait;return json(next);});
+ b.reply(()=>json(next));
+ const first=a.controller.signIn(credentials),second=b.controller.signIn(credentials);
+ await assert.rejects(second,e=>["AUTH_OPERATION_BUSY","STALE_RESPONSE"].includes(e.code));
+ assert.equal(b.calls.length,1);assert.equal(b.controller.getSnapshot().profile,null);
+ release();assert.equal((await first).confirmed,true);
+ a.controller.dispose();b.controller.dispose();
+});
+test("a shared protected request excludes a competing cookie mutation",async()=>{
+ const coordination=sharedCoordination(),a=fixture({coordination}),b=fixture({coordination});
+ a.reply(()=>json(auth));b.reply(()=>json(auth));await a.controller.restore();await b.controller.restore();
+ let entered,release;const started=new Promise(ok=>{entered=ok;});a.reply(()=>new Promise(ok=>{release=()=>ok(json({success:true,vehicles:[]}));entered();}));
+ const pending=a.controller.requestBusiness({path:"/api/tenant/vehicles"});await started;
+ await assert.rejects(b.controller.signOut(),err("AUTH_OPERATION_BUSY"));assert.equal(b.calls.length,1);
+ assert.equal(b.controller.getSnapshot().profile,null);release();assert.equal((await pending).ok,true);
+ a.controller.dispose();b.controller.dispose();
+});
+test("unavailable browser coordination fails closed without network or local fallback",async()=>{
+ const f=fixture({coordination:{locks:{},Channel:class{}}});
+ assert.equal((await f.controller.restore()).status,"unavailable");assert.equal(f.calls.length,0);
+ await assert.rejects(f.controller.signIn(credentials),err("SESSION_REVALIDATION_REQUIRED"));
+ f.controller.dispose();assert.equal(f.controller.getSnapshot().profile,null);
 });

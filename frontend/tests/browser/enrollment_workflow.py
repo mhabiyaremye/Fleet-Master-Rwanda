@@ -160,7 +160,61 @@ def run():
                 if(!privileged.confirmed||controller.getSnapshot().profile.membershipId!==controllerMember)throw Error('controller privileged login '+privileged.status);
                 const employees=await controller.requestBusiness({path:api+'/employees'});
                 if(!employees.ok||employees.data.employees[0].membership_id!==controllerMember)throw Error('controller privileged access');
-                if(!(await controller.signOut()).confirmed)throw Error('controller privileged logout');
+                globalThis.fmrFixtureController=controller;
+                done({ok:true});
+              })().catch(e=>done({ok:false,stage:e.message.slice(0,80)}));
+            """})
+            assert result=={"ok":True},str(result)
+            # Use distinct real browser tabs with one shared host cookie. Only
+            # the controller under test reads the authoritative profile.
+            original=request("GET","/session/"+session+"/window")
+            peer=command("/window/new",{"type":"tab"})["handle"]
+            assert original!=peer
+            command("/window",{"handle":peer})
+            command("/url",{"url":f["origin"]+"/"})
+            result=command("/execute/async",{"args":[f["candidate"]["controllerMember"]],"script":"""
+              const member=arguments[0],done=arguments[arguments.length-1];
+              (async()=>{
+                const {createCookieSessionController}=await import('/fixture-ui/cookie-session.js');
+                const peer=createCookieSessionController({mode:'tenant'});
+                const state=await peer.restore();
+                if(state.status!=='authenticated'||state.profile.membershipId!==member)throw Error('peer bootstrap');
+                globalThis.fmrPeerController=peer;
+                globalThis.fmrPeerGeneration=state.generation;
+                done({ok:true});
+              })().catch(e=>done({ok:false,stage:e.message.slice(0,80)}));
+            """})
+            assert result=={"ok":True},str(result)
+            command("/window",{"handle":original})
+            result=command("/execute/async",{"args":[],"script":"""
+              const done=arguments[arguments.length-1];
+              (async()=>{
+                if(!(await globalThis.fmrFixtureController.signOut()).confirmed)throw Error('controller privileged logout');
+                done({ok:true});
+              })().catch(e=>done({ok:false,stage:e.message.slice(0,80)}));
+            """})
+            assert result=={"ok":True},str(result)
+            command("/window",{"handle":peer})
+            until(lambda:command("/execute/sync",{"args":[],"script":"return globalThis.fmrPeerController.getSnapshot().status==='session-changed';"}),"peer invalidation")
+            result=command("/execute/async",{"args":[],"script":"""
+              const done=arguments[arguments.length-1];
+              (async()=>{
+                const peer=globalThis.fmrPeerController;
+                if(peer.isCurrent(globalThis.fmrPeerGeneration)||peer.getSnapshot().profile)throw Error('peer stale authority');
+                try{await peer.requestBusiness({path:'/api/tenant/employees'});throw Error('peer request allowed');}
+                catch(e){if(e.code!=='SESSION_REQUIRED')throw e;}
+                if((await peer.restore()).status!=='session-changed')throw Error('peer implicit restore');
+                if((await peer.restore({explicit:true})).status!=='anonymous')throw Error('peer explicit restore');
+                peer.dispose();done({ok:true});
+              })().catch(e=>done({ok:false,stage:e.message.slice(0,80)}));
+            """})
+            assert result=={"ok":True},str(result)
+            request("DELETE","/session/"+session+"/window")
+            command("/window",{"handle":original})
+            result=command("/execute/async",{"args":[f["candidate"]["driver"]],"script":"""
+              const driver=arguments[0],done=arguments[arguments.length-1],api='/api/tenant',auth=api+'/auth';
+              (async()=>{
+                const controller=globalThis.fmrFixtureController;
                 const login=await controller.signIn(driver);
                 if(!login.confirmed||controller.getSnapshot().profile.role!=='Driver')throw Error('controller driver login '+login.status);
                 const allowed=await controller.requestBusiness({path:api+'/trips'});
@@ -168,10 +222,11 @@ def run():
                 if(!allowed.ok||denied.status!==403)throw Error('driver role boundary');
                 if(!(await controller.signOut()).confirmed||controller.getSnapshot().status!=='anonymous')throw Error('controller logout');
                 if((await fetch(auth+'/me')).status!==401)throw Error('controller revoked session');
-                done({ok:true});
+                controller.dispose();done({ok:true});
               })().catch(e=>done({ok:false,stage:e.message.slice(0,80)}));
             """})
             assert result=={"ok":True},str(result)
+            print("ADM06D2C5_CROSS_TAB_BROWSER_PASSED",flush=True)
             assert not any(c.get("name")=="__Host-fmr_session" for c in request("GET","/session/"+session+"/cookie"))
             print("ADM06D2C5_BROWSER_APPLICATION_HTTP_PASSED",flush=True)
         cdp("WebAuthn.removeVirtualAuthenticator",{"authenticatorId":auth})

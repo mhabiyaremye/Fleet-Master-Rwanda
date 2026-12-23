@@ -376,3 +376,35 @@ Do not mark Phase 1 complete solely from unit/regression counts or synthetic
 browser checks. Require end-to-end product composition and explicit release
 gates before final acceptance. No phase advancement or hosted activation
 is implied by this ledger.
+
+### C5.3G qualified evidence
+Head `41743ce053c3c2aedaaed599cccb335f97ce01fa`: Backend CI #614
+(51332135695) and Frontend CI #594 (51332135590) passed. Raw logs confirmed
+946/946 regression tests, 53 negative controls, 27 C4 / 26 C5 distinct
+markers, 36 tenant responsive checks and frontend responsive Chromium.
+The mounted assignment/trip/finance mutation marker passed, as did the
+controller browser marker. PR #151 comment 7992724265 records the evidence.
+
+## C5.3H — browser session mutation coordination
+Use the browser's origin-scoped Web Locks and BroadcastChannel in the
+inactive cookie controller. Shared locks cover profile restoration and
+business requests; exclusive locks cover authentication mutations until the
+request/confirmation settles. A competing operation is refused, not retried.
+Both application modes share the same lock name because they share a host
+cookie. Broadcast only a constant invalidation signal, never profile, proof,
+credential, token, session ID or other account material. On receiving a
+signal, hide previous authority immediately and require explicit restoration.
+Missing browser coordination support fails closed; the Node-only test
+context uses its existing isolated controller and deterministic test doubles.
+
+Four new unit tests verify contention, shared/exclusive exclusion, previous
+profile invalidation, no network retry and unavailable coordination. The
+actual Chromium witness opens a separate real tab sharing the same host
+cookie, confirms its privileged profile, logs out from the first tab and
+requires the second to lock, refuse stale business access, refuse implicit
+restoration and explicitly confirm anonymous. Driver reauthentication and
+all prior persisted revocation assertions remain mandatory. This qualifies
+cooperating, live candidate controllers only. Browser termination/aborted
+server mutations, suspended tabs, visibility reconciliation and full product
+App/TenantWorkspace wiring remain open; the server session version and
+transaction authority remain decisive. No hosted activation or phase exit.

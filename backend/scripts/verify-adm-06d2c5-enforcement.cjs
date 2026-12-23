@@ -426,7 +426,7 @@ async function verifyCandidateBrowser(){
    child.once("error",e=>{clearTimeout(timer);fail(e);});
    child.once("close",code=>{
     clearTimeout(timer);
-    if(code===0&&output.split(/\r?\n/).includes("ADM06D2C5_BROWSER_APPLICATION_HTTP_PASSED"))ok();
+    if(code===0&&["ADM06D2C5_BROWSER_APPLICATION_HTTP_PASSED","ADM06D2C5_CROSS_TAB_BROWSER_PASSED"].every(marker=>output.split(/\r?\n/).includes(marker)))ok();
     else fail(Error("C5 Chromium verification failed: "+error.slice(-1500)));
    });
   });
@@ -442,6 +442,7 @@ async function verifyCandidateBrowser(){
   console.log("ADM06D2C5_BROWSER_ASSERTION_APPLICATION_LOGOUT_VERIFIED");
   console.log("ADM06D2C5_RECOVERY_KDF_BROWSER_REAUTH_VERIFIED");
   console.log("ADM06D2C5_COOKIE_CONTROLLER_BROWSER_VERIFIED");
+  console.log("ADM06D2C5_CROSS_TAB_BROWSER_VERIFIED");
  }finally{
   if(server?.listening)await new Promise(ok=>server.close(ok));
   rmSync(dir,{recursive:true,force:true});
