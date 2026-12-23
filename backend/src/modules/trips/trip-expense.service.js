@@ -1,5 +1,5 @@
 "use strict";
-const {withTenantTransaction}=require("../../middleware/tenant-transaction.js");
+const {withTenantTransaction,withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
 const {validOrganizationId}=require("../../middleware/organization-context.js");
 const categories=["Accommodation","Breakfast","Lunch","Dinner","Fuel","Parking and tolls","Emergency expenses","Other"];
 class TripExpenseError extends Error{constructor(code){super(code==="NOT_FOUND"?"Expense resource not found":"Expense operation unavailable");this.code=code;}}
@@ -65,7 +65,7 @@ async function decideTripExpense(pool,access,tripId,expenseId,input){
 }
 async function listTripExpenses(pool,access,tripId,{after="0",limit=50}={}){
  if(!validOrganizationId(tripId)||(after!=="0"&&!validOrganizationId(after))||!Number.isInteger(limit)||limit<1||limit>100)invalid();
- return tx(pool,access,["Driver","Fleet Manager","Finance Manager"],async(client,ctx)=>{
+ return withBusinessTenantTransaction(pool,access,{allowedRoles:["Driver","Fleet Manager","Finance Manager"],effect:"read",businessError:TripExpenseError},async(client,ctx)=>{
   const {rows:[t]}=await client.query("SELECT driver_membership_id::text AS driver FROM public.trips WHERE organization_id=$1 AND trip_id=$2",[ctx.organizationId,tripId]);
   if(!t||(ctx.role==="Driver"&&t.driver!==ctx.membershipId))throw new TripExpenseError("NOT_FOUND");
   const {rows}=await client.query("SELECT "+fields+",EXISTS(SELECT 1 FROM public.trip_expense_payments p WHERE p.organization_id=trip_expense_requests.organization_id AND p.expense_id=trip_expense_requests.expense_id) AS payment_recorded,EXISTS(SELECT 1 FROM public.trip_advance_settlements s WHERE s.organization_id=trip_expense_requests.organization_id AND s.expense_id=trip_expense_requests.expense_id) AS advance_settled FROM public.trip_expense_requests WHERE organization_id=$1 AND trip_id=$2 AND expense_id>$3 AND ($4::text<>'Finance Manager' OR status IN ('fleet endorsed','approved','rejected')) ORDER BY expense_id LIMIT $5",[ctx.organizationId,tripId,after,ctx.role,limit+1]);

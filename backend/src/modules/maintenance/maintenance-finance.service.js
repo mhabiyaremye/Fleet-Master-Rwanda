@@ -1,5 +1,5 @@
 "use strict";
-const {withTenantTransaction}=require("../../middleware/tenant-transaction.js");
+const {withTenantTransaction,withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
 const {validOrganizationId}=require("../../middleware/organization-context.js");
 class FinancialRequestError extends Error{
  constructor(code){super(code==="NOT_FOUND"?"Financial resource not found":code==="INVALID_INPUT"?"Invalid financial request":"Financial request cannot be processed");this.code=code;}
@@ -52,7 +52,7 @@ async function decideMaintenanceBudget(pool,access,requestId,input){
 }
 async function listMaintenanceBudgets(pool,access,{after="0",limit=50}={}){
  if((after!=="0"&&!validOrganizationId(after))||!Number.isInteger(limit)||limit<1||limit>100)invalid();
- return transaction(pool,access,["Fleet Manager","Finance Manager"],async(client,ctx)=>{
+ return withBusinessTenantTransaction(pool,access,{allowedRoles:["Fleet Manager","Finance Manager"],effect:"read",businessError:FinancialRequestError},async(client,ctx)=>{
   const {rows}=await client.query("SELECT "+projection+",(SELECT m.maintenance_id FROM public.maintenance_records m WHERE m.organization_id=maintenance_financial_requests.organization_id AND m.financial_request_id=maintenance_financial_requests.request_id) AS maintenance_id,(SELECT m.status FROM public.maintenance_records m WHERE m.organization_id=maintenance_financial_requests.organization_id AND m.financial_request_id=maintenance_financial_requests.request_id) AS maintenance_status,(SELECT m.cost FROM public.maintenance_records m WHERE m.organization_id=maintenance_financial_requests.organization_id AND m.financial_request_id=maintenance_financial_requests.request_id) AS declared_cost,(SELECT m.invoice_reference FROM public.maintenance_records m WHERE m.organization_id=maintenance_financial_requests.organization_id AND m.financial_request_id=maintenance_financial_requests.request_id) AS invoice_reference,EXISTS(SELECT 1 FROM public.maintenance_reconciliations r WHERE r.organization_id=maintenance_financial_requests.organization_id AND r.financial_request_id=maintenance_financial_requests.request_id) AS reconciled FROM public.maintenance_financial_requests WHERE organization_id=$1 AND request_id>$2 ORDER BY request_id LIMIT $3",[ctx.organizationId,after,limit+1]);
   const requests=rows.slice(0,limit);
   return {requests,nextCursor:rows.length>limit?requests.at(-1).request_id:null};

@@ -61,7 +61,7 @@ async function verifyTime(client,access,touch) {
  * Read callbacks run under SELECT-only operational grants; trusted callbacks
  * must not reset roles or transaction control. This is not an arbitrary SQL sandbox.
  * Role-change rotation, MFA/step-up and route classification remain gates. */
-async function withOpaqueTenantTransaction(pool,access,{allowedRoles,touch,effect}={},work) {
+async function withOpaqueTenantTransaction(pool,access,{allowedRoles,touch,effect,businessError}={},work) {
   const candidate=candidateEnabled();
   if(process.env.TENANT_ONLY_MODE!=="true" || !validGrant(access) ||
     !Array.isArray(allowedRoles) || !allowedRoles.length || !allowedRoles.every(role=>roles.has(role)) ||
@@ -69,7 +69,7 @@ async function withOpaqueTenantTransaction(pool,access,{allowedRoles,touch,effec
   const grant=consumeOpaqueTransactionGrant(access,pool,effect,candidate);
   if(!grant)throw new TenantAccessDenied();
   const proof=candidate?grant:null;
-  let client,begun=false,destroy=false,committing=false;
+  let client,begun=false,destroy=false,committing=false,rejection,rolledBack=false;
   try {
     client=await pool.connect();
     await client.query("BEGIN");begun=true;
@@ -83,7 +83,14 @@ async function withOpaqueTenantTransaction(pool,access,{allowedRoles,touch,effec
     await verifyTime(client,access,false);
     await client.query("SELECT set_config('fmr.organization_id',$1,true),set_config('fmr.membership_id',$2,true)",[context.organizationId,context.membershipId]);
     await enterRestrictedOperationalRole(client,effect);
-    const result=await work(client,context);
+    let result;
+    try{result=await work(client,context);}catch(error){
+      // Only a service-declared domain rejection may retain its public code.
+      // Do not expose driver/SQL errors or uncertain transaction outcomes.
+      if(typeof businessError!=="function" || !(error instanceof businessError) ||
+        !/^(NOT_FOUND|INVALID_[A-Z_]+|[A-Z_]+_CONFLICT)$/.test(error.code))throw error;
+      rejection=error;
+    }
     // Verify the callback did not alter effective role or transaction scope.
     const {rows:[effective]}=await client.query("SELECT current_user AS name");
     if(effective?.name!==(effect==="read"?"fleet_master_operations_read":"fleet_master_operations")){destroy=true;throw Error("Operational role changed");}
@@ -96,12 +103,19 @@ async function withOpaqueTenantTransaction(pool,access,{allowedRoles,touch,effec
     // Authority locks are retained; recheck current fields and time at commit.
     const current=await lockAuthority(client,access,proof);
     if(current.employeeId!==context.employeeId)throw new TenantAccessDenied();
-    await verifyTime(client,access,touch);
+    await verifyTime(client,access,rejection?false:touch);
+    if(rejection){
+      const rollback=await client.query("ROLLBACK");begun=false;
+      if(rollback.command!=="ROLLBACK"){destroy=true;throw Error("Rollback not confirmed");}
+      rolledBack=true;
+      throw rejection;
+    }
     committing=true;
     const committed=await client.query("COMMIT");begun=false;
     if(committed.command!=="COMMIT"){destroy=true;throw Error("Commit not confirmed");}
     return result;
   }catch(error){
+    if(rolledBack && error===rejection)throw error;
     if(begun){try{await client.query("ROLLBACK");}catch{destroy=true;}}
     if(committing||!begun)destroy=true;
     if(error instanceof TenantAccessDenied)throw error;

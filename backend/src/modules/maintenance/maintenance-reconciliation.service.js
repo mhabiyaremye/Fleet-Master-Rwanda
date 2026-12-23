@@ -1,5 +1,5 @@
 "use strict";
-const {withTenantTransaction}=require("../../middleware/tenant-transaction.js");
+const {withTenantTransaction,withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
 const {validOrganizationId}=require("../../middleware/organization-context.js");
 class ReconciliationError extends Error{
  constructor(code){super(code==="NOT_FOUND"?"Maintenance resource not found":code==="INVALID_INPUT"?"Invalid reconciliation input":"Maintenance reconciliation unavailable");this.code=code;}
@@ -40,7 +40,7 @@ async function reconcileMaintenance(pool,access,vehicleId,maintenanceId,input){
 }
 async function listMaintenanceReconciliations(pool,access,{after="0",limit=50}={}){
  if((after!=="0"&&!validOrganizationId(after))||!Number.isInteger(limit)||limit<1||limit>100)invalid();
- return transaction(pool,access,["Finance Manager","Fleet Manager"],async(client,ctx)=>{
+ return withBusinessTenantTransaction(pool,access,{allowedRoles:["Finance Manager","Fleet Manager"],effect:"read",businessError:ReconciliationError},async(client,ctx)=>{
   const {rows}=await client.query("SELECT "+projection+" FROM public.maintenance_reconciliations WHERE organization_id=$1 AND reconciliation_id>$2 ORDER BY reconciliation_id LIMIT $3",[ctx.organizationId,after,limit+1]);
   const reconciliations=rows.slice(0,limit);
   return {reconciliations,nextCursor:rows.length>limit?reconciliations.at(-1).reconciliation_id:null};

@@ -1,7 +1,5 @@
 "use strict";
-const {withTenantTransaction}=require("../../middleware/tenant-transaction.js");
-const {candidateEnabled}=require("../../config/privileged-mfa-candidate.js");
-const {withOpaqueTenantTransaction}=require("../../middleware/opaque-tenant-transaction.js");
+const {withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
 class VehicleInputError extends Error {
  constructor(){super("Invalid vehicle details");this.code="INVALID_VEHICLE_INPUT";}
 }
@@ -30,8 +28,7 @@ function validateVehicle(input){
 // original method-bound opaque preflight grant. No JWT or copied-access fallback.
 function fleetTransaction(pool,access,effect,work){
  const allowedRoles=["Fleet Manager"];
- if(candidateEnabled())return withOpaqueTenantTransaction(pool,access,{allowedRoles,effect,touch:true},work);
- return withTenantTransaction(pool,{identity:access?.identity,organizationId:access?.organizationId,allowedRoles},work);
+ return withBusinessTenantTransaction(pool,access,{allowedRoles,effect,businessError:VehicleConflictError},work);
 }
 const projection="v.vehicle_id,v.plate_number,v.make,v.model,v.year,v.current_odometer,v.status,v.assigned_membership_id::text AS assigned_membership_id,v.created_at,v.updated_at,(SELECT h.assignment_id::text FROM public.vehicle_assignment_history h WHERE h.organization_id=v.organization_id AND h.vehicle_id=v.vehicle_id AND h.driver_membership_id=v.assigned_membership_id AND h.unassigned_at IS NULL) AS assignment_id";
 async function listTenantVehicles(pool,access,{after=0,limit=50}={}){

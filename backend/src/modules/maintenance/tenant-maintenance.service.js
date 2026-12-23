@@ -1,5 +1,5 @@
 "use strict";
-const {withTenantTransaction}=require("../../middleware/tenant-transaction.js");
+const {withTenantTransaction,withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
 class TenantMaintenanceError extends Error{
  constructor(code){super(code==="NOT_FOUND"?"Vehicle not found":code==="INVALID_INPUT"?"Invalid maintenance input":"Maintenance operation cannot be completed");this.code=code;}
 }
@@ -18,7 +18,7 @@ async function getVehicle(client,org,id,lock=false){
 function conflict(){throw new TenantMaintenanceError("MAINTENANCE_CONFLICT");}
 async function listTenantMaintenance(pool,access,vehicleId,{after=0,limit=50}={}){
  const id=integer(vehicleId,1,2147483647),cursor=integer(after,0,2147483647),size=integer(limit,1,100);
- return transaction(pool,access,async(client,ctx)=>{
+ return withBusinessTenantTransaction(pool,access,{allowedRoles:["Fleet Manager"],effect:"read",businessError:TenantMaintenanceError},async(client,ctx)=>{
   await getVehicle(client,ctx.organizationId,id);
   const {rows}=await client.query("SELECT maintenance_id,vehicle_id,maintenance_type,description,maintenance_date,odometer_reading,cost,status,created_at,completed_at,ready_confirmed_at FROM public.maintenance_records WHERE organization_id=$1 AND vehicle_id=$2 AND maintenance_id>$3 ORDER BY maintenance_id LIMIT $4",[ctx.organizationId,id,cursor,size+1]);
   const records=rows.slice(0,size);

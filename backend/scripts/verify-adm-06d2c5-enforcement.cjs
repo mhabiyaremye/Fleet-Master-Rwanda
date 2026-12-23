@@ -141,10 +141,75 @@ async function verifyMountedVehicleRoutes(){
   assert.equal((await http("/vehicles",{fixture:{credential:driverIssued.credential,version:driverIssued.session.sessionVersion}})).status,403);
   await pool.query("UPDATE public.organization_memberships SET role='Fleet Manager' WHERE membership_id=$1",[driver.member]);
   assert.equal((await http("/vehicles",{fixture:{credential:driverIssued.credential,version:driverIssued.session.sessionVersion}})).status,401);
-  // An unconverted path cannot fall through to a legacy consumer.
-  for(const path of ["/employees","/trips","/invitations","/employees/"+admin.member+"/history/audit","/vehicles/"+ownId+"/maintenance"]){
+  // Actual mounted directory and operational reads: fixed role sets, explicit
+  // tenant scope, safe projections, and typed NOT_FOUND after confirmed rollback.
+  const finance=await seed("Finance Manager",true),recipient=await seed("Driver");
+  const recipientId=(await one(pool,"INSERT INTO public.organization_memberships(organization_id,user_id,role,status,employee_id) VALUES($1,$2,'Driver','approved',$3) RETURNING membership_id",[f.org,recipient.uid,randomUUID()])).membership_id;
+  const recipientSession=await issue(recipient,{organizationId:f.org});assert.ok(recipientSession);
+  const d={credential:recipientSession.credential,version:recipientSession.session.sessionVersion};
+  const directory=await http("/employees",{fixture:admin});
+  assert.equal(directory.status,200);
+  assert.deepEqual(directory.body.employees.map(row=>row.membership_id),[admin.member]);
+  const summary=await http("/employees/summary",{fixture:admin});
+  assert.equal(summary.status,200);assert.equal(summary.body.summary.total,"1");
+  const employee=await http("/employees/"+admin.member,{fixture:admin});
+  assert.equal(employee.status,200);assert.equal(employee.body.employee.membership_id,admin.member);
+  assert.equal(employee.body.membershipDecisionEnabled,undefined);
+  assert.equal(employee.body.membershipLifecycleEnabled,undefined);
+  assert.equal(employee.body.employeeHistoryEnabled,undefined);
+  assert.equal((await http("/employees/"+recipientId,{fixture:admin})).status,404);
+  assert.equal((await http("/employees",{fixture:f})).status,403);
+  assert.equal((await http("/employees/summary",{fixture:d})).status,403);
+  assert.equal((await http("/employees?limit=101",{fixture:admin})).status,400);
+  const driverList=await http("/drivers",{fixture:f});
+  assert.equal(driverList.status,200);assert.deepEqual(driverList.body.employees.map(row=>row.membership_id),[recipientId]);
+  assert.equal((await http("/drivers",{fixture:finance})).status,403);
+  for(const fixture of [f,d,finance]){
+   const tripList=await http("/trips",{fixture});assert.equal(tripList.status,200);assert.deepEqual(tripList.body.trips,[]);
+   assert.equal((await http("/trips/9223372036854775807",{fixture})).status,404);
+   assert.equal((await http("/trips/9223372036854775807/expenses",{fixture})).status,404);
+  }
+  assert.equal((await http("/trips",{fixture:admin})).status,403);
+  const maint=await http("/vehicles/"+ownId+"/maintenance",{fixture:f});
+  assert.equal(maint.status,200);assert.deepEqual(maint.body.records,[]);
+  assert.equal((await http("/vehicles/"+foreignId+"/maintenance",{fixture:f})).status,404);
+  for(const fixture of [f,finance]){
+   for(const [path,key] of [["/maintenance/budgets","requests"],["/maintenance/reconciliations","reconciliations"],["/fuel-budgets","proposals"]]){
+    const list=await http(path,{fixture});assert.equal(list.status,200);assert.deepEqual(list.body[key],[]);
+   }
+   assert.equal((await http("/fuel-budgets/2147483647",{fixture})).status,404);
+  }
+  assert.equal((await http("/fuel-budgets",{fixture:d})).status,403);
+  const contacts=await http("/message-contacts",{fixture:f});
+  assert.equal(contacts.status,200);assert.deepEqual(contacts.body.contacts.map(row=>row.membership_id),[recipientId]);
+  assert.equal((await http("/messages",{fixture:admin})).status,403);
+  const messageBody={recipient_membership_id:recipientId,client_request_id:randomUUID(),subject:"Synthetic C5",body:"Disposable message"};
+  assert.equal((await http("/messages",{fixture:f,method:"POST",body:messageBody,headers:{"x-fmr-csrf":"invalid"}})).status,403);
+  assert.equal((await one(pool,"SELECT count(*)::int AS n FROM public.tenant_messages WHERE client_request_id=$1",[messageBody.client_request_id])).n,0);
+  const sent=await http("/messages",{fixture:f,method:"POST",body:messageBody});
+  assert.equal(sent.status,201);const messageId=sent.body.message.message_id;
+  assert.equal((await one(pool,"SELECT organization_id::text AS org FROM public.tenant_messages WHERE message_id=$1",[messageId])).org,f.org);
+  const repeat=await http("/messages",{fixture:f,method:"POST",body:messageBody});
+  assert.equal(repeat.status,201);assert.equal(repeat.body.message.message_id,messageId);
+  assert.equal((await http("/messages",{fixture:f,method:"POST",body:{...messageBody,subject:"Conflicting content"}})).status,409);
+  assert.equal((await one(pool,"SELECT count(*)::int AS n FROM public.tenant_messages WHERE client_request_id=$1",[messageBody.client_request_id])).n,1);
+  const inbox=await http("/messages",{fixture:d});assert.equal(inbox.status,200);assert.deepEqual(inbox.body.messages.map(row=>row.message_id),[messageId]);
+  const foreignInbox=await http("/messages",{fixture:other});assert.equal(foreignInbox.status,200);assert.deepEqual(foreignInbox.body.messages,[]);
+  assert.equal((await http("/messages/"+messageId+"/read",{fixture:other,method:"POST"})).status,404);
+  assert.equal((await http("/messages/"+messageId+"/read",{fixture:f,method:"POST"})).status,404);
+  assert.equal((await http("/messages/"+messageId+"/read",{fixture:d,method:"POST",headers:{"x-fmr-csrf":"invalid"}})).status,403);
+  assert.equal((await one(pool,"SELECT read_at FROM public.tenant_messages WHERE message_id=$1",[messageId])).read_at,null);
+  assert.equal((await http("/messages/"+messageId+"/read",{fixture:d,method:"POST"})).status,200);
+  assert.ok((await one(pool,"SELECT read_at FROM public.tenant_messages WHERE message_id=$1",[messageId])).read_at);
+  assert.equal((await http("/messages?box=sent",{fixture:f})).body.messages[0].message_id,messageId);
+  // Unconverted paths (including the write-on-GET document download and the
+  // locking financial balance GET) cannot fall through to legacy consumers.
+  for(const path of ["/invitations","/employees/"+admin.member+"/history/audit","/trips/1/balance","/documents/vehicle/"+ownId,"/documents/vehicle/"+ownId+"/1/file"]){
    assert.equal((await http(path,{fixture:f})).status,403);
   }
+  assert.equal((await http("/trips",{fixture:f,method:"POST",body:{}})).status,403);
+  assert.equal((await http("/employees/"+admin.member+"/decision",{fixture:admin,method:"POST",body:{}})).status,403);
+  console.log("ADM06D2C5_MOUNTED_DIRECTORY_OPERATIONS_BOUNDARY_VERIFIED");
   const plate="C5H"+randomBytes(5).toString("hex");
   const body={plate_number:plate,make:"Synthetic",model:"HTTP",year:2022,current_odometer:1};
   const count=async()=> (await one(pool,"SELECT count(*)::int AS n FROM public.vehicles WHERE plate_number=$1",[plate])).n;
@@ -153,6 +218,8 @@ async function verifyMountedVehicleRoutes(){
   assert.equal(await count(),0);
   const created=await http("/vehicles",{fixture:f,method:"POST",body});
   assert.equal(created.status,201);assert.equal(created.body.vehicle.plate_number,plate);
+  assert.equal(await count(),1);
+  assert.equal((await http("/vehicles",{fixture:f,method:"POST",body})).status,409);
   assert.equal(await count(),1);
   assert.equal((await one(pool,"SELECT organization_id::text AS org FROM public.vehicles WHERE plate_number=$1",[plate])).org,f.org);
   const grant=await preflight(f.credential,f.version,{method:"GET"});

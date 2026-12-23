@@ -1,5 +1,5 @@
 "use strict";
-const {withTenantTransaction}=require("../../middleware/tenant-transaction.js");
+const {withTenantTransaction,withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
 const {validOrganizationId}=require("../../middleware/organization-context.js");
 class TripError extends Error {
  constructor(code){super(code==="NOT_FOUND"?"Trip resource not found":code==="INVALID_INPUT"?"Invalid trip details":"Trip cannot be planned");this.code=code;}
@@ -54,14 +54,14 @@ async function createTenantTrip(pool,access,input){
 }
 async function listTenantTrips(pool,access,{after="0",limit=50}={}){
  if((after!=="0"&&!validOrganizationId(after))||!Number.isInteger(limit)||limit<1||limit>100)invalid();
- return transaction(pool,access,["Fleet Manager","Driver","Finance Manager"],async(client,ctx)=>{
+ return withBusinessTenantTransaction(pool,access,{allowedRoles:["Fleet Manager","Driver","Finance Manager"],effect:"read",businessError:TripError},async(client,ctx)=>{
   const {rows}=await client.query("SELECT "+fields+" FROM public.trips WHERE organization_id=$1 AND trip_id>$2 AND ($3::text=\'Fleet Manager\' OR ($3::text=\'Driver\' AND driver_membership_id=$4) OR ($3::text=\'Finance Manager\' AND status NOT IN (\'planned\',\'cancelled\'))) ORDER BY trip_id LIMIT $5",[ctx.organizationId,after,ctx.role,ctx.membershipId,limit+1]);
   const trips=rows.slice(0,limit);return {trips,nextCursor:rows.length>limit?trips.at(-1).trip_id:null};
  });
 }
 async function getTenantTrip(pool,access,tripId){
  if(!validOrganizationId(tripId))invalid();
- return transaction(pool,access,["Fleet Manager","Driver","Finance Manager"],async(client,ctx)=>{
+ return withBusinessTenantTransaction(pool,access,{allowedRoles:["Fleet Manager","Driver","Finance Manager"],effect:"read",businessError:TripError},async(client,ctx)=>{
   const {rows}=await client.query("SELECT "+fields+" FROM public.trips WHERE organization_id=$1 AND trip_id=$2 AND ($3::text=\'Fleet Manager\' OR ($3::text=\'Driver\' AND driver_membership_id=$4) OR ($3::text=\'Finance Manager\' AND status NOT IN (\'planned\',\'cancelled\')))",[ctx.organizationId,tripId,ctx.role,ctx.membershipId]);
   return rows[0]??null;
  });

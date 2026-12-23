@@ -194,3 +194,33 @@ all assertions. This is real HTTP, not browser WebAuthn acceptance.
 Exact-head CI pending. Remaining operational, membership/audit/onboarding,
 recovery, browser issuance/consumer paths and C6 are open. No production
 migration, general runtime grant, hosted activation or B5 change.
+
+## C5.3C — directory, operational reads and message HTTP candidate
+
+Starting qualified head `ef707bde6e2ce6b9c6bd5aaa2c72ed40baa5c512`;
+Backend CI 51318958973 and Frontend CI 51318958971 passed (938 regression
+tests, 53 mandatory negative-control executions, 27 C4 / 20 C5 distinct
+markers and 36 tenant responsive checks; detailed evidence on PR #151).
+Extend the existing guarded router with fixed roles for employee directory,
+summary and detail; driver directory; trip list/detail and expense list;
+maintenance list, budget list and reconciliation list; fuel budget list/detail;
+and communication contacts, inbox/sent list, send and acknowledge.
+Shared candidate transaction dispatch preserves the no-flag legacy path.
+Pure reads use the existing SELECT-only role; message mutations use the
+existing write role with method-bound cookie/version/CSRF preflight.
+
+A service-declared typed business rejection may be returned only after
+scope, role, assurance and time rechecks and a confirmed rollback; unexpected
+SQL errors and ambiguous outcomes remain generic failures. Employee detail
+does not advertise unconverted mutation or audit capabilities. Tests use
+actual loopback TLS Express paths and real persisted synthetic messages,
+tenant/role denial, CSRF denial, idempotency, rejection and read ownership.
+The new mandatory verifier marker is emitted only after these assertions.
+Exact-head CI is required; no browser WebAuthn claim.
+
+Still denied: assignment, trip and financial writes, balance GET with row
+locking, document listing with row locks, document file access GET with
+audit INSERT, document mutations, membership/audit/onboarding definer
+consumers, recovery and other unconverted entry points. No new grants,
+migration, dependency, hosted activation or release permission. B5 NO-GO,
+AUTH14 and C6 remain open.
