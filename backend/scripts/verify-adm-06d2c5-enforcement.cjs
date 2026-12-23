@@ -205,10 +205,10 @@ async function verifyMountedVehicleRoutes(){
   assert.equal((await http("/messages?box=sent",{fixture:f})).body.messages[0].message_id,messageId);
   // Unconverted paths (including the write-on-GET document download and the
   // locking financial balance GET) cannot fall through to legacy consumers.
-  for(const path of ["/invitations","/employees/"+admin.member+"/history/audit","/trips/1/balance","/documents/vehicle/"+ownId,"/documents/vehicle/"+ownId+"/1/file"]){
+  for(const path of ["/invitations","/employees/"+admin.member+"/history/audit","/documents/vehicle/"+ownId,"/documents/vehicle/"+ownId+"/1/file"]){
    assert.equal((await http(path,{fixture:f})).status,403);
   }
-  assert.equal((await http("/trips/1/expenses",{fixture:f,method:"POST",body:{}})).status,403);
+  assert.equal((await http("/trips/1/expenses/1/settlement",{fixture:f,method:"POST",body:{}})).status,403);
   assert.equal((await http("/employees/"+admin.member+"/decision",{fixture:admin,method:"POST",body:{}})).status,403);
   console.log("ADM06D2C5_MOUNTED_DIRECTORY_OPERATIONS_BOUNDARY_VERIFIED");
   // The same candidate authorization is now exercised across actual
@@ -242,6 +242,25 @@ async function verifyMountedVehicleRoutes(){
   assert.equal((await http(tripPath+"/decision",{fixture:financeSame,method:"POST",body:decision,headers:{"x-fmr-csrf":"invalid"}})).status,403);
   const decided=await http(tripPath+"/decision",{fixture:financeSame,method:"POST",body:decision});
   assert.equal(decided.status,200);assert.equal(decided.body.trip.status,"authorized");
+  const advancePath=tripPath+"/expenses";
+  assert.deepEqual((await expectHttp(advancePath,{fixture:d})).expenses,[]);
+  const advanceBody={funding_mode:"advance",category:"Fuel",expense_date:today,requested_amount:"100.00",justification:"Synthetic trip advance",client_request_id:randomUUID()};
+  const advance=(await expectHttp(advancePath,{fixture:d,method:"POST",body:advanceBody},201)).expense;
+  const advanceAction=advancePath+"/"+advance.expense_id;
+  assert.equal((await expectHttp(advanceAction+"/review",{fixture:f,method:"POST",body:{decision:"endorse",review_note:"Synthetic advance review"}})).expense.status,"fleet endorsed");
+  assert.equal((await expectHttp(advanceAction+"/decision",{fixture:financeSame,method:"POST",body:{decision:"approve",approved_amount:"100.00",decision_note:"Synthetic advance approval"}})).expense.status,"approved");
+  assert.equal((await expectHttp(advanceAction+"/payment",{fixture:financeSame,method:"POST",body:{payment_confirmed:true,payment_reference:"C5-advance-"+randomUUID(),amount:"100.00"}},201)).payment.amount,"100.00");
+  assert.equal((await expectHttp(tripPath+"/balance",{fixture:d})).balance.outstanding_advance,"100.00");
+  assert.equal((await http(tripPath+"/balance",{fixture:other})).status,404);
+  const settleBody={accounted_amount:"60.00",returned_amount:"40.00",return_confirmed:true,settlement_note:"Synthetic advance accounted",evidence_reference:"C5-receipt-"+randomUUID(),return_reference:"C5-return-"+randomUUID()};
+  assert.equal((await http(advanceAction+"/settlement",{fixture:f,method:"POST",body:settleBody})).status,403);
+  assert.equal((await http(advanceAction+"/settlement",{fixture:finance,method:"POST",body:settleBody})).status,404);
+  assert.equal((await http(advanceAction+"/settlement",{fixture:financeSame,method:"POST",body:settleBody,headers:{"x-fmr-csrf":"invalid"}})).status,403);
+  assert.equal((await one(pool,"SELECT count(*)::int AS n FROM public.trip_advance_settlements WHERE expense_id=$1",[advance.expense_id])).n,0);
+  const settled=(await expectHttp(advanceAction+"/settlement",{fixture:financeSame,method:"POST",body:settleBody},201)).settlement;
+  assert.equal(settled.accounted_amount,"60.00");assert.equal(settled.returned_amount,"40.00");
+  assert.equal((await one(pool,"SELECT count(*)::int AS n FROM public.trip_advance_settlements WHERE expense_id=$1",[advance.expense_id])).n,1);
+  assert.equal((await expectHttp(tripPath+"/balance",{fixture:d})).balance.outstanding_advance,"0.00");
   const odometer=(await one(pool,"SELECT current_odometer FROM public.vehicles WHERE vehicle_id=$1",[ownId])).current_odometer;
   assert.ok(Number.isInteger(odometer)&&odometer>=0);
   const dispatch=await http(tripPath+"/dispatch",{fixture:f,method:"POST",body:{safety_confirmed:true,starting_odometer:odometer,readiness_note:"Synthetic ready"}});
@@ -255,7 +274,7 @@ async function verifyMountedVehicleRoutes(){
   assert.equal((await expectHttp(tripPath+"/complete",{fixture:f,method:"POST",body:{completion_note:"Synthetic done"}})).trip.status,"completed");
   assert.equal((await one(pool,"SELECT status FROM public.trips WHERE trip_id=$1",[tripId])).status,"completed");
   const expenseList=await http(tripPath+"/expenses",{fixture:d});
-  assert.equal(expenseList.status,200);assert.deepEqual(expenseList.body.expenses,[]);
+  assert.equal(expenseList.status,200);assert.equal(expenseList.body.expenses.length,1);assert.equal(expenseList.body.expenses[0].expense_id,advance.expense_id);assert.equal(expenseList.body.expenses[0].advance_settled,true);
   assert.equal((await expectHttp(unassignPath,{fixture:f,method:"POST",body:{assignmentId:assignment.assignment_id}})).vehicle.status,"available");
   assert.equal((await one(pool,"SELECT count(*)::int AS n FROM public.vehicle_assignment_history WHERE vehicle_id=$1 AND unassigned_at IS NULL",[ownId])).n,0);
   const budgetBody={vehicle_id:ownId,requested_amount:"500.00",justification:"Synthetic maintenance"};
@@ -279,6 +298,51 @@ async function verifyMountedVehicleRoutes(){
   assert.equal(withdrawal.status,200);assert.equal(withdrawal.body.withdrawal.status,"out of service");
   assert.equal((await one(pool,"SELECT status FROM public.vehicles WHERE vehicle_id=$1",[ownId])).status,"out of service");
   console.log("ADM06D2C5_MOUNTED_ASSIGNMENT_TRIP_FINANCE_WRITES_VERIFIED");
+  const expensePath=tripPath+"/expenses",expenseBody={funding_mode:"reimbursement",category:"Fuel",expense_date:today,requested_amount:"120.00",justification:"Synthetic trip expense",evidence_reference:"C5-expense-"+randomUUID(),client_request_id:randomUUID()};
+  assert.equal((await http(expensePath,{fixture:f,method:"POST",body:expenseBody})).status,403);
+  assert.equal((await http(expensePath,{fixture:d,method:"POST",body:expenseBody,headers:{"x-fmr-csrf":"invalid"}})).status,403);
+  const expense=(await expectHttp(expensePath,{fixture:d,method:"POST",body:expenseBody},201)).expense;
+  assert.equal(expense.status,"submitted");
+  const expenseAction=expensePath+"/"+expense.expense_id,review={decision:"endorse",review_note:"Synthetic review"};
+  assert.equal((await http(expenseAction+"/review",{fixture:other,method:"POST",body:review})).status,404);
+  assert.equal((await http(expenseAction+"/review",{fixture:d,method:"POST",body:review})).status,403);
+  assert.equal((await expectHttp(expenseAction+"/review",{fixture:f,method:"POST",body:review})).expense.status,"fleet endorsed");
+  assert.equal((await http(expenseAction+"/review",{fixture:f,method:"POST",body:review})).status,409);
+  const expenseDecision={decision:"approve",approved_amount:"100.00",decision_note:"Synthetic finance review"};
+  assert.equal((await http(expenseAction+"/decision",{fixture:finance,method:"POST",body:expenseDecision})).status,404);
+  assert.equal((await expectHttp(expenseAction+"/decision",{fixture:financeSame,method:"POST",body:expenseDecision})).expense.status,"approved");
+  const paymentBody={payment_confirmed:true,payment_reference:"C5-payment-"+randomUUID(),amount:"100.00"};
+  assert.equal((await http(expenseAction+"/payment",{fixture:financeSame,method:"POST",body:paymentBody,headers:{"x-fmr-csrf":"invalid"}})).status,403);
+  assert.equal((await one(pool,"SELECT count(*)::int AS n FROM public.trip_expense_payments WHERE expense_id=$1",[expense.expense_id])).n,0);
+  assert.equal((await expectHttp(expenseAction+"/payment",{fixture:financeSame,method:"POST",body:paymentBody},201)).payment.amount,"100.00");
+  const paid=(await expectHttp(expensePath,{fixture:d})).expenses;
+  assert.equal(paid.length,2);assert.ok(paid.every(row=>row.payment_recorded===true));
+  const balance=(await expectHttp(tripPath+"/balance",{fixture:d})).balance;
+  assert.deepEqual(balance,{approved:"200.00",paid:"200.00",returned:"40.00",accounted:"160.00",outstanding_advance:"0.00",approved_unpaid:"0.00"});
+  assert.deepEqual((await expectHttp(tripPath+"/balance",{fixture:financeSame})).balance,balance);
+  assert.equal((await one(pool,"SELECT count(*)::int AS n FROM public.trip_expense_payments WHERE expense_id=$1",[expense.expense_id])).n,1);
+  // Maintenance starts on the withdrawn vehicle using the already-approved
+  // request, then records completion, independent financial reconciliation,
+  // and a separate safety confirmation.
+  const maintenancePath="/vehicles/"+ownId+"/maintenance",startBody={requestId,odometer_reading:odometer+10};
+  assert.equal((await http(maintenancePath+"/start",{fixture:financeSame,method:"POST",body:startBody})).status,403);
+  const startedMaintenance=await expectHttp(maintenancePath+"/start",{fixture:f,method:"POST",body:startBody},201);
+  assert.equal(startedMaintenance.vehicle.status,"maintenance");assert.equal(startedMaintenance.maintenance.status,"in progress");
+  const recordPath=maintenancePath+"/"+startedMaintenance.maintenance.maintenance_id;
+  assert.equal((await http(maintenancePath+"/start",{fixture:f,method:"POST",body:startBody})).status,409);
+  const completeBody={odometer_reading:odometer+10,actual_cost:"400.00",completion_note:"Synthetic maintenance complete",invoice_reference:"C5-invoice-"+randomUUID()};
+  assert.equal((await expectHttp(recordPath+"/complete",{fixture:f,method:"POST",body:completeBody})).maintenance.status,"completed");
+  const reconcileBody={decision:"accepted",review_note:"Synthetic reconciliation"};
+  assert.equal((await http(recordPath+"/reconcile",{fixture:f,method:"POST",body:reconcileBody})).status,403);
+  assert.equal((await http(recordPath+"/reconcile",{fixture:finance,method:"POST",body:reconcileBody})).status,404);
+  const reconciled=(await expectHttp(recordPath+"/reconcile",{fixture:financeSame,method:"POST",body:reconcileBody},201)).reconciliation;
+  assert.equal(reconciled.remaining_amount,"50.00");assert.equal(reconciled.decision,"accepted");
+  const readyBody={readiness_note:"Synthetic safe to return",safety_confirmed:true};
+  assert.equal((await http(recordPath+"/ready",{fixture:f,method:"POST",body:readyBody,headers:{"x-fmr-csrf":"invalid"}})).status,403);
+  assert.equal((await one(pool,"SELECT status FROM public.vehicles WHERE vehicle_id=$1",[ownId])).status,"maintenance");
+  assert.equal((await expectHttp(recordPath+"/ready",{fixture:f,method:"POST",body:readyBody})).vehicle.status,"available");
+  assert.equal((await one(pool,"SELECT status FROM public.vehicles WHERE vehicle_id=$1",[ownId])).status,"available");
+  console.log("ADM06D2C5_MOUNTED_EXPENSE_MAINTENANCE_WRITES_VERIFIED");
 
   const plate="C5H"+randomBytes(5).toString("hex");
   const body={plate_number:plate,make:"Synthetic",model:"HTTP",year:2022,current_odometer:1};

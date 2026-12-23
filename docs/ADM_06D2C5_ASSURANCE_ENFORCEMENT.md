@@ -408,3 +408,33 @@ cooperating, live candidate controllers only. Browser termination/aborted
 server mutations, suspended tabs, visibility reconciliation and full product
 App/TenantWorkspace wiring remain open; the server session version and
 transaction authority remain decisive. No hosted activation or phase exit.
+
+### C5.3H qualified evidence
+Head `79f0a97e01e20d812bd3a1f629e273a126189774`: Backend CI #615
+(51333445167) and Frontend CI #595 (51333445203) passed. Raw logs confirm
+950/950 tests (672 backend/278 frontend), 53 negative controls, 27 C4 /
+27 C5 markers, 36 tenant responsive checks and frontend responsive Chromium.
+The genuine distinct-tab marker passed; exact-head evidence is recorded in
+PR #151 comment 7992905197. Suspended tabs and full product wiring remain open.
+
+## C5.3I — financial and maintenance authorization
+Convert ten existing tenant actions to the same fixed role and method-bound
+opaque authority: expense submission, Fleet review, Finance decision,
+payment recording, advance settlement and balance projection; authorized
+maintenance start, completion, readiness and reconciliation. No payment
+instruction or external financial effect is introduced. Legacy route behavior
+remains unchanged. Under candidate authorization, both payment and settlement
+serialize on the existing trip/expense locks and the payment relation is
+append-only for the restricted write role. Recheck that role lacks UPDATE,
+DELETE and TRUNCATE on payments; fail closed on privilege drift instead of
+adding a row-lock grant. The candidate balance uses a SELECT-only transaction
+and a single statement snapshot coupling trip visibility to the aggregate;
+legacy balance locking is unchanged.
+
+Actual TLS tests require a synthetic advance and repayment split, zero
+outstanding amount, a separate reimbursement, independent Finance and Fleet
+review, read-only scoped balance, maintenance execution and independent
+reconciliation, role and foreign-tenant denials, CSRF rejection, durable rows
+and exact financial totals. Additional document/definer consumers, rotation,
+registration, product UI and C6 remain separate gates. No grant, migration,
+hosted action or phase exit authorization.

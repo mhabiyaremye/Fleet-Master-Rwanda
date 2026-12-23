@@ -1,5 +1,5 @@
 "use strict";
-const {withTenantTransaction,withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
+const {withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
 const {validOrganizationId}=require("../../middleware/organization-context.js");
 class ReconciliationError extends Error{
  constructor(code){super(code==="NOT_FOUND"?"Maintenance resource not found":code==="INVALID_INPUT"?"Invalid reconciliation input":"Maintenance reconciliation unavailable");this.code=code;}
@@ -11,7 +11,7 @@ function id(value){
  return Number(value);
 }
 function transaction(pool,access,roles,work){
- return withTenantTransaction(pool,{identity:access?.identity,organizationId:access?.organizationId,allowedRoles:roles},work);
+ return withBusinessTenantTransaction(pool,access,{allowedRoles:roles,effect:"write",businessError:ReconciliationError},work);
 }
 const projection="reconciliation_id::text AS reconciliation_id,vehicle_id,maintenance_id,financial_request_id::text AS financial_request_id,reviewed_by_membership_id::text AS reviewed_by_membership_id,approved_amount,declared_cost,remaining_amount,decision,review_note,invoice_reference,reviewed_at";
 async function reconcileMaintenance(pool,access,vehicleId,maintenanceId,input){

@@ -1,6 +1,7 @@
 "use strict";
 const {withTenantTransaction,withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
 const {validOrganizationId}=require("../../middleware/organization-context.js");
+const {candidateEnabled}=require("../../config/privileged-mfa-candidate.js");
 const categories=["Accommodation","Breakfast","Lunch","Dinner","Fuel","Parking and tolls","Emergency expenses","Other"];
 class TripExpenseError extends Error{constructor(code){super(code==="NOT_FOUND"?"Expense resource not found":"Expense operation unavailable");this.code=code;}}
 function invalid(){throw new TripExpenseError("INVALID_INPUT");}
@@ -16,7 +17,8 @@ function validateExpense(input){
  if(input.funding_mode==="reimbursement"&&!evidence)invalid();
  return {...input,justification:note(input.justification),evidence_reference:evidence};
 }
-function tx(pool,access,roles,work){return withTenantTransaction(pool,{identity:access?.identity,organizationId:access?.organizationId,allowedRoles:roles},work);}
+function tx(pool,access,roles,work){return withBusinessTenantTransaction(pool,access,{allowedRoles:roles,effect:"write",businessError:TripExpenseError},work);}
+function legacyTx(pool,access,roles,work){return withTenantTransaction(pool,{identity:access?.identity,organizationId:access?.organizationId,allowedRoles:roles},work);}
 const fields="expense_id::text AS expense_id,trip_id::text AS trip_id,driver_membership_id::text AS driver_membership_id,funding_mode,category,expense_date::text AS expense_date,requested_amount,justification,evidence_reference,status,submitted_at,fleet_reviewed_by::text AS fleet_reviewed_by,fleet_reviewed_at,fleet_note,finance_reviewed_by::text AS finance_reviewed_by,finance_reviewed_at,finance_note,approved_amount";
 async function lockTrip(client,org,id){
  const {rows:[t]}=await client.query("SELECT driver_membership_id::text AS driver,status,departure_date::text AS departure_date,return_date::text AS return_date,to_char(clock_timestamp() AT TIME ZONE 'Africa/Kigali','YYYY-MM-DD') AS today FROM public.trips WHERE organization_id=$1 AND trip_id=$2 FOR UPDATE",[org,id]);
@@ -115,10 +117,19 @@ async function settleTripAdvance(pool,access,tripId,expenseId,input){
  const evidence=accounted>0n?note(input.evidence_reference,200):null;
  const returnRef=returned>0n?note(input.return_reference,200):null;
  if((accounted===0n&&input.evidence_reference!=null)||(returned===0n&&input.return_reference!=null)||input.return_confirmed!==true&&returned>0n)invalid();
+ const candidate=candidateEnabled();
  try{return await tx(pool,access,["Finance Manager"],async(client,ctx)=>{
   const org=ctx.organizationId,{e}=await lockApprovedExpense(client,org,tripId,expenseId,ctx);
   if(e.funding_mode!=="advance")conflict();
-  const {rows:[p]}=await client.query("SELECT amount FROM public.trip_expense_payments WHERE organization_id=$1 AND trip_id=$2 AND expense_id=$3 FOR SHARE",[org,tripId,expenseId]);
+  // In the restricted candidate, recordTripExpensePayment and settlement
+  // serialize on the same trip/expense locks. The existing operational
+  // role has INSERT/SELECT only on the payment relation. Refuse grant drift
+  // rather than adding UPDATE merely to acquire a redundant row lock.
+  if(candidate){
+   const {rows:[capability]}=await client.query("SELECT has_any_column_privilege(current_user,'public.trip_expense_payments','UPDATE') OR has_table_privilege(current_user,'public.trip_expense_payments','DELETE,TRUNCATE') AS mutable");
+   if(capability?.mutable!==false)throw Error("Unsafe payment mutation capability");
+  }
+  const {rows:[p]}=await client.query("SELECT amount FROM public.trip_expense_payments WHERE organization_id=$1 AND trip_id=$2 AND expense_id=$3"+(candidate?"":" FOR SHARE"),[org,tripId,expenseId]);
   if(!p||accounted+returned!==money(p.amount)||money(p.amount)!==money(e.approved_amount))conflict();
   if(evidence)await claimEvidence(client,org,tripId,expenseId,evidence);
   const {rows:[r]}=await client.query("INSERT INTO public.trip_advance_settlements(expense_id,organization_id,trip_id,advance_amount,accounted_amount,returned_amount,evidence_reference,return_reference,settlement_note,recorded_by_membership_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING expense_id::text AS expense_id,advance_amount,accounted_amount,returned_amount,recorded_at",[expenseId,org,tripId,p.amount,input.accounted_amount,input.returned_amount,evidence,returnRef,reason,ctx.membershipId]);
@@ -127,7 +138,13 @@ async function settleTripAdvance(pool,access,tripId,expenseId,input){
 }
 async function getTripExpenseBalance(pool,access,tripId){
  if(!validOrganizationId(tripId))invalid();
- return tx(pool,access,["Driver","Fleet Manager","Finance Manager"],async(client,ctx)=>{
+ // A single statement snapshot couples visibility and the balance projection
+ // without asking the SELECT-only candidate role to acquire write-grade locks.
+ if(candidateEnabled())return withBusinessTenantTransaction(pool,access,{allowedRoles:["Driver","Fleet Manager","Finance Manager"],effect:"read",businessError:TripExpenseError},async(client,ctx)=>{
+  const {rows:[r]}=await client.query("SELECT b.* FROM public.trips t CROSS JOIN LATERAL (SELECT COALESCE(SUM(e.approved_amount) FILTER(WHERE e.status='approved'),0)::numeric(14,2) AS approved,COALESCE(SUM(p.amount),0)::numeric(14,2) AS paid,COALESCE(SUM(s.returned_amount),0)::numeric(14,2) AS returned,COALESCE(SUM(CASE WHEN e.funding_mode='reimbursement' THEN p.amount ELSE s.accounted_amount END),0)::numeric(14,2) AS accounted,COALESCE(SUM(p.amount) FILTER(WHERE e.funding_mode='advance' AND s.expense_id IS NULL),0)::numeric(14,2) AS outstanding_advance,COALESCE(SUM(e.approved_amount) FILTER(WHERE e.status='approved' AND p.expense_id IS NULL),0)::numeric(14,2) AS approved_unpaid FROM public.trip_expense_requests e LEFT JOIN public.trip_expense_payments p ON p.organization_id=e.organization_id AND p.expense_id=e.expense_id LEFT JOIN public.trip_advance_settlements s ON s.organization_id=p.organization_id AND s.expense_id=p.expense_id WHERE e.organization_id=t.organization_id AND e.trip_id=t.trip_id) b WHERE t.organization_id=$1 AND t.trip_id=$2 AND ($3::text<>'Driver' OR t.driver_membership_id=$4)",[ctx.organizationId,tripId,ctx.role,ctx.membershipId]);
+  if(!r)throw new TripExpenseError("NOT_FOUND");return r;
+ });
+ return legacyTx(pool,access,["Driver","Fleet Manager","Finance Manager"],async(client,ctx)=>{
   const org=ctx.organizationId,t=await lockTrip(client,org,tripId);
   if(ctx.role==="Driver"&&t.driver!==ctx.membershipId)throw new TripExpenseError("NOT_FOUND");
   const {rows:[r]}=await client.query("SELECT COALESCE(SUM(e.approved_amount) FILTER(WHERE e.status='approved'),0)::numeric(14,2) AS approved,COALESCE(SUM(p.amount),0)::numeric(14,2) AS paid,COALESCE(SUM(s.returned_amount),0)::numeric(14,2) AS returned,COALESCE(SUM(CASE WHEN e.funding_mode='reimbursement' THEN p.amount ELSE s.accounted_amount END),0)::numeric(14,2) AS accounted,COALESCE(SUM(p.amount) FILTER(WHERE e.funding_mode='advance' AND s.expense_id IS NULL),0)::numeric(14,2) AS outstanding_advance,COALESCE(SUM(e.approved_amount) FILTER(WHERE e.status='approved' AND p.expense_id IS NULL),0)::numeric(14,2) AS approved_unpaid FROM public.trip_expense_requests e LEFT JOIN public.trip_expense_payments p ON p.organization_id=e.organization_id AND p.expense_id=e.expense_id LEFT JOIN public.trip_advance_settlements s ON s.organization_id=p.organization_id AND s.expense_id=p.expense_id WHERE e.organization_id=$1 AND e.trip_id=$2",[org,tripId]);
