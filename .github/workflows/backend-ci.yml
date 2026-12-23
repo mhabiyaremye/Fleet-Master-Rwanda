@@ -590,6 +590,20 @@ jobs:
             grep -Fx "ADM06D2C5_${marker}_VERIFIED" "$RUNNER_TEMP/c5-assurance-check.log"
           done
 
+      - name: Verify locked privileged session assurance candidate
+        env:
+          POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
+          C5_TEST_PORT: ${{ job.services.postgres.ports[5432] }}
+          RUN_ADM06D2C5_INTEGRATION: '1'
+        run: |
+          set -euo pipefail
+          docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 < database/test-fixtures/adm-06d2c5-transaction.sql | tee "$RUNNER_TEMP/c5-transaction.log"
+          grep -Fx ADM06D2C5_TRANSACTION_CAPABILITY_VERIFIED "$RUNNER_TEMP/c5-transaction.log"
+          node scripts/verify-adm-06d2c5-transaction.cjs | tee "$RUNNER_TEMP/c5-transaction-check.log"
+          for marker in ATOMIC_EFFECT_UNASSURED_DENIAL SESSION_IDENTITY_REVOCATION_FENCE AUTHORITY_AND_REVOCATION_CONTENTION POST_EFFECT_RECHECK_ROLLBACK IDLE_ABSOLUTE_AND_LOCK_WAIT_EXPIRY; do
+            grep -Fx "ADM06D2C5_${marker}_VERIFIED" "$RUNNER_TEMP/c5-transaction-check.log"
+          done
+
       - name: Verify tenant responsive screenshot set
         run: |
           for role in admin fleet driver finance; do

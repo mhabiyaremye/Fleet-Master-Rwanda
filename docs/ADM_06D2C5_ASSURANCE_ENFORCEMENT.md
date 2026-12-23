@@ -68,3 +68,53 @@ invalidated session assurance (including direct repository and transaction
 paths), and test idle/absolute expiry and valid aging beyond the two-minute
 reconciliation window. The isolated C5.1 predicate is not a durable tombstone
 or a locked authorization boundary.
+
+
+## C5.2 — locked transaction candidate (23 December 2026)
+
+Starting exact C5.1 head `f04fd69d89dbb52dc75ad942d573e60b918d8eec`
+was qualified by Backend CI 51264564251 and Frontend CI 51264564206:
+938 existing regression tests, 53 negative controls, 27 C4 markers, 36
+tenant responsive checks and six new C5.1 markers.
+
+This additive disposable fixture is installed *after* the original regression
+suite and the C5.1 witness. It does not modify application sources, existing
+migrations, login assignment, runtime grants, dependencies or release gates.
+
+- A BEFORE UPDATE guard on opaque sessions denies credential identity and
+  absolute deadline changes, irreversible revocation restoration and renewed
+  activity after idle/absolute expiry. Normal forward activity, first revocation
+  and C4's fixed eight-hour lifetime are preserved. A receipt's existing foreign
+  key also prevents deletion of its referenced session. Retention and production
+  revocation/cleanup policy remain separate review gates.
+- A new NOLOGIN definer with narrowly audited column grants acquires account,
+  membership/organization, credential, operation and session locks in C4 order.
+  Only the existing isolated NOLOGIN assurance role can invoke the fixed
+  effect routine. The helper is not directly executable by the fixture caller.
+  Receipt and assurance are immutable to runtime logins, and no existing role
+  is given new write access there. READ COMMITTED only; check current time
+  and exact C5.1 assurance *after* acquiring locks. A synthetic effect is
+  written in the same transaction, followed by a second locked assurance
+  check; failure after a write raises and rolls back, not a success flag.
+  No arbitrary SQL/callback, no reusable/transferable authorization grant.
+- CI verifies the real C4 synthetic finalizer, explicit NOLOGIN capability
+  and password-only denial, duplicate effect, immutable identity and
+  revocation, valid aging past the reconciliation window, idle and absolute
+  expiry, actual blocked sessions observed via pg_blocking_pids, committed
+  authority ABA while waiting, revocation before and after business work, idle
+  expiry during a wait, and rollback of a synthetic effect when a test-only
+  trigger invalidates session assurance after the write. Historical synthetic
+  receipts test timing without a long sleep; they are not browser proofs.
+  Committed inert fixture rows remain only until container teardown.
+
+This is a transaction-level **fixture** and not authorization of the actual
+business services. The effect routine checks at the end of its fixed SQL
+work, not an arbitrary application's eventual COMMIT. Application transaction
+integration must recheck at the real commit boundary and enforce trusted
+callback scope/role. No password-only privileged access is granted by the
+fixture; actual password/legacy issuance paths remain unchanged and must be
+explicitly denied in a candidate before C5 completion. C5.3 must cover
+direct issuance, role/tenant switch, recovery, legacy JWT and every HTTP,
+service and definer consumer (including membership/audit/onboarding), real
+browser cookie/CSRF, negative mutation controls and final C6 exact-head review.
+B5 NO-GO and AUTH14 remain open. Qualification pending exact-head CI.
