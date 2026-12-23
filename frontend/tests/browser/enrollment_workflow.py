@@ -127,8 +127,8 @@ def run():
             cookie=app_cookies[0]
             assert cookie.get("secure") is True and cookie.get("httpOnly") is True
             assert cookie.get("sameSite")=="Lax" and cookie.get("path")=="/"
-            result=command("/execute/async",{"args":[f["candidate"]["driver"],f["candidate"]["admin"],f["candidate"]["member"]],"script":"""
-              const driver=arguments[0],admin=arguments[1],member=arguments[2],done=arguments[arguments.length-1],api='/api/tenant',auth=api+'/auth';
+            result=command("/execute/async",{"args":[f["candidate"]],"script":"""
+              const candidate=arguments[0],{driver,admin,controllerAdmin,controllerMember,controllerOptions}=candidate,done=arguments[arguments.length-1],api='/api/tenant',auth=api+'/auth';
               const post=(path,body,headers={})=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-FMR-Request':'1',...headers},body:JSON.stringify(body)});
               async function logout(){
                 const me=await fetch(auth+'/me');
@@ -140,15 +140,26 @@ def run():
               }
               (async()=>{
                 await logout();
+                // Retain the per-account two-minute operation fence. An immediate fresh
+                // challenge for the first account must remain unavailable.
+                if((await post(auth+'/privileged/begin',admin)).status!==401)throw Error('retained preauth fence');
+                const bytes=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
+                const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');
+                controllerOptions.challenge=bytes(controllerOptions.challenge);controllerOptions.user.id=bytes(controllerOptions.user.id);
+                if(controllerOptions.excludeCredentials)controllerOptions.excludeCredentials=controllerOptions.excludeCredentials.map(x=>({...x,id:bytes(x.id)}));
+                const credential=await navigator.credentials.create({publicKey:controllerOptions}),r=credential.response;
+                const enrollment={id:credential.id,rawId:b64(credential.rawId),type:credential.type,clientExtensionResults:credential.getClientExtensionResults(),response:{clientDataJSON:b64(r.clientDataJSON),attestationObject:b64(r.attestationObject),transports:r.getTransports()}};
+                if((await post('/finish-controller',enrollment)).status!==204)throw Error('controller enrollment');
+                if((await post('/finish-controller',enrollment)).status!==403)throw Error('controller enrollment replay');
                 const {createCookieSessionController}=await import('/fixture-ui/cookie-session.js');
                 const controller=createCookieSessionController({mode:'tenant'});
                 if((await controller.restore()).status!=='anonymous')throw Error('controller anonymous');
                 // A second genuine assertion uses the actual controller's
                 // WebAuthn browser adapter rather than the raw test fetch path.
-                const privileged=await controller.signInPrivileged(admin);
-                if(!privileged.confirmed||controller.getSnapshot().profile.membershipId!==member)throw Error('controller privileged login '+privileged.status);
+                const privileged=await controller.signInPrivileged(controllerAdmin);
+                if(!privileged.confirmed||controller.getSnapshot().profile.membershipId!==controllerMember)throw Error('controller privileged login '+privileged.status);
                 const employees=await controller.requestBusiness({path:api+'/employees'});
-                if(!employees.ok||employees.data.employees[0].membership_id!==member)throw Error('controller privileged access');
+                if(!employees.ok||employees.data.employees[0].membership_id!==controllerMember)throw Error('controller privileged access');
                 if(!(await controller.signOut()).confirmed)throw Error('controller privileged logout');
                 const login=await controller.signIn(driver);
                 if(!login.confirmed||controller.getSnapshot().profile.role!=='Driver')throw Error('controller driver login '+login.status);

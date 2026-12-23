@@ -265,21 +265,22 @@ async function verifyCandidateBrowser(){
  const admission=createAdmissionIntegrationPool(),admissionKey=randomBytes(32),recovery=createRecoveryPool();
  const policy=createPasswordPolicy(new Set(["synthetic-blocked-password"])),delivered=new Map();
  const dir=mkdtempSync(join(tmpdir(),"fmr-c5-browser-"));
- let server,registered=false;
+ let server;const registered=new Set();
  try{
   // C4 has explicitly removed only the independently verified terminated
   // worker leases. Never clear unknown or in-flight lease rows.
   assert.equal((await one(admission,"SELECT count(*)::int AS n FROM fmr_auth_admission.leases")).n,0);
   await admission.query("DELETE FROM fmr_auth_admission.buckets");
   await admission.query("UPDATE fmr_auth_admission.guard SET key_fingerprint=NULL WHERE singleton=true");
-  const admin=await seed("admin"),driver=await seed("Driver");
+  const admin=await seed("admin"),controllerAdmin=await seed("admin"),driver=await seed("Driver");
   // Genuine privileged sign-in must accept the exact recovery KDF, including
   // a valid password beyond bcrypt's byte ceiling. Driver recovery below
   // exercises actual issuance/consumption, revocation, and new-password login.
-  const password="synthetic-"+randomUUID()+randomUUID()+randomUUID();
+  const password="synthetic-"+randomUUID()+randomUUID()+randomUUID(),controllerPassword="synthetic-"+randomUUID()+randomUUID()+randomUUID();
   const oldDriverPassword="synthetic-"+randomUUID(),driverPassword="synthetic-"+randomUUID()+randomUUID()+randomUUID();
   const oldDriverHash=await bcrypt.hash(oldDriverPassword,10);
   await pool.query("UPDATE public.users SET password=$2 WHERE id=$1",[admin.uid,await hashResetPassword(password,policy)]);
+  await pool.query("UPDATE public.users SET password=$2 WHERE id=$1",[controllerAdmin.uid,await hashResetPassword(controllerPassword,policy)]);
   await pool.query("UPDATE public.users SET password=$2 WHERE id=$1",[driver.uid,oldDriverHash]);
   const maxBcrypt="x".repeat(72),maxHash=await bcrypt.hash(maxBcrypt,10);
   assert.equal(await verifyCandidatePassword(maxBcrypt,maxHash),true);
@@ -294,6 +295,7 @@ async function verifyCandidateBrowser(){
   await new Promise((ok,fail)=>{server.once("error",fail);server.listen(0,"127.0.0.1",ok);});
   const origin="https://localhost:"+server.address().port;
   const enroll=await registrationOptions({origin,userHandle:randomBytes(32),userName:admin.email});
+  const controllerEnroll=await registrationOptions({origin,userHandle:randomBytes(32),userName:controllerAdmin.email});
   const privilegedService=await createPrivilegedSessionService({origin,issuerPool:issuer,claimPool:claim,admissionPool:admission,admissionKey,finalizerPool:finalizer,reconciliationPool:reconciliation});
   const acquire=createAdmission({pool:admission,key:admissionKey});
   const admitted=createAdmittedCredentialVerifier({acquire,verify:verifyCredentials});
@@ -306,15 +308,17 @@ async function verifyCandidateBrowser(){
   for(const file of ["cookie-api.js","cookie-session.js"]){
    app.get("/fixture-ui/"+file,(_req,res)=>res.type("application/javascript").sendFile(resolve(__dirname,"../../frontend/src/services",file)));
   }
-  app.post("/finish",async(req,res)=>{
-   if(req.secure!==true||req.socket.remoteAddress!=="127.0.0.1"||req.headers.origin!==origin||req.headers["x-fmr-request"]!=="1"||registered)return res.sendStatus(403);
-   try{
-    const proof=await verifyEnrollment({response:req.body,expectedChallengeDigest:enroll.challengeDigest,origin});
-    if(!proof)return res.sendStatus(403);
-    await pool.query("INSERT INTO fmr_mfa.credential(user_id,credential_id,public_key,sign_count) VALUES($1,$2,$3,$4)",[admin.uid,proof.credentialId,proof.spki,proof.counter]);
-    registered=true;return res.sendStatus(204);
-   }catch{return res.sendStatus(503);}
-  });
+  for(const [path,user,registration] of [["/finish",admin,enroll],["/finish-controller",controllerAdmin,controllerEnroll]]){
+   app.post(path,async(req,res)=>{
+    if(req.secure!==true||req.socket.remoteAddress!=="127.0.0.1"||req.headers.origin!==origin||req.headers["x-fmr-request"]!=="1"||registered.has(path))return res.sendStatus(403);
+    try{
+     const proof=await verifyEnrollment({response:req.body,expectedChallengeDigest:registration.challengeDigest,origin});
+     if(!proof)return res.sendStatus(403);
+     await pool.query("INSERT INTO fmr_mfa.credential(user_id,credential_id,public_key,sign_count) VALUES($1,$2,$3,$4)",[user.uid,proof.credentialId,proof.spki,proof.counter]);
+     registered.add(path);return res.sendStatus(204);
+    }catch{return res.sendStatus(503);}
+   });
+  }
   app.use("/api/tenant/auth",require("../src/modules/auth/tenant-auth.routes.js"));
   app.use("/api/tenant",require("../src/modules/tenant/tenant.routes.js"));
   function post(path,body,headers={}){
@@ -343,7 +347,8 @@ async function verifyCandidateBrowser(){
   assert.equal((await post("/login",{email:driver.email,password:oldDriverPassword,organizationId:driver.org})).status,401);
   console.log("ADM06D2C5_MOUNTED_RECOVERY_REVOCATION_VERIFIED");
   const fixture={origin,pin,options:enroll.options,candidate:{admin:{email:admin.email,password,organizationId:admin.org},
-    driver:{email:driver.email,password:driverPassword,organizationId:driver.org},member:admin.member,foreignMember:driver.member}};
+    driver:{email:driver.email,password:driverPassword,organizationId:driver.org},member:admin.member,foreignMember:driver.member,
+    controllerAdmin:{email:controllerAdmin.email,password:controllerPassword,organizationId:controllerAdmin.org},controllerMember:controllerAdmin.member,controllerOptions:controllerEnroll.options}};
   await new Promise((ok,fail)=>{
    const child=spawn("python3",[resolve(__dirname,"../../frontend/tests/browser/enrollment_workflow.py")],{env:{...env,FMR_ENROLLMENT_BROWSER_FIXTURE:JSON.stringify(fixture)},stdio:["ignore","pipe","pipe"]});
    let output="",error="";child.stdout.on("data",v=>{output+=v});child.stderr.on("data",v=>{error+=v});
@@ -355,11 +360,12 @@ async function verifyCandidateBrowser(){
     else fail(Error("C5 Chromium verification failed: "+error.slice(-1500)));
    });
   });
-  for(const user of [admin,driver]){
+  assert.equal(registered.size,2);
+  for(const user of [admin,controllerAdmin,driver]){
    const rows=(await pool.query("SELECT credential_kind,revocation_reason,revoked_at,token_digest FROM public.user_sessions WHERE user_id=$1",[user.uid])).rows;
-   assert.equal(rows.length,user===admin?2:3);
-   assert.equal(rows.filter(row=>row.revocation_reason==="user_logout").length,user===admin?2:1);
-   assert.equal(rows.filter(row=>row.revocation_reason==="password_reset").length,user===admin?0:2);
+   assert.equal(rows.length,user===driver?3:1);
+   assert.equal(rows.filter(row=>row.revocation_reason==="user_logout").length,1);
+   assert.equal(rows.filter(row=>row.revocation_reason==="password_reset").length,user===driver?2:0);
    for(const row of rows){assert.equal(row.credential_kind,"opaque_v1");assert.ok(row.revoked_at);assert.equal(row.token_digest.length,32);}
   }
   assert.equal((await one(admission,"SELECT count(*)::int AS n FROM fmr_auth_admission.leases")).n,0);

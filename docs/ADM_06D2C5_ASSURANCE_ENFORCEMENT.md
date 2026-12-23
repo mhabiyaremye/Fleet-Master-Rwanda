@@ -313,3 +313,17 @@ independently checked. Full product App/TenantWorkspace migration, cross-tab
 mutation coordination, privileged rotation and registration/definer routes
 remain separate gates; no hosted or product UI activation. Exact-head CI
 required; B5 NO-GO unchanged.
+
+### C5.3F initial browser result and correction
+Head `e6e1335a7b7aefe6a1fdd6d24a24c73fbf98708a`: Frontend CI #592
+(51329355364) passed 274/274 tests and responsive Chromium checks; Backend
+CI #612 (51329355293) passed the 672-test regression suite but failed the new
+controller assertion login with 401. The same user had just completed a
+raw privileged assertion; its preauth operation intentionally retains the
+two-minute per-account issuance fence even after completion and logout.
+Do not shorten expiry, clear the operation, or weaken replay protection.
+Require the same-account immediate reissue denial and enroll a separate
+synthetic administrator independently with a fresh real Chromium credential
+for the controller flow. Verify both administrators' separate session rows
+and revocations, plus all existing Driver recovery checks. The temporary
+same-account reauthentication restriction remains a functional UX gate.
