@@ -59,8 +59,8 @@ async function seed(role,assured=false){
     f.member=(await one(c,"INSERT INTO public.organization_memberships(organization_id,user_id,role,status,employee_id) VALUES($1,$2,$3,'approved',$4) RETURNING membership_id",[f.org,f.uid,role,randomUUID()])).membership_id;
     if(assured){
       f.key=(await one(c,"INSERT INTO fmr_mfa.credential(user_id,credential_id,public_key,sign_count) VALUES($1,$2,decode(repeat('42',91),'hex'),1) RETURNING sha256(public_key) AS key_digest",[f.uid,f.cred])).key_digest;
-      await c.query("INSERT INTO fmr_mfa.preauth_operation(operation_id,token_digest,challenge_digest,user_id,organization_id,membership_id,role,credential_id,key_digest,generations,created_at,expires_at,claimed_at,claim_digest) "+
-        "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,fmr_mfa.enrollment_generations($4,$6,$5),clock_timestamp()-interval '1 second',clock_timestamp()+interval '119 seconds',clock_timestamp()-interval '500 milliseconds',$10)",
+      await c.query("WITH tick AS MATERIALIZED (SELECT clock_timestamp() AS t) INSERT INTO fmr_mfa.preauth_operation(operation_id,token_digest,challenge_digest,user_id,organization_id,membership_id,role,credential_id,key_digest,generations,created_at,expires_at,claimed_at,claim_digest) "+
+        "SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,fmr_mfa.enrollment_generations($4,$6,$5),t-interval '1 second',t+interval '119 seconds',t-interval '500 milliseconds',$10 FROM tick",
         [f.op,randomBytes(32),f.challenge,f.uid,f.org,f.member,role,f.cred,f.key,f.claim]);
       await c.query("SET SESSION AUTHORIZATION fleet_master_preauth_final_ci");
       assert.equal((await one(c,"SELECT fmr_mfa.finalize_preauth($1,$2,$3,$4,$5,1,2,$6,$7,$8) AS accepted",

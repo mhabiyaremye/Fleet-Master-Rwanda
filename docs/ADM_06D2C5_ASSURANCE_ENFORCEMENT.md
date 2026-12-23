@@ -156,3 +156,14 @@ contention/commit fault injection in actual application transactions, and
 C6 final review remain mandatory. No production migration, dependency
 change, hosted deployment or existing general runtime grant change.
 B5 NO-GO and AUTH14 remain open; exact-head candidate CI pending.
+
+### First C5.3A qualification attempt
+Head `6bd4e87157a332c877bda1da79b91e230a1d23ed`: Backend CI 51283148194 passed
+672/672 established tests, all preceding C5 witnesses, the candidate ACL and
+issuance fence, and password/legacy issuance and promotion denial. It failed
+before the positive assurance test because independent fixture clock samples
+violated the existing exact two-minute preauth operation lifetime constraint.
+Frontend CI 51283148183 passed 266/266 and responsive browser checks. Correct
+only the test timestamp construction using one materialized database tick;
+no relaxation of the existing constraint or product behavior. Repeat exact-head
+CI; do not qualify the candidate based on the incomplete first run.
