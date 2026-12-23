@@ -33,8 +33,8 @@ def run():
         command("/url",{"url":f["origin"]+"/"})
         cdp("WebAuthn.enable",{})
         auth=cdp("WebAuthn.addVirtualAuthenticator",{"options":{"protocol":"ctap2","transport":"internal","hasResidentKey":False,"hasUserVerification":True,"isUserVerified":True,"automaticPresenceSimulation":True}})["authenticatorId"]
-        result=command("/execute/async",{"args":[f["options"],f.get("completion")],"script":"""
-          const opts=arguments[0],completion=arguments[1],done=arguments[arguments.length-1];
+        result=command("/execute/async",{"args":[f["options"],f.get("completion"),f.get("candidate")],"script":"""
+          const opts=arguments[0],completion=arguments[1],candidate=arguments[2],done=arguments[arguments.length-1];
           const bytes=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
           const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');
           async function post(body){return fetch('/finish',{method:'POST',headers:{'Content-Type':'application/json','X-FMR-Request':'1'},body:JSON.stringify(body)});}
@@ -46,13 +46,43 @@ def run():
             const body={id:credential.id,rawId:b64(credential.rawId),type:credential.type,clientExtensionResults:credential.getClientExtensionResults(),response:{clientDataJSON:b64(r.clientDataJSON),attestationObject:b64(r.attestationObject),transports:r.getTransports()}};
             if((await post(body)).status!==204)throw Error('registration');
             if((await post(body)).status!==403)throw Error('replay');
-            const auth=await fetch('/assertion-options',{headers:{'X-FMR-Request':'1'}});
-            if(auth.status!==200)throw Error('assertion-options');
-            const request=await auth.json();
+            const api='/api/tenant',authApi=api+'/auth';
+            const jsonPost=(path,body,headers={})=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-FMR-Request':'1',...headers},body:JSON.stringify(body)});
+            let attempt,request;
+            if(candidate){
+              if((await fetch(authApi+'/me')).status!==401)throw Error('anonymous me');
+              if((await jsonPost(authApi+'/login',candidate.admin)).status!==401)throw Error('privileged password-only');
+              const started=await jsonPost(authApi+'/privileged/begin',candidate.admin);
+              if(started.status!==200)throw Error('candidate begin '+started.status);
+              attempt=await started.json();request=attempt.publicKey;
+            }else{
+              const auth=await fetch('/assertion-options',{headers:{'X-FMR-Request':'1'}});
+              if(auth.status!==200)throw Error('assertion-options');
+              request=await auth.json();
+            }
             request.challenge=bytes(request.challenge);
             request.allowCredentials=request.allowCredentials.map(x=>({...x,id:bytes(x.id)}));
             const proof=await navigator.credentials.get({publicKey:request}),p=proof.response;
             const assertion={id:proof.id,rawId:b64(proof.rawId),type:proof.type,clientExtensionResults:proof.getClientExtensionResults(),response:{clientDataJSON:b64(p.clientDataJSON),authenticatorData:b64(p.authenticatorData),signature:b64(p.signature),userHandle:p.userHandle?b64(p.userHandle):null}};
+            if(candidate){
+              const proof={operationId:attempt.operationId,preauthCredential:attempt.preauthCredential,response:assertion};
+              const complete=await jsonPost(authApi+'/privileged/complete',proof);
+              if(complete.status!==200)throw Error('candidate complete '+complete.status);
+              const session=await complete.json();
+              if(session.profile.role!=='admin'||session.profile.membershipId!==candidate.member||!session.csrfToken||!session.sessionVersion||session.credential||session.token)throw Error('session projection');
+              if(document.cookie.includes('__Host-fmr_session='))throw Error('candidate cookie readable');
+              const headers={'X-FMR-Session-Version':session.sessionVersion};
+              const me=await fetch(authApi+'/me');
+              if(me.status!==200||(await me.json()).sessionVersion!==session.sessionVersion)throw Error('candidate bootstrap');
+              const directory=await fetch(api+'/employees',{headers});
+              if(directory.status!==200||(await directory.json()).employees.map(x=>x.membership_id).join(',')!==candidate.member)throw Error('candidate directory');
+              if((await fetch(api+'/employees/'+candidate.foreignMember,{headers})).status!==404)throw Error('candidate foreign employee');
+              if((await fetch(api+'/employees',{headers:{'X-FMR-Session-Version':'00000000-0000-0000-0000-000000000001'}})).status!==409)throw Error('candidate version');
+              if((await jsonPost(authApi+'/privileged/complete',proof)).status!==409)throw Error('candidate repeat cookie');
+              if((await jsonPost(authApi+'/logout',{},headers)).status!==403)throw Error('candidate csrf');
+              if(localStorage.length||sessionStorage.length)throw Error('candidate storage');
+              done({ok:true});return;
+            }
             const send=body=>fetch('/assertion-verify',{method:'POST',headers:{'Content-Type':'application/json','X-FMR-Request':'1'},body:JSON.stringify(body)});
             if(completion?.concurrent){
               const responses=await Promise.all([send(assertion),send(assertion)]);
@@ -84,6 +114,39 @@ def run():
                 assert cookie.get("sameSite")=="Strict","completion cookie is not SameSite Strict"
                 assert cookie.get("path")=="/","incorrect completion cookie path"
             print("ADM06D2C4_BROWSER_COOKIE_STORE_VERIFIED",flush=True)
+        if f.get("candidate") is not None:
+            cookies=request("GET","/session/"+session+"/cookie")
+            app_cookies=[c for c in cookies if c.get("name")=="__Host-fmr_session"]
+            assert len(app_cookies)==1,"missing candidate session cookie"
+            cookie=app_cookies[0]
+            assert cookie.get("secure") is True and cookie.get("httpOnly") is True
+            assert cookie.get("sameSite")=="Lax" and cookie.get("path")=="/"
+            result=command("/execute/async",{"args":[f["candidate"]["driver"]],"script":"""
+              const driver=arguments[0],done=arguments[arguments.length-1],api='/api/tenant',auth=api+'/auth';
+              const post=(path,body,headers={})=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-FMR-Request':'1',...headers},body:JSON.stringify(body)});
+              async function logout(){
+                const me=await fetch(auth+'/me');
+                if(me.status!==200)throw Error('logout me');
+                const session=await me.json();
+                const h={'X-FMR-Session-Version':session.sessionVersion,'X-FMR-CSRF':session.csrfToken};
+                if((await post(auth+'/logout',{},h)).status!==204)throw Error('logout status');
+                if((await fetch(auth+'/me')).status!==401||(await fetch(api+'/trips',{headers:h})).status!==401)throw Error('logout replay');
+              }
+              (async()=>{
+                await logout();
+                const login=await post(auth+'/login',driver);
+                if(login.status!==200)throw Error('driver login '+login.status);
+                const session=await login.json();
+                if(session.profile.role!=='Driver'||session.credential||session.token)throw Error('driver projection');
+                const h={'X-FMR-Session-Version':session.sessionVersion};
+                if((await fetch(api+'/trips',{headers:h})).status!==200||(await fetch(api+'/employees',{headers:h})).status!==403)throw Error('driver role boundary');
+                await logout();
+                done({ok:true});
+              })().catch(e=>done({ok:false,stage:e.message.slice(0,80)}));
+            """})
+            assert result=={"ok":True},str(result)
+            assert not any(c.get("name")=="__Host-fmr_session" for c in request("GET","/session/"+session+"/cookie"))
+            print("ADM06D2C5_BROWSER_APPLICATION_HTTP_PASSED",flush=True)
         cdp("WebAuthn.removeVirtualAuthenticator",{"authenticatorId":auth})
         print("ADM06D2B2_CHROMIUM_REGISTRATION_PASSED",flush=True)
     finally:

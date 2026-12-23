@@ -461,6 +461,10 @@ test(
    expectedLeases:1
   });
 
+  // Both worker exits and their database outcomes were independently
+  // verified above. Release only their exact disposable fixture lease IDs,
+  // permitting the following C5 browser test to establish a fresh key.
+  await resetTerminatedFixtureLeases([rotationBefore,rotationAfter]);
   console.log("ADM06D2C4_ROTATION_PROCESS_LOSS_VERIFIED");
   console.log("ADM06D2C4_AUTH_PROCESS_LOSS_VERIFIED");
   console.log("ADM06D2C4_BROWSER_COOKIE_STORE_VERIFIED");

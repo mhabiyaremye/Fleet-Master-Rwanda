@@ -2,11 +2,11 @@
 // Candidate exercises actual application primitives against only the verified CI container.
 const assert = require("node:assert/strict");
 const { Pool } = require("pg");
-const { randomUUID, randomBytes } = require("node:crypto");
-const { execFileSync } = require("node:child_process");
+const { randomUUID, randomBytes,createHash,X509Certificate } = require("node:crypto");
+const { execFileSync,spawn } = require("node:child_process");
 const {mkdtempSync,readFileSync,rmSync}=require("node:fs");
 const {tmpdir}=require("node:os");
-const {join}=require("node:path");
+const {join,resolve}=require("node:path");
 const https=require("node:https");
 
 const env = process.env;
@@ -238,6 +238,91 @@ async function verifyMountedVehicleRoutes(){
   rmSync(dir,{recursive:true,force:true});
  }
 }
+// Genuine virtual-authenticator registration/assertion through the candidate
+// authentication router, actual restricted business router and logout. The
+// only test-specific HTTP endpoint is the synthetic enrollment bootstrap.
+async function verifyCandidateBrowser(){
+ Object.assign(env,{RUN_ADM06A_INTEGRATION:"1",RUN_ADM06D1_INTEGRATION:"1",RUN_ADM06D2B2_INTEGRATION:"1",
+  RUN_ADM06D2C2_INTEGRATION:"1",RUN_ADM06D2C3_INTEGRATION:"1",RUN_ADM06D2C4_INTEGRATION:"1",
+  db_user:"fleet_master_ci",db_password:"ci_only_app_password"});
+ // Lower-case fixture identity is required by the existing admission guard.
+ // The actual application pool was initialized with the distinct upper-case
+ // C5 runtime credentials; positively verify it remains restricted.
+ assert.equal(candidateEnabled(),true);
+ assert.equal((await one(runtime,"SELECT session_user AS role")).role,"fleet_master_c5_runtime_ci");
+ const {createAdmissionIntegrationPool,createAdmittedCredentialVerifier}=require("../src/modules/auth/admitted-credential-verifier.mts");
+ const {createAdmission}=require("../src/modules/auth/shared-auth-admission.mts");
+ const {verifyCredentials}=require("../src/modules/auth/auth.service.js");
+ const {createPrivilegedSessionService}=require("../src/modules/auth/privileged-session-service.cjs");
+ const {registrationOptions,verifyEnrollment}=require("../src/modules/auth/enrollment-registration.cjs");
+ const bcrypt=require("bcryptjs"),express=require("express");
+ const ciPool=(user,password)=>new Pool({host:"127.0.0.1",port,database:"fleet_master_assignment_test",user,password,ssl:false,max:2,connectionTimeoutMillis:3000,query_timeout:5000});
+ const issuer=ciPool("fleet_master_preauth_issuer_ci","ci_only_preauth_issuer");
+ const claim=ciPool("fleet_master_preauth_claim_ci","ci_only_preauth_claim");
+ const finalizer=ciPool("fleet_master_preauth_final_ci","ci_only_preauth_final");
+ const reconciliation=ciPool("fleet_master_preauth_recon_ci","ci_only_preauth_recon");
+ const admission=createAdmissionIntegrationPool(),admissionKey=randomBytes(32);
+ const dir=mkdtempSync(join(tmpdir(),"fmr-c5-browser-"));
+ let server,registered=false;
+ try{
+  // C4 has explicitly removed only the independently verified terminated
+  // worker leases. Never clear unknown or in-flight lease rows.
+  assert.equal((await one(admission,"SELECT count(*)::int AS n FROM fmr_auth_admission.leases")).n,0);
+  await admission.query("DELETE FROM fmr_auth_admission.buckets");
+  await admission.query("UPDATE fmr_auth_admission.guard SET key_fingerprint=NULL WHERE singleton=true");
+  const admin=await seed("admin"),driver=await seed("Driver");
+  const password="synthetic-"+randomUUID(),driverPassword="synthetic-"+randomUUID();
+  await pool.query("UPDATE public.users SET password=$2 WHERE id=$1",[admin.uid,await bcrypt.hash(password,10)]);
+  await pool.query("UPDATE public.users SET password=$2 WHERE id=$1",[driver.uid,await bcrypt.hash(driverPassword,10)]);
+  const certPath=join(dir,"cert.pem"),keyPath=join(dir,"key.pem");
+  execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-keyout",keyPath,"-out",certPath,"-days","1","-subj","/CN=localhost","-addext","subjectAltName=DNS:localhost"],{stdio:"ignore",timeout:10000});
+  const cert=readFileSync(certPath),pin=createHash("sha256").update(new X509Certificate(cert).publicKey.export({type:"spki",format:"der"})).digest("base64");
+  const app=express();app.disable("x-powered-by");app.use(express.json({limit:"16kb",inflate:false}));
+  server=https.createServer({key:readFileSync(keyPath),cert},app);
+  await new Promise((ok,fail)=>{server.once("error",fail);server.listen(0,"127.0.0.1",ok);});
+  const origin="https://localhost:"+server.address().port;
+  const enroll=await registrationOptions({origin,userHandle:randomBytes(32),userName:admin.email});
+  const privilegedService=await createPrivilegedSessionService({origin,issuerPool:issuer,claimPool:claim,admissionPool:admission,admissionKey,finalizerPool:finalizer,reconciliationPool:reconciliation});
+  const admitted=createAdmittedCredentialVerifier({acquire:createAdmission({pool:admission,key:admissionKey}),verify:verifyCredentials});
+  app.locals.c5OpaqueAuth=Object.freeze({expectedOrigin:origin,csrfKey,privilegedService,verifyLogin:(_input,req)=>admitted(req)});
+  app.get("/",(_req,res)=>res.type("html").send("<!doctype html><title>Disposable C5 browser</title>"));
+  app.post("/finish",async(req,res)=>{
+   if(req.secure!==true||req.socket.remoteAddress!=="127.0.0.1"||req.headers.origin!==origin||req.headers["x-fmr-request"]!=="1"||registered)return res.sendStatus(403);
+   try{
+    const proof=await verifyEnrollment({response:req.body,expectedChallengeDigest:enroll.challengeDigest,origin});
+    if(!proof)return res.sendStatus(403);
+    await pool.query("INSERT INTO fmr_mfa.credential(user_id,credential_id,public_key,sign_count) VALUES($1,$2,$3,$4)",[admin.uid,proof.credentialId,proof.spki,proof.counter]);
+    registered=true;return res.sendStatus(204);
+   }catch{return res.sendStatus(503);}
+  });
+  app.use("/api/tenant/auth",require("../src/modules/auth/tenant-auth.routes.js"));
+  app.use("/api/tenant",require("../src/modules/tenant/tenant.routes.js"));
+  const fixture={origin,pin,options:enroll.options,candidate:{admin:{email:admin.email,password,organizationId:admin.org},
+    driver:{email:driver.email,password:driverPassword,organizationId:driver.org},member:admin.member,foreignMember:driver.member}};
+  await new Promise((ok,fail)=>{
+   const child=spawn("python3",[resolve(__dirname,"../../frontend/tests/browser/enrollment_workflow.py")],{env:{...env,FMR_ENROLLMENT_BROWSER_FIXTURE:JSON.stringify(fixture)},stdio:["ignore","pipe","pipe"]});
+   let output="",error="";child.stdout.on("data",v=>{output+=v});child.stderr.on("data",v=>{error+=v});
+   const timer=setTimeout(()=>{child.kill("SIGKILL");fail(Error("C5 browser timeout"));},90000);
+   child.once("error",e=>{clearTimeout(timer);fail(e);});
+   child.once("close",code=>{
+    clearTimeout(timer);
+    if(code===0&&output.split(/\r?\n/).includes("ADM06D2C5_BROWSER_APPLICATION_HTTP_PASSED"))ok();
+    else fail(Error("C5 Chromium verification failed: "+error.slice(-1500)));
+   });
+  });
+  for(const user of [admin,driver]){
+   const rows=(await pool.query("SELECT credential_kind,revocation_reason,revoked_at,token_digest FROM public.user_sessions WHERE user_id=$1",[user.uid])).rows;
+   assert.equal(rows.length,1);assert.equal(rows[0].credential_kind,"opaque_v1");assert.equal(rows[0].revocation_reason,"user_logout");
+   assert.ok(rows[0].revoked_at);assert.equal(rows[0].token_digest.length,32);
+  }
+  assert.equal((await one(admission,"SELECT count(*)::int AS n FROM fmr_auth_admission.leases")).n,0);
+  console.log("ADM06D2C5_BROWSER_ASSERTION_APPLICATION_LOGOUT_VERIFIED");
+ }finally{
+  if(server?.listening)await new Promise(ok=>server.close(ok));
+  rmSync(dir,{recursive:true,force:true});
+  await Promise.all([issuer.end(),claim.end(),finalizer.end(),reconciliation.end(),admission.end()]);
+ }
+}
 async function main(){
   assert.ok(/^\d+$/.test(systemId));
   assert.equal((await one(pool,"SELECT system_identifier::text AS id FROM pg_control_system()")).id,systemId);
@@ -357,6 +442,7 @@ async function main(){
   await assert.rejects(runtime.query("SELECT * FROM fmr_mfa.c5_transaction_witness"),{code:"42501"});
   console.log("ADM06D2C5_PRIVATE_DATA_BOUNDARY_VERIFIED");
   await verifyMountedVehicleRoutes();
+  await verifyCandidateBrowser();
 }
 main().catch(e=>{console.error("C5 enforcement witness failed:",e.stack);process.exitCode=1;})
   .finally(()=>Promise.all([runtime.end(),pool.end()]));

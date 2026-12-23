@@ -8,7 +8,7 @@ const { validOrganizationId } = require("../../middleware/organization-context.j
 
 const { VERSION, fail, invalidSession, forbidden, changed, unavailable, createRequestBoundary } = require("./opaque-request-boundary.js");
 
-function createOpaqueAuthHandlers({pool,mode,expectedOrigin,csrfKey,verifyLogin,repository={issueOpaqueSession,readOpaqueSession,revokeOpaqueSession,isOpaqueCredentialStale}}={}) {
+function createOpaqueAuthHandlers({pool,mode,expectedOrigin,csrfKey,verifyLogin,privilegedService,repository={issueOpaqueSession,readOpaqueSession,revokeOpaqueSession,isOpaqueCredentialStale}}={}) {
   if (!pool || !["legacy","tenant"].includes(mode) || !isCanonicalHttpsOrigin(expectedOrigin) ||
       !Buffer.isBuffer(csrfKey) || csrfKey.length!==32 || typeof verifyLogin!=="function") {
     throw new TypeError("Invalid opaque authentication configuration");
@@ -43,7 +43,8 @@ function createOpaqueAuthHandlers({pool,mode,expectedOrigin,csrfKey,verifyLogin,
       const candidate=candidateEnabled();
       if(candidate && mode!=="tenant")return fail(res,401,"INVALID_CREDENTIALS","Invalid email or password.");
       // Dependency must implement admission, password validation and MFA before activation.
-      const verified=await verifyLogin({email:input.email,password:input.password,organizationId:mode==="tenant"?input.organizationId:null});
+      if(candidate && Buffer.byteLength(input.password,"utf8")>72)return fail(res,401,"INVALID_CREDENTIALS","Invalid email or password.");
+      const verified=await verifyLogin({email:input.email,password:input.password,organizationId:mode==="tenant"?input.organizationId:null},req);
       if(!verified?.user){
         if(verified?.status===429 && Number.isSafeInteger(verified.retryAfter) && verified.retryAfter>0){
           res.set("Retry-After",String(verified.retryAfter));
@@ -108,7 +109,50 @@ function createOpaqueAuthHandlers({pool,mode,expectedOrigin,csrfKey,verifyLogin,
       return res.status(204).end();
     }catch{return unavailable(res);}
   }
-  return Object.freeze({login,me,logout,clearStale});
+  // CI-only, fresh privileged sign-in. Existing browser cookies must be
+  // explicitly revoked/cleared first; browser rotation remains a separate gate.
+  function hasSessionCookie(req){
+    return typeof req.headers.cookie==="string" && req.headers.cookie.split(";").some(p=>p.split("=")[0].trim()===SESSION_COOKIE_NAME);
+  }
+  function deniedProof(res,result){
+    if(result?.status===429 && Number.isSafeInteger(result.retryAfter) && result.retryAfter>0 && result.retryAfter<=300){
+      res.set("Retry-After",String(result.retryAfter));
+      return fail(res,429,"AUTH_THROTTLED","Try again later.");
+    }
+    if(result?.status===503)return unavailable(res);
+    return fail(res,401,"INVALID_CREDENTIALS","Unable to sign in.");
+  }
+  async function beginPrivileged(req,res){
+    if(!boundary(req,res,true))return;
+    try{
+      if(!candidateEnabled()||mode!=="tenant"||typeof privilegedService?.begin!=="function")return unavailable(res);
+      if(hasSessionCookie(req))return changed(res);
+      const attempt=await privilegedService.begin(req.body,req,null);
+      if(attempt?.status!==200)return deniedProof(res,attempt);
+      return res.status(200).json({success:true,operationId:attempt.operationId,
+        preauthCredential:attempt.preauthCredential,publicKey:attempt.publicKey});
+    }catch{return unavailable(res);}
+  }
+  async function completePrivileged(req,res){
+    if(!boundary(req,res,true))return;
+    try{
+      if(!candidateEnabled()||mode!=="tenant"||typeof privilegedService?.finish!=="function")return unavailable(res);
+      if(hasSessionCookie(req))return changed(res);
+      const input=req.body;
+      const issued=await privilegedService.finish({operationId:input?.operationId,preauthCredential:input?.preauthCredential},input?.response,req);
+      if(issued?.status!==200)return deniedProof(res,issued);
+      // Never return the raw session credential as JSON. Re-observe the exact
+      // committed, assured session through the ordinary runtime before delivery.
+      const session=await repository.readOpaqueSession(pool,{mode,credential:issued.credential,touch:false});
+      if(!session || session.sid!==issued.sid || session.sessionVersion!==issued.version ||
+         !["admin","Fleet Manager","Finance Manager"].includes(session.role))return unavailable(res);
+      const remaining=Math.min(MAX_SESSION_AGE_SECONDS,Math.floor((Date.parse(session.expiresAt)-Date.now())/1000));
+      const payload=body(session,issued.credential);
+      res.set("Set-Cookie",serializeSessionCookie(issued.credential,remaining));
+      return res.status(200).json(payload);
+    }catch{return unavailable(res);}
+  }
+  return Object.freeze({login,me,logout,clearStale,beginPrivileged,completePrivileged});
 }
 // Deliberately unmounted until frontend, rotation, admission, MFA and deployment gates.
 function createOpaqueAuthRouter(options) {
@@ -118,6 +162,10 @@ function createOpaqueAuthRouter(options) {
   router.get("/me",handlers.me);
   router.post("/logout",handlers.logout);
   router.post("/session/clear-stale",handlers.clearStale);
+  if(options.privilegedService){
+    router.post("/privileged/begin",handlers.beginPrivileged);
+    router.post("/privileged/complete",handlers.completePrivileged);
+  }
   return router;
 }
 module.exports={createOpaqueAuthHandlers,createOpaqueAuthRouter};

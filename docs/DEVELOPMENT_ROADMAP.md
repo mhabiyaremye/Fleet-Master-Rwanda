@@ -1,40 +1,81 @@
 # Fleet Master Rwanda — Development roadmap
 
-**Baseline:** 2026-11-25, `aef6108` on `master`.
-**Goal:** Controlled initial customer rollout around January 2027, contingent on acceptance gates; not a promised release date.
+**Original engineering checkpoint:** 25 November 2026, `aef6108` on `master`.
+**Product roadmap:** owner-provided nine-phase sequence, restated 23 December 2026.
+**Delivery objective:** controlled initial customer rollout around January 2027,
+subject to acceptance gates; not a guaranteed release date.
 
-This roadmap is proposed and should be refined as the product scope and customer architecture are agreed. See ENGINEERING_REVIEW.md for finding IDs and ARCHITECTURE_DECISIONS.md for decision status.
+The sequence below supersedes the original proposed phase numbering.
+Historical findings, ADRs, CI evidence and security gates remain authoritative
+for their specific scope. See [ENGINEERING_REVIEW.md](ENGINEERING_REVIEW.md),
+[ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md) and
+[AUTHENTICATION_SECURITY_ACCEPTANCE_MATRIX.md](AUTHENTICATION_SECURITY_ACCEPTANCE_MATRIX.md).
 
-## Delivery sequence
+## Delivery sequence and exit conditions
 
-| Phase | Deliverables | Exit criteria |
-|---|---|---|
-| 0 — Baseline | Preserve eight reviews; dependency remediation; document checkpoints | Docs reviewed and committed; native watch restart confirmed; 74 existing tests remain green. Dependency audit and CI already passed. |
-| 1 — Product architecture | Deployment isolation model, account lifecycle, administrator boundaries, driver custody and audit policy | Decisions recorded; threat model and affected schema/API contracts identified; release scope agreed. |
-| 2 — Shared foundations | Transaction handling, validation and error contracts, timestamp policy, test isolation | Targeted failure/validation tests, no regressions, compatible frontend behavior. Prioritize utilities needed by the next workflow rather than large speculative refactors. |
-| 3 — Authentication and accounts | Login hardening; registration; admin authorization; atomic approval/rejection/deactivation/reactivation; bootstrap; logout; password recovery/change | Account transitions and concurrency tested through real HTTP/database; rate limiting and revocation verified; no secrets in logs. |
-| 4 — Fleet operations | Actor audit; stale assignment protection; driver deactivation coordination; vehicle field limits; lifecycle constraints | End-to-end lifecycle and negative tests; legacy migration preflight; controlled concurrency. |
-| 5 — Fuel planning | Exact decimal calculations; powertrain compatibility; draft/edit/submit/finance decision flow; financial audit | Financial reconciliation, overflow and rounding tests; ownership/role and rollback tests; approved budget immutability policy. |
-| 6 — Frontend and performance | Verify build; browser workflows; error/session UX; accessibility; measured query and load improvements | Critical workflows pass browser tests; representative performance targets agreed and met. |
-| 7 — Staging and rollout | Secure configuration, deployment roles, HTTPS, migrations, backups, restore drill, monitoring, customer acceptance | All applicable release gates below signed off before initial customer use. |
+| Phase | Scope | Exit condition | State |
+|---|---|---|---|
+| 0 — Project consolidation and governance | Definitive product scope, architecture, repository inventory, documentation and release strategy | Approved engineering baseline | Open: reconcile current documents and obtain baseline approval |
+| 1 — Authentication and account security | Login restrictions, registration, password recovery, secure sessions, MFA, logout and authorization | Secure and functional authentication | Active: immediate engineering priority; C5/C6 and release gates remain |
+| 2 — Administrator workspace | Employee directory, account statistics, approval, rejection, deactivation, reactivation and audit history | Complete employee administration | Existing components awaiting integrated acceptance; not phase-approved |
+| 3 — Fleet Manager workspace | Vehicles, drivers, assignments, trips, maintenance, fuel planning and operational records | Complete fleet operations | Existing components awaiting integrated acceptance; not phase-approved |
+| 4 — Driver workspace | Assigned vehicles, trips, inspections, incidents, expenses, documents and communications | Connected driver operations | Not phase-approved |
+| 5 — Finance Manager workspace | Budget requests, financial approvals, expenses, payments, reconciliation and financial reporting | Complete financial oversight | Not phase-approved |
+| 6 — System integration and multi-tenancy | Organization provisioning, isolation, role boundaries and cross-workspace workflows | Integrated multi-organization product | Not phase-approved; shared logical isolation is not independent database isolation |
+| 7 — Quality assurance and operational readiness | Security review, performance, database recovery, migration rehearsal, usability and reliability | Qualified release candidate | Not phase-approved |
+| 8 — Deployment and customer acceptance | Controlled release, hosted verification, customer acceptance, monitoring and support documentation | Approved customer-ready application | Not authorized |
 
-## Immediate implementation queue
+A phase may reuse pre-existing functionality, but neither unit tests nor an
+isolated candidate's passing CI constitutes exit approval. Cross-workspace
+consumer conversions within Phase 1 are security work, not premature completion
+of Phases 2–6. Record an evidence-backed exit decision before moving the
+implementation priority forward.
 
-1. Verify native watch mode if not yet observed; preserve the current baseline.
-2. Agree the customer isolation/deployment model. It changes account ownership, authorization and database constraints, so avoid implementing account changes that assume an undecided model.
-3. Define permitted account status transitions and how active vehicle custody is handled on deactivation.
-4. Establish the first focused authentication change and its test cases. Inspect the exact current files before editing.
-5. Implement and verify each change in small commits; keep existing migrations immutable.
+## Phase 1 — active closure checklist
+
+- [ ] Reconcile the authentication consumer inventory against current
+  routes, direct service/definer consumers and browser clients.
+- [ ] Qualify privileged authentication assurance enforcement (ADM-06D.2C.5)
+  including actual browser assertion to application consumer, password-only
+  denial, recovery, rotation, logout, role/organization changes and negative
+  paths. Synthetic proof fixtures do not substitute for browser acceptance.
+- [ ] Complete protected-route conversion without unsafe legacy fallback,
+  privilege expansion or weakening tenant isolation. Classify locking reads
+  and audited document access explicitly.
+- [ ] Verify registration, password recovery, session-wide revocation,
+  shared admission, secure cookie/CSRF, and step-up against the agreed
+  applicable acceptance matrix. Dormant components are not customer-ready.
+- [ ] Complete C6 exact-head security review and independently verify all
+  required CI jobs, regressions, negative controls and acceptance markers.
+- [ ] Obtain explicit phase-exit approval and document any unresolved gates.
+
+Starting confirmed qualification for the current C5 work:
+`ef707bde6e2ce6b9c6bd5aaa2c72ed40baa5c512` on draft PR #151, Backend CI
+51318958973 and Frontend CI 51318958971, 938 regression tests, 53 mandatory
+negative-control executions, 27 C4 and 20 C5 distinct verified markers,
+36 tenant responsive checks. Later exact-head evidence is recorded in the
+PR and [ADM_06D2C5_ASSURANCE_ENFORCEMENT.md](ADM_06D2C5_ASSURANCE_ENFORCEMENT.md).
+This is a disposable integration baseline, not a release qualification.
 
 ## Engineering workflow
 
-- Work on the agreed single `master` branch across home Windows and work Codespaces for now; branch protection/PR workflow remains a decision.
-- Inspect status and synchronize before changes; preserve local databases and environment files.
-- Define business invariants and tests before or alongside implementation. Do not treat passing tests as full coverage.
-- Stage explicit file paths; inspect staged diff and whitespace; commit with meaningful messages; push and verify CI.
-- Never share actual .env values or use production data for destructive tests. Use dedicated test databases and identities.
-- For migrations: preflight, new versioned SQL, test empty and populated upgrades, verify rollback or recovery, never edit applied migrations.
-- Re-run audits on dependency changes and before release. Zero reported vulnerabilities is only a point-in-time signal.
+- GitHub is the shared source between devices. Use the current focused
+  development PR, verify the exact parent/head, and avoid redundant branches
+  or speculative restructuring. Never allow unconfirmed merge or deployment.
+- Inspect status, synchronize, define business invariants, implement in
+  cohesive changes, and run targeted plus mandatory regression tests.
+  Preserve existing test suites and negative controls; examine detailed logs
+  rather than only workflow status. Keep meaningful commit messages.
+- Preserve applied migration checksums. For new schema changes, use versioned
+  SQL, preflight, empty and populated upgrade, and recovery verification.
+  Never commit .env or access tokens. Use synthetic identities and disposable
+  databases for destructive or security tests.
+- Keep approved runtime privileges and tenant isolation intact. Re-run
+  dependency audits on changes and before release. Do not claim security
+  coverage or production readiness from CI alone.
+- B5 remains NO-GO; no hosted deployment, live activation, hosted migrations,
+  general runtime permission widening, or additional expenditure. Release
+  requires a separate explicit authorization and applicable completed gates.
 
 ## Release gates (all applicable gates required)
 
@@ -50,4 +91,13 @@ This roadmap is proposed and should be refined as the product scope and customer
 | Operational security | Secrets, TLS, least privilege, monitoring, incident response | Open |
 | Customer acceptance | Documented acceptance against agreed pilot scope | Open |
 
-If a feature is excluded from the pilot, it must be disabled or inaccessible rather than presented as production-ready. Track known residual risks and explicit acceptance decisions. Re-evaluate January 2027 after Phase 1 and staging verification.
+If a feature is excluded from the pilot, it must be disabled or inaccessible rather than presented as production-ready. Track known residual risks and explicit acceptance decisions. Re-evaluate January 2027 after Phase 1 and operational readiness verification.
+
+## Historical engineering baseline
+
+The original 25 November 2026 roadmap recorded 74 established tests,
+dependency remediation, the native watch verification task and pending
+deployment/architecture decisions. The previous proposed sequence grouped
+architecture, shared foundations and authentication separately; those items
+are now governed by Phases 0 and 1 above. No historical finding or open
+release gate is removed by renumbering.

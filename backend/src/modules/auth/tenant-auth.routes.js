@@ -5,8 +5,24 @@ const {assertTenantRuntime}=require("../../config/tenant-runtime-guard.js");
 const {tenantLogin}=require("./tenant-login.service.js");
 const {authenticateTenant}=require("../../middleware/tenant-authentication.js");
 const {withTenantTransaction}=require("../../middleware/tenant-transaction.js");
+const {candidateEnabled}=require("../../config/privileged-mfa-candidate.js");
+const {createOpaqueAuthRouter}=require("./opaque-auth-http.js");
+const {forbidden,unavailable}=require("./opaque-request-boundary.js");
 const router=express.Router();
 router.use((req,res,next)=>{res.set("Cache-Control","no-store");next();});
+router.use((req,res,next)=>{
+ try{
+  if(!candidateEnabled())return next();
+  if(req.socket.remoteAddress!=="127.0.0.1" || req.secure!==true)return forbidden(res);
+  const config=req.app.locals.c5OpaqueAuth;
+  if(!config || typeof config.verifyLogin!=="function" || !config.privilegedService)return unavailable(res);
+  // Terminal candidate composition: unmatched paths must not reach JWT routes.
+  const candidate=createOpaqueAuthRouter({pool,mode:"tenant",expectedOrigin:config.expectedOrigin,
+    csrfKey:config.csrfKey,verifyLogin:config.verifyLogin,privilegedService:config.privilegedService});
+  candidate.use((r,s)=>forbidden(s));
+  return candidate(req,res,next);
+ }catch{return unavailable(res);}
+});
 router.post("/login",async(req,res)=>{
  try{
   const result=await tenantLogin({email:req.body?.email,password:req.body?.password,organizationId:req.body?.organizationId,deviceInfo:req.get("user-agent")??null});

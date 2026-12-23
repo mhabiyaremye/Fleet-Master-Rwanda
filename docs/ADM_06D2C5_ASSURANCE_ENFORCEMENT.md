@@ -224,3 +224,32 @@ audit INSERT, document mutations, membership/audit/onboarding definer
 consumers, recovery and other unconverted entry points. No new grants,
 migration, dependency, hosted activation or release permission. B5 NO-GO,
 AUTH14 and C6 remain open.
+
+### C5.3C qualified evidence
+Head `23dd6e24e0766267a89a13519eec2ac6fa3adebf`, Backend CI #609
+(51325312904), Frontend CI #589 (51325312914). Detailed logs confirmed
+938/938 tests, 53 mandatory negative controls, 27 C4 / 21 C5 distinct
+markers, 36 tenant responsive checks and frontend Chromium success.
+Recorded on PR #151 comment 7991644106.
+
+## C5.3D — genuine browser application authentication candidate
+Mount the existing opaque authentication HTTP handlers and fresh privileged
+begin/complete endpoints only behind the strict CI-only tenant/loopback
+candidate switch. No legacy fallback; separately mounted unconverted
+onboarding entry points stay closed. Fresh privileged assertion uses real
+admission, credential snapshot, verifier, atomic finalizer and exact
+assured session re-observation before delivering the existing HttpOnly
+cookie. The prior-cookie privileged flow is deliberately denied; existing
+C4 rotation mechanisms are not yet mounted. Candidate Driver login uses
+the admitted credential verifier and rejects over-72-byte bcrypt input.
+No direct session credential appears in JSON.
+
+Extend the established virtual-authenticator Chromium harness to use the real
+auth and business routers (only registration setup is synthetic), cookie
+store, role and foreign-member denial, missing CSRF and logout, plus Driver
+login and role denial; independently inspect both persisted revocations.
+C4 process-loss fixture cleanup releases only exact independently observed
+dead-worker leases, not any unknown lease. No runtime lease reclamation
+behavior changes. Exact-head CI required. Remaining consumer conversion,
+rotation HTTP, recovery, real frontend client UX, security review and C6
+remain open; B5 NO-GO and all release restrictions unchanged.
