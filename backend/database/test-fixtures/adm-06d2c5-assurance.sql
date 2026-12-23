@@ -105,13 +105,17 @@ BEGIN
  THEN RAISE EXCEPTION 'Unexpected assurance routine capability'; END IF;
  FOR rel IN SELECT c.oid,c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
  WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname<>'information_schema' LOOP
-  IF CASE WHEN rel.relkind='S' THEN has_sequence_privilege(e,rel.oid,'USAGE,SELECT,UPDATE')
-   WHEN rel.relkind IN('r','p','v','m','f') THEN
-    has_table_privilege(e,rel.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
-    OR has_any_column_privilege(e,rel.oid,'SELECT,INSERT,UPDATE,REFERENCES')
-    OR has_table_privilege(o,rel.oid,'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
-    OR has_any_column_privilege(o,rel.oid,'INSERT,UPDATE,REFERENCES') ELSE false END
-  THEN RAISE EXCEPTION 'Unexpected assurance relation privilege'; END IF;
+  IF rel.relkind='S' THEN
+   IF has_sequence_privilege(e,rel.oid,'USAGE,SELECT,UPDATE')
+   OR has_sequence_privilege(o,rel.oid,'USAGE,SELECT,UPDATE')
+   THEN RAISE EXCEPTION 'Unexpected assurance sequence privilege'; END IF;
+  ELSIF rel.relkind IN('r','p','v','m','f') THEN
+   IF has_table_privilege(e,rel.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+   OR has_any_column_privilege(e,rel.oid,'SELECT,INSERT,UPDATE,REFERENCES')
+   OR has_table_privilege(o,rel.oid,'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+   OR has_any_column_privilege(o,rel.oid,'INSERT,UPDATE,REFERENCES')
+   THEN RAISE EXCEPTION 'Unexpected assurance relation privilege'; END IF;
+  END IF;
  END LOOP;
 END $audit$;
 COMMIT;

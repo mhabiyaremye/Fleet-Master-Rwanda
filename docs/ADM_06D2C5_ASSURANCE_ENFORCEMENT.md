@@ -46,3 +46,25 @@ Further work: locked authorization boundary and contention/ABA witness; direct
 password/JWT/role-promotion/recovery/tenant-switch denial; real browser
 cookie/CSRF and every privileged consumer; negative mutation controls; C6
 exact-head integrated review. AUTH14, B5 NO-GO and all release gates remain open.
+
+## First candidate CI correction
+
+Exact first head `e0a24b3006ecd7b22f6c77c3355b64495a11e064`:
+Backend CI 51263636270 passed all 672 existing registered regressions but failed
+at the new PL/pgSQL privilege audit (unparenthesized CASE after IF); the C5 SQL
+witness did not run. Frontend CI 51263636237 succeeded. Replace the ambiguous CASE
+with explicit IF/ELSIF branches; retain all role/relation checks and reject
+sequence access by the assurance owner as well. Exact corrected-head CI pending.
+
+Further consumer scan: direct verifyTenantToken consumers include
+`tenant-invitation-accept.cjs`, `tenant-invitation-issue.cjs`,
+`tenant-invitation-management-http.cjs`, `tenant-onboarding-renewal.cjs`,
+`tenant-membership-mutation.mts`, `tenant-membership-lifecycle.mts`, and
+`tenant-employee-history.mts`. Staging-access JWT is a separate ingress gate,
+not account assurance. Frontend legacy sessionStorage and Bearer consumers
+remain unchanged; cookie-session and CSRF cutover requires full C5 proof.
+C5 must also ensure that revocation/identity rebinding cannot restore previously
+invalidated session assurance (including direct repository and transaction
+paths), and test idle/absolute expiry and valid aging beyond the two-minute
+reconciliation window. The isolated C5.1 predicate is not a durable tombstone
+or a locked authorization boundary.
