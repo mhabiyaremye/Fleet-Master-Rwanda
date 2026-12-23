@@ -301,6 +301,11 @@ async function verifyCandidateBrowser(){
     deliverSynthetic:async({email,token})=>{assert.equal(email,driver.email);delivered.set(email,token);}});
   app.locals.c5OpaqueAuth=Object.freeze({expectedOrigin:origin,csrfKey,privilegedService,recoveryHandlers,verifyLogin:(_input,req)=>admitted(req)});
   app.get("/",(_req,res)=>res.type("html").send("<!doctype html><title>Disposable C5 browser</title>"));
+  // Serve exactly the existing candidate transport/controller modules, not
+  // an alternate authorization implementation or an arbitrary file route.
+  for(const file of ["cookie-api.js","cookie-session.js"]){
+   app.get("/fixture-ui/"+file,(_req,res)=>res.type("application/javascript").sendFile(resolve(__dirname,"../../frontend/src/services",file)));
+  }
   app.post("/finish",async(req,res)=>{
    if(req.secure!==true||req.socket.remoteAddress!=="127.0.0.1"||req.headers.origin!==origin||req.headers["x-fmr-request"]!=="1"||registered)return res.sendStatus(403);
    try{
@@ -352,14 +357,15 @@ async function verifyCandidateBrowser(){
   });
   for(const user of [admin,driver]){
    const rows=(await pool.query("SELECT credential_kind,revocation_reason,revoked_at,token_digest FROM public.user_sessions WHERE user_id=$1",[user.uid])).rows;
-   assert.equal(rows.length,user===admin?1:3);
-   assert.equal(rows.filter(row=>row.revocation_reason==="user_logout").length,1);
+   assert.equal(rows.length,user===admin?2:3);
+   assert.equal(rows.filter(row=>row.revocation_reason==="user_logout").length,user===admin?2:1);
    assert.equal(rows.filter(row=>row.revocation_reason==="password_reset").length,user===admin?0:2);
    for(const row of rows){assert.equal(row.credential_kind,"opaque_v1");assert.ok(row.revoked_at);assert.equal(row.token_digest.length,32);}
   }
   assert.equal((await one(admission,"SELECT count(*)::int AS n FROM fmr_auth_admission.leases")).n,0);
   console.log("ADM06D2C5_BROWSER_ASSERTION_APPLICATION_LOGOUT_VERIFIED");
   console.log("ADM06D2C5_RECOVERY_KDF_BROWSER_REAUTH_VERIFIED");
+  console.log("ADM06D2C5_COOKIE_CONTROLLER_BROWSER_VERIFIED");
  }finally{
   if(server?.listening)await new Promise(ok=>server.close(ok));
   rmSync(dir,{recursive:true,force:true});

@@ -11,9 +11,9 @@ const credentials={email:"synthetic@example.test",password:"synthetic-only",orga
 const registration={firstname:"Test",lastname:"Employee",employeeId:"D-1",gender:"Male",email:"test@example.test",password:"synthetic-only"};
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json"}});
 const err=code=>e=>e.code===code;
-function fixture({mode="tenant"}={}){
+function fixture({mode="tenant",getAssertion}={}){
  const calls=[];let reply=()=>json({code:"SESSION_INVALID"},401);
- const controller=createCookieSessionController({mode,fetchImpl:async(path,options)=>{calls.push({path,options});return reply(path,options);}});
+ const controller=createCookieSessionController({mode,getAssertion,fetchImpl:async(path,options)=>{calls.push({path,options});return reply(path,options);}});
  return {controller,calls,reply:fn=>{reply=fn;}};
 }
 test("login is gated by initial server bootstrap and validates input before sending",async()=>{
@@ -107,4 +107,82 @@ test("registration conflicts stay anonymous; malformed success or timeout is unc
  f.reply(()=>json({success:true,message:"Unexpected",token:"synthetic"},201));
  await assert.rejects(f.controller.register(registration),err("REGISTRATION_UNCONFIRMED"));
  assert.equal(f.controller.getSnapshot().status,"locked");assert.equal(f.calls.length,3);
+});
+
+const privilege={...next,profile:{...profile,role:"admin"}};
+const challenge={success:true,operationId:firstVersion,preauthCredential:csrf,publicKey:{
+ challenge:csrf,rpId:"localhost",timeout:120000,userVerification:"required",allowCredentials:[{type:"public-key",id:"A".repeat(43)}]
+}};
+test("privileged sign-in binds browser proof to fixed endpoints and confirms server profile",async()=>{
+ const f=fixture({getAssertion:async options=>{assert.equal(options.userVerification,"required");return {id:"synthetic-proof"};}});
+ await f.controller.restore();
+ f.reply(path=>json(path.endsWith("/begin")?challenge:privilege));
+ const result=await f.controller.signInPrivileged(credentials);
+ assert.equal(result.confirmed,true);assert.equal(f.controller.getSnapshot().profile.role,"admin");
+ assert.deepEqual(f.calls.map(c=>c.path),["/api/tenant/auth/me","/api/tenant/auth/privileged/begin","/api/tenant/auth/privileged/complete","/api/tenant/auth/me"]);
+ const complete=f.calls[2].options;
+ assert.equal(complete.headers.get("Authorization"),null);assert.equal(complete.headers.get("X-FMR-Request"),"1");
+ assert.deepEqual(JSON.parse(complete.body),{operationId:firstVersion,preauthCredential:csrf,response:{id:"synthetic-proof"}});
+ assert.equal(Object.hasOwn(f.controller.getSnapshot(),"preauthCredential"),false);
+});
+test("malformed privileged challenge is rejected without invoking browser or completion",async()=>{
+ let called=false;const f=fixture({getAssertion:async()=>{called=true;throw Error("unexpected");}});
+ await f.controller.restore();f.reply(()=>json({...challenge,publicKey:{...challenge.publicKey,rpId:"foreign.example"}}));
+ await assert.rejects(f.controller.signInPrivileged(credentials),err("PRIVILEGED_ASSERTION_UNCONFIRMED"));
+ assert.equal(called,false);assert.equal(f.calls.length,2);assert.equal(f.controller.getSnapshot().profile,null);
+});
+test("privileged sign-in does not silently rotate existing session or accept Driver outcome",async()=>{
+ const f=fixture();f.reply(()=>json(auth));await f.controller.restore();
+ await assert.rejects(f.controller.signInPrivileged(credentials),err("SESSION_REVALIDATION_REQUIRED"));assert.equal(f.calls.length,1);
+ const g=fixture({getAssertion:async()=>({id:"synthetic-proof"})});await g.controller.restore();
+ g.reply(path=>json(path.endsWith("/begin")?challenge:next));
+ await assert.rejects(g.controller.signInPrivileged(credentials),err("LOGIN_UNCONFIRMED"));
+ assert.equal(g.controller.getSnapshot().status,"login-unconfirmed");assert.equal(g.calls.length,3);
+});
+test("privileged cancellation and invalidation never submit a stale challenge",async()=>{
+ const f=fixture({getAssertion:async()=>{throw Error("cancelled");}});await f.controller.restore();f.reply(()=>json(challenge));
+ await assert.rejects(f.controller.signInPrivileged(credentials),err("PRIVILEGED_ASSERTION_UNCONFIRMED"));
+ assert.equal(f.calls.length,2);assert.equal(f.controller.getSnapshot().status,"anonymous");
+ let release,started;const ready=new Promise(ok=>{started=ok;});
+ const g=fixture({getAssertion:()=>{started();return new Promise(ok=>{release=ok;});}});
+ await g.controller.restore();g.reply(()=>json(challenge));
+ const signing=g.controller.signInPrivileged(credentials);await ready;g.controller.invalidate();release({id:"synthetic"});
+ await assert.rejects(signing,err("STALE_RESPONSE"));assert.equal(g.calls.length,2);
+});
+test("logout revocation sends exact version and CSRF then independently confirms anonymous",async()=>{
+ const f=fixture();f.reply(()=>json(auth));const before=await f.controller.restore();
+ f.reply(path=>path.endsWith("/logout")?new Response(null,{status:204}):json({code:"SESSION_INVALID"},401));
+ const pending=f.controller.signOut();assert.equal(f.controller.getSnapshot().status,"signing-out");assert.equal(f.controller.getSnapshot().profile,null);
+ assert.equal((await pending).confirmed,true);assert.equal(f.controller.isCurrent(before.generation),false);
+ assert.equal(f.calls[1].options.headers.get("X-FMR-Session-Version"),firstVersion);assert.equal(f.calls[1].options.headers.get("X-FMR-CSRF"),csrf);
+ assert.equal(f.controller.getSnapshot().status,"anonymous");
+});
+test("unconfirmed logout never silently reopens protected UI or retries",async()=>{
+ const f=fixture();f.reply(()=>json(auth));await f.controller.restore();
+ f.reply(path=>path.endsWith("/logout")?new Response(null,{status:204}):json(next));
+ await assert.rejects(f.controller.signOut(),err("LOGOUT_UNCONFIRMED"));
+ assert.equal(f.controller.getSnapshot().status,"logout-unconfirmed");assert.equal(f.controller.getSnapshot().profile,null);
+ await f.controller.restore();assert.equal(f.calls.length,3);
+ await assert.rejects(f.controller.requestBusiness({path:"/api/tenant/employees"}),err("SESSION_REQUIRED"));
+});
+test("recovery stays anonymous and never exposes a token or account eligibility",async()=>{
+ const f=fixture();await f.controller.restore();
+ f.reply(()=>json({success:true,message:"If eligible, instructions will be sent."},202));
+ const result=await f.controller.requestRecovery({email:credentials.email});
+ assert.equal(result.status,202);assert.equal(Object.hasOwn(result,"data"),false);
+ assert.equal(f.controller.getSnapshot().status,"anonymous");
+ assert.equal(f.calls[1].path,"/api/tenant/auth/recovery/request");assert.equal(f.calls[1].options.headers.get("X-FMR-Request"),"1");
+ f.reply(()=>json({success:true,message:"Unexpected",token:csrf},202));
+ await assert.rejects(f.controller.requestRecovery({email:credentials.email}),err("RECOVERY_UNCONFIRMED"));
+});
+test("password reset verifies anonymous state and sends token only in body; uncertain outcome locks",async()=>{
+ const f=fixture();await f.controller.restore();
+ f.reply(path=>path.endsWith("/consume")?new Response(null,{status:204}):json({code:"SESSION_INVALID"},401));
+ assert.equal((await f.controller.resetPassword({token:csrf,newPassword:"synthetic reset password"})).confirmed,true);
+ assert.equal(f.calls[1].path,"/api/tenant/auth/recovery/consume");
+ assert.deepEqual(JSON.parse(f.calls[1].options.body),{token:csrf,newPassword:"synthetic reset password"});
+ assert.equal(f.controller.getSnapshot().status,"anonymous");
+ f.reply(path=>path.endsWith("/consume")?new Response(null,{status:204}):json(next));
+ await assert.rejects(f.controller.resetPassword({token:csrf,newPassword:"synthetic reset password"}),err("RECOVERY_UNCONFIRMED"));
+ assert.equal(f.controller.getSnapshot().status,"locked");
 });

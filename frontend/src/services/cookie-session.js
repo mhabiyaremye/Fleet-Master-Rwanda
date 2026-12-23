@@ -40,13 +40,38 @@ function sameAuthority(a,b){
    ["role","organizationId","membershipId","employeeId"].every(k=>a.profile[k]===b.profile[k]);
 }
 
+// Disposable localhost WebAuthn contract. No bearer-token or fallback login.
+const validCredentialId=value=>typeof value==="string"&&/^[A-Za-z0-9_-]{22,1024}$/.test(value);
+const bytes=value=>Uint8Array.from(atob(value.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(value.length/4)*4,"=")),c=>c.charCodeAt(0));
+const encode=value=>btoa(String.fromCharCode(...new Uint8Array(value))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+function validateAttempt(value){
+ if(!exactKeys(value,["success","operationId","preauthCredential","publicKey"])||value.success!==true||
+   typeof value.operationId!=="string"||!UUID.test(value.operationId)||typeof value.preauthCredential!=="string"||!CSRF.test(value.preauthCredential))fail("AUTH_CONTRACT_MISMATCH");
+ const p=value.publicKey;
+ if(!exactKeys(p,["challenge","rpId","timeout","userVerification","allowCredentials"])||
+   typeof p.challenge!=="string"||!CSRF.test(p.challenge)||p.rpId!=="localhost"||p.timeout!==120000||
+   p.userVerification!=="required"||!Array.isArray(p.allowCredentials)||p.allowCredentials.length!==1||
+   !exactKeys(p.allowCredentials[0],["type","id"])||p.allowCredentials[0].type!=="public-key"||!validCredentialId(p.allowCredentials[0].id))
+  fail("AUTH_CONTRACT_MISMATCH");
+ return {operationId:value.operationId,preauthCredential:value.preauthCredential,publicKey:{...p,allowCredentials:p.allowCredentials.map(x=>({...x}))}};
+}
+async function browserAssertion(options,signal){
+ if(globalThis.isSecureContext!==true||typeof globalThis.navigator?.credentials?.get!=="function")fail("AUTHENTICATOR_UNAVAILABLE");
+ const publicKey={...options,challenge:bytes(options.challenge),allowCredentials:options.allowCredentials.map(x=>({...x,id:bytes(x.id)}))};
+ const credential=await globalThis.navigator.credentials.get({publicKey,signal});
+ if(!credential||credential.type!=="public-key"||!credential.response)fail("ASSERTION_UNAVAILABLE");
+ const r=credential.response;
+ return {id:credential.id,rawId:encode(credential.rawId),type:credential.type,clientExtensionResults:credential.getClientExtensionResults(),
+  response:{clientDataJSON:encode(r.clientDataJSON),authenticatorData:encode(r.authenticatorData),signature:encode(r.signature),userHandle:r.userHandle?encode(r.userHandle):null}};
+}
+
 /** Inactive, per-browser-app controller for server profile restoration and
  * protected requests. Public snapshots omit CSRF and transport proof. Nothing
  * is persisted. Sign-in is serialized within this controller and confirmed
- * by /me. Cross-tab cookie mutation serialization and logout remain gates.
+ * by /me. Cross-tab cookie mutation serialization and UI mounting remain gates.
  * Consumers must check isCurrent immediately before applying business data. */
-export function createCookieSessionController({mode,fetchImpl}={}){
- if(!["tenant","legacy"].includes(mode))fail("INVALID_CLIENT_CONFIGURATION");
+export function createCookieSessionController({mode,fetchImpl,getAssertion=browserAssertion}={}){
+ if(!["tenant","legacy"].includes(mode)||typeof getAssertion!=="function")fail("INVALID_CLIENT_CONFIGURATION");
  let generation=0,abort=new AbortController(),proof=null,anchor=null,flight=null,mutation=null;
  let view=Object.freeze({status:"initial",generation,profile:null,expiresAt:null,lastActivityAt:null,effectiveExpiryAt:null});
  const listeners=new Set();
@@ -82,7 +107,7 @@ export function createCookieSessionController({mode,fetchImpl}={}){
  function restore({explicit=false}={}){
   if(mutation)return Promise.resolve(view);
   if(flight&&flight.generation===generation)return flight.promise;
-  if(["locked","session-changed","login-unconfirmed"].includes(view.status)&&explicit!==true)return Promise.resolve(view);
+  if(["locked","session-changed","login-unconfirmed","logout-unconfirmed"].includes(view.status)&&explicit!==true)return Promise.resolve(view);
   const before=anchor;
   // Publish checking with no profile/proof before networking. Capture generation
   // before notifying; reentrant invalidation must not start a stale request.
@@ -179,6 +204,125 @@ export function createCookieSessionController({mode,fetchImpl}={}){
    }finally{json.password="";}
   },previous);
  }
+ async function signInPrivileged(input){
+  if(mutation||flight)fail("AUTH_OPERATION_BUSY");
+  if(mode!=="tenant")fail("PRIVILEGED_LOGIN_UNAVAILABLE");
+  if(!exactKeys(input,["email","password","organizationId"])||!inputText(input.email,254)||
+    !inputText(input.password,1024)||!validId(input.organizationId))fail("INVALID_LOGIN_INPUT");
+  // Fresh privileged candidate only. Rotation needs its own HTTP contract.
+  if(view.status!=="anonymous")fail("SESSION_REVALIDATION_REQUIRED");
+  const json={email:input.email,password:input.password,organizationId:input.organizationId};
+  return beginMutation("signing-in",async expected=>{
+   let attempt=null,completionSent=false;
+   try{
+    const started=await client.request("privilegedBegin",{json});json.password="";
+    if(generation!==expected||started.generation!==expected)fail("STALE_RESPONSE");
+    if(!started.ok){
+     advance([400,401,429].includes(started.status)?"anonymous":"locked");
+     return resultSummary(started,{confirmed:false});
+    }
+    if(started.status!==200)fail("AUTH_CONTRACT_MISMATCH");
+    attempt=validateAttempt(started.data);
+    const assertion=await getAssertion(attempt.publicKey,abort.signal);
+    if(generation!==expected)fail("STALE_RESPONSE");
+    if(!record(assertion))fail("ASSERTION_UNAVAILABLE");
+    completionSent=true;
+    const result=await client.request("privilegedComplete",{json:{operationId:attempt.operationId,preauthCredential:attempt.preauthCredential,response:assertion}});
+    attempt.preauthCredential="";
+    if(generation!==expected||result.generation!==expected)fail("STALE_RESPONSE");
+    if(!result.ok){
+     advance([400,401,429].includes(result.status)?"anonymous":"login-unconfirmed");
+     return resultSummary(result,{confirmed:false});
+    }
+    if(result.status!==200)fail("AUTH_CONTRACT_MISMATCH");
+    const issued=validateProfileResponse(mode,result.data);
+    if(issued.profile.role==="Driver"||issued.profile.organizationId!==json.organizationId)fail("AUTH_CONTRACT_MISMATCH");
+    const check=await client.request("me");
+    if(generation!==expected||check.generation!==expected)fail("STALE_RESPONSE");
+    if(!check.ok||check.status!==200)fail("LOGIN_UNCONFIRMED");
+    const confirmed=validateProfileResponse(mode,check.data);
+    if(!sameAuthority(issued,confirmed)||issued.expiresAt!==confirmed.expiresAt)fail("LOGIN_UNCONFIRMED");
+    anchor=confirmed;advance("authenticated",confirmed);
+    if(!isCurrent(expected+1))fail("STALE_RESPONSE");
+    return resultSummary(result,{confirmed:true,generation:expected+1});
+   }catch(error){
+    if(generation===expected)advance(completionSent?"login-unconfirmed":"anonymous");
+    if(error instanceof CookieApiError&&error.code==="STALE_RESPONSE")throw error;
+    fail(completionSent?"LOGIN_UNCONFIRMED":"PRIVILEGED_ASSERTION_UNCONFIRMED");
+   }finally{json.password="";if(attempt)attempt.preauthCredential="";}
+  });
+ }
+ async function signOut(){
+  if(mutation||flight)fail("AUTH_OPERATION_BUSY");
+  if(view.status!=="authenticated"||!proof)fail("SESSION_REQUIRED");
+  const previous=proof;
+  return beginMutation("signing-out",async expected=>{
+   try{
+    const result=await client.request("logout");
+    if(generation!==expected||result.generation!==expected)fail("STALE_RESPONSE");
+    if(!result.ok||result.status!==204)fail("LOGOUT_UNCONFIRMED");
+    // HTTP success alone is insufficient to confirm cookie state. Never
+    // silently adopt a newer cookie installed by another browser tab.
+    const check=await client.request("me");
+    if(generation!==expected||check.generation!==expected)fail("STALE_RESPONSE");
+    if(check.status!==401)fail("LOGOUT_UNCONFIRMED");
+    anchor=null;advance("anonymous");
+    return resultSummary(result,{confirmed:true});
+   }catch(error){
+    if(generation===expected)advance("logout-unconfirmed");
+    if(error instanceof CookieApiError&&error.code==="STALE_RESPONSE")throw error;
+    fail("LOGOUT_UNCONFIRMED");
+   }
+  },previous);
+ }
+ async function requestRecovery(input){
+  if(mutation||flight)fail("AUTH_OPERATION_BUSY");
+  if(mode!=="tenant")fail("RECOVERY_UNAVAILABLE");
+  if(view.status!=="anonymous")fail("SESSION_REVALIDATION_REQUIRED");
+  if(!exactKeys(input,["email"])||!inputText(input.email,254))fail("INVALID_RECOVERY_INPUT");
+  return beginMutation("recovering",async expected=>{
+   try{
+    const result=await client.request("recover",{json:{email:input.email}});
+    if(generation!==expected||result.generation!==expected)fail("STALE_RESPONSE");
+    if(result.ok&&(result.status!==202||!exactKeys(result.data,["success","message"])||
+      result.data.success!==true||typeof result.data.message!=="string"||result.data.message.length>256))fail("AUTH_CONTRACT_MISMATCH");
+    if(!result.ok&&![400,429].includes(result.status))fail("RECOVERY_UNCONFIRMED");
+    advance("anonymous");
+    return resultSummary(result);
+   }catch(error){
+    if(generation===expected)advance("anonymous");
+    if(error instanceof CookieApiError&&error.code==="STALE_RESPONSE")throw error;
+    fail("RECOVERY_UNCONFIRMED");
+   }
+  });
+ }
+ async function resetPassword(input){
+  if(mutation||flight)fail("AUTH_OPERATION_BUSY");
+  if(mode!=="tenant")fail("RECOVERY_UNAVAILABLE");
+  if(view.status!=="anonymous")fail("SESSION_REVALIDATION_REQUIRED");
+  if(!exactKeys(input,["token","newPassword"])||typeof input.token!=="string"||!CSRF.test(input.token)||
+    !inputText(input.newPassword,1024))fail("INVALID_RECOVERY_INPUT");
+  const json={token:input.token,newPassword:input.newPassword};
+  return beginMutation("resetting-password",async expected=>{
+   try{
+    const result=await client.request("consumeRecovery",{json});
+    if(generation!==expected||result.generation!==expected)fail("STALE_RESPONSE");
+    if(!result.ok){
+     if(![400,429].includes(result.status))fail("RECOVERY_UNCONFIRMED");
+     advance("anonymous");return resultSummary(result,{confirmed:false});
+    }
+    if(result.status!==204)fail("AUTH_CONTRACT_MISMATCH");
+    const check=await client.request("me");
+    if(generation!==expected||check.generation!==expected)fail("STALE_RESPONSE");
+    if(check.status!==401)fail("RECOVERY_UNCONFIRMED");
+    anchor=null;advance("anonymous");return resultSummary(result,{confirmed:true});
+   }catch(error){
+    if(generation===expected)advance("locked");
+    if(error instanceof CookieApiError&&error.code==="STALE_RESPONSE")throw error;
+    fail("RECOVERY_UNCONFIRMED");
+   }finally{json.token="";json.newPassword="";}
+  });
+ }
  async function register(input){
   if(mutation||flight)fail("AUTH_OPERATION_BUSY");
   if(mode!=="legacy")fail("REGISTRATION_UNAVAILABLE");
@@ -223,5 +367,5 @@ export function createCookieSessionController({mode,fetchImpl}={}){
   }
   return result;
  }
- return Object.freeze({getSnapshot,subscribe,isCurrent,restore,invalidate,signIn,register,requestBusiness});
+ return Object.freeze({getSnapshot,subscribe,isCurrent,restore,invalidate,signIn,signInPrivileged,signOut,requestRecovery,resetPassword,register,requestBusiness});
 }

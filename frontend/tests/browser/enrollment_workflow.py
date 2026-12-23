@@ -80,6 +80,12 @@ def run():
               if((await fetch(api+'/employees',{headers:{'X-FMR-Session-Version':'00000000-0000-0000-0000-000000000001'}})).status!==409)throw Error('candidate version');
               if((await jsonPost(authApi+'/privileged/complete',proof)).status!==409)throw Error('candidate repeat cookie');
               if((await jsonPost(authApi+'/logout',{},headers)).status!==403)throw Error('candidate csrf');
+              const {createCookieSessionController}=await import('/fixture-ui/cookie-session.js');
+              const controller=createCookieSessionController({mode:'tenant'});
+              const restored=await controller.restore();
+              if(restored.status!=='authenticated'||restored.profile.membershipId!==candidate.member||restored.csrfToken||restored.sessionVersion)throw Error('controller bootstrap');
+              const viaController=await controller.requestBusiness({path:api+'/employees'});
+              if(!viaController.ok||viaController.data.employees[0].membership_id!==candidate.member||!controller.isCurrent(viaController.generation))throw Error('controller directory');
               if(localStorage.length||sessionStorage.length)throw Error('candidate storage');
               done({ok:true});return;
             }
@@ -121,8 +127,8 @@ def run():
             cookie=app_cookies[0]
             assert cookie.get("secure") is True and cookie.get("httpOnly") is True
             assert cookie.get("sameSite")=="Lax" and cookie.get("path")=="/"
-            result=command("/execute/async",{"args":[f["candidate"]["driver"]],"script":"""
-              const driver=arguments[0],done=arguments[arguments.length-1],api='/api/tenant',auth=api+'/auth';
+            result=command("/execute/async",{"args":[f["candidate"]["driver"],f["candidate"]["admin"],f["candidate"]["member"]],"script":"""
+              const driver=arguments[0],admin=arguments[1],member=arguments[2],done=arguments[arguments.length-1],api='/api/tenant',auth=api+'/auth';
               const post=(path,body,headers={})=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-FMR-Request':'1',...headers},body:JSON.stringify(body)});
               async function logout(){
                 const me=await fetch(auth+'/me');
@@ -134,13 +140,23 @@ def run():
               }
               (async()=>{
                 await logout();
-                const login=await post(auth+'/login',driver);
-                if(login.status!==200)throw Error('driver login '+login.status);
-                const session=await login.json();
-                if(session.profile.role!=='Driver'||session.credential||session.token)throw Error('driver projection');
-                const h={'X-FMR-Session-Version':session.sessionVersion};
-                if((await fetch(api+'/trips',{headers:h})).status!==200||(await fetch(api+'/employees',{headers:h})).status!==403)throw Error('driver role boundary');
-                await logout();
+                const {createCookieSessionController}=await import('/fixture-ui/cookie-session.js');
+                const controller=createCookieSessionController({mode:'tenant'});
+                if((await controller.restore()).status!=='anonymous')throw Error('controller anonymous');
+                // A second genuine assertion uses the actual controller's
+                // WebAuthn browser adapter rather than the raw test fetch path.
+                const privileged=await controller.signInPrivileged(admin);
+                if(!privileged.confirmed||controller.getSnapshot().profile.membershipId!==member)throw Error('controller privileged login '+privileged.status);
+                const employees=await controller.requestBusiness({path:api+'/employees'});
+                if(!employees.ok||employees.data.employees[0].membership_id!==member)throw Error('controller privileged access');
+                if(!(await controller.signOut()).confirmed)throw Error('controller privileged logout');
+                const login=await controller.signIn(driver);
+                if(!login.confirmed||controller.getSnapshot().profile.role!=='Driver')throw Error('controller driver login '+login.status);
+                const allowed=await controller.requestBusiness({path:api+'/trips'});
+                const denied=await controller.requestBusiness({path:api+'/employees'});
+                if(!allowed.ok||denied.status!==403)throw Error('driver role boundary');
+                if(!(await controller.signOut()).confirmed||controller.getSnapshot().status!=='anonymous')throw Error('controller logout');
+                if((await fetch(auth+'/me')).status!==401)throw Error('controller revoked session');
                 done({ok:true});
               })().catch(e=>done({ok:false,stage:e.message.slice(0,80)}));
             """})

@@ -286,3 +286,30 @@ exit claim; exact-head CI required.
 The historical development roadmap references the existing REPO-01
 governance draft PR #123 as the owner-supplied product sequencing source;
 do not maintain a competing governance track within the auth candidate.
+
+### C5.3D/E qualified evidence
+Head `b546e9665804ed0dff61d0d94c9fc29af6034352`: Backend CI #611
+(51328108527) and Frontend CI #591 (51328108614) both passed. Independently
+inspected raw logs: 938/938 regression tests, 53 negative-control executions,
+27 C4 and 24 C5 distinct markers, 36 tenant responsive checks and frontend
+Chromium responsive success. Actual new recovery revocation, browser assertion
+to actual protected application and recovery KDF reauthentication markers
+were present. PR #151 comment 7992060179 records the evidence.
+
+## C5.3F — inactive frontend cookie controller integration
+Extend the existing same-origin client/controller, not the active bearer
+workspace: fresh privileged begin/complete, native WebAuthn public-key
+assertion, projected profile and independent /me confirmation; confirmed
+logout with post-logout /me denial; recovery request and consume with no
+profile/token adoption. Session generation invalidates stale work and
+unconfirmed mutations keep protected UI locked. Preserve the original
+legacy registration, login and transport tests.
+
+The disposable Chromium harness serves the exact controller modules and
+must now perform a second real privileged assertion via their native
+browser adapter, then actual protected employee access, logout, recovered
+Driver sign-in, role denial and logout. Persisted session revocations are
+independently checked. Full product App/TenantWorkspace migration, cross-tab
+mutation coordination, privileged rotation and registration/definer routes
+remain separate gates; no hosted or product UI activation. Exact-head CI
+required; B5 NO-GO unchanged.

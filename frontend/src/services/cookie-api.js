@@ -9,7 +9,7 @@ const legacyRoots=new Set(["vehicles","fuel-planning","accounts","approval","rej
 const tenantRoots=new Set(["vehicles","drivers","employees","trips","maintenance","fuel-budgets","documents","message-contacts","messages"]);
 const authPaths={
  legacy:{login:"/login",me:"/auth/me",logout:"/logout",register:"/register",clearStale:"/session/clear-stale"},
- tenant:{login:"/api/tenant/auth/login",me:"/api/tenant/auth/me",logout:"/api/tenant/auth/logout",clearStale:"/api/tenant/auth/session/clear-stale"}
+ tenant:{login:"/api/tenant/auth/login",me:"/api/tenant/auth/me",logout:"/api/tenant/auth/logout",clearStale:"/api/tenant/auth/session/clear-stale",privilegedBegin:"/api/tenant/auth/privileged/begin",privilegedComplete:"/api/tenant/auth/privileged/complete",recover:"/api/tenant/auth/recovery/request",consumeRecovery:"/api/tenant/auth/recovery/consume"}
 };
 const optionKeys=new Set(["path","method","json","file","responseType","signal"]);
 export class CookieApiError extends Error {
@@ -114,14 +114,15 @@ export function createCookieApiClient({mode,getContext,fetchImpl=globalThis.fetc
   const endpoint=business?businessPath(mode,path):authPaths[mode][operation];
   const method=business?(providedMethod??"GET"):operation==="me"?"GET":"POST";
   if(!methods.has(method)||(!business&&(path!==undefined||providedMethod!==undefined)))reject("INVALID_REQUEST_OPTIONS");
-  const type=responseType??(method==="HEAD"||operation==="logout"||operation==="clearStale"?"empty":"json");
+  const type=responseType??(method==="HEAD"||operation==="logout"||operation==="clearStale"||operation==="consumeRecovery"?"empty":"json");
   if(!["json","blob","empty"].includes(type)||(!business&&responseType!==undefined)||
      (type==="blob"&&(!business||method!=="GET"||!filePath(endpoint)))||
      (method==="HEAD"&&type!=="empty")||
      (signal!==undefined&&!(signal instanceof AbortSignal)))reject("INVALID_REQUEST_OPTIONS");
   if((business||operation==="logout")&&context.sessionVersion===null)reject("SESSION_REQUIRED");
   if((safe.has(method)||operation==="logout"||operation==="clearStale")&&(json!==undefined||file!==undefined))reject("INVALID_REQUEST_BODY");
-  if((operation==="login"||operation==="register")&&json===undefined)reject("INVALID_REQUEST_BODY");
+  if(["login","register","privilegedBegin","privilegedComplete","recover","consumeRecovery"].includes(operation)&&json===undefined)reject("INVALID_REQUEST_BODY");
+  if(["privilegedBegin","privilegedComplete"].includes(operation)&&context.sessionVersion!==null)reject("SESSION_REVALIDATION_REQUIRED");
   if(json!==undefined&&file!==undefined)reject("INVALID_REQUEST_BODY");
   const headers=new Headers({Accept:type==="blob"?"application/pdf, image/jpeg, image/png":"application/json"});
   if(!safe.has(method))headers.set("X-FMR-Request","1");
@@ -147,7 +148,7 @@ export function createCookieApiClient({mode,getContext,fetchImpl=globalThis.fetc
    checkCurrent();
    const decoded=await decode(response,type);
    checkCurrent();
-   if(response.ok&&(operation==="login"||operation==="me")){
+   if(response.ok&&(operation==="login"||operation==="me"||operation==="privilegedComplete")){
     // Never silently accept a legacy bearer response from an unpaired server.
     if(!decoded||Object.hasOwn(decoded,"token")||Object.hasOwn(decoded,"accessToken")||
        decoded.success!==true||typeof decoded.sessionVersion!=="string"||!UUID.test(decoded.sessionVersion)||
