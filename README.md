@@ -6,6 +6,12 @@ The intended customers include hotels, NGOs, logistics companies and other organ
 
 > **Project status:** Development and protected staging. The application is not yet approved for production customer data. The initial customer pilot is targeted for January 2027, subject to security, tenant isolation, reliability and privacy release gates.
 
+## Current engineering checkpoint — 15 December 2026
+
+The current verified master is `b5bf022a8ef3ea6cb64cd0c0eddbcd280c8f61ce` (backend [CI](https://github.com/mhabiyaremye/Fleet-Master-Rwanda/actions/runs/49484519966), frontend [CI](https://github.com/mhabiyaremye/Fleet-Master-Rwanda/actions/runs/49484520021)). The reconciled baseline is 879 regression tests (619 backend and 260 frontend), 53 mandatory negative controls and 36 tenant responsive checks. PR [#122](https://github.com/mhabiyaremye/Fleet-Master-Rwanda/pull/122) is a separately verified, unmerged dependency-adoption candidate; do not treat it as master or a deployed release.
+
+Read the [repository governance and release readiness checkpoint](docs/REPOSITORY_GOVERNANCE.md) for current progress, priority gates, branch lifecycle and engineering SOPs. Older dated snapshots below and in historical records must not be interpreted as current release evidence. Production, hosted activation and B5 remain NO-GO.
+
 ## Ownership
 
 © 2026 Habiyaremye Mustakim. All rights reserved. Fleet Master Rwanda is intended as proprietary software. See [COPYRIGHT.md](COPYRIGHT.md) and [LICENSE](LICENSE) for the declared ownership, rights reservation, third-party license exceptions and developer review policy.
@@ -35,8 +41,8 @@ Start with the [Engineering & product handbook](docs/ENGINEERING_HANDBOOK.md) fo
 
 | Area | Current state |
 | --- | --- |
-| Authentication | Login, JWT-based authentication and database-backed session validation; login throttling and password recovery remain outstanding. |
-| Account administration | Account registration, approval, rejection, deactivation and reactivation; initial administrator bootstrap. |
+| Authentication | Legacy JWT compatibility; opaque cookie sessions, CSRF, shared login admission, recovery and MFA foundations have passed isolated CI. Live MFA activation and hosted acceptance remain blocked. |
+| Account administration | Registration, membership approval/rejection, deactivation/reactivation, employee directory/details, administrator overview and audit/history workflows verified in disposable CI; hosted acceptance pending. |
 | Vehicles | Vehicle registration, availability and driver assignment management. |
 | Assignment history | Transactional assignment and unassignment with database integrity constraints. |
 | Maintenance | Initiation, updates, completion and return-to-service workflows with transactional integrity. |
@@ -180,7 +186,7 @@ The frontend uses `frontend/.env.example`. Leave `VITE_API_BASE_URL` empty for t
 
 ## Database management
 
-The authoritative migration directory is `backend/database/migrations/`. The verified staging database has these migrations:
+The authoritative migration directory is `backend/database/migrations/`. Historical staging evidence recorded these migrations (not the complete current repository migration inventory; current hosted schema identity remains unverified):
 
 | Migration | Purpose |
 | --- | --- |

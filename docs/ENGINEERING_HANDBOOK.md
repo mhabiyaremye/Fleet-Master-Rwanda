@@ -1,4 +1,7 @@
 # Fleet Master Rwanda
+
+> **2026-12-15 progress checkpoint:** See [REPO-01 governance and release readiness](REPOSITORY_GOVERNANCE.md) for current evidence and priority sequence. The dated baseline below is historical; do not interpret its outstanding items as current status without reconciliation. ADM-06A/B/C/D.1/D.2A have CI evidence, but hosted release remains blocked. PR #122 remains a separate dependency-adoption candidate until reviewed and merged. B5 NO-GO.
+
 ## Engineering & product handbook
 **Version:** 1.0 — proposed for owner review  
 **Date:** 8 December 2026  

@@ -1,5 +1,8 @@
 # Fleet Master Rwanda — authoritative engineering master plan
 
+> **23 December 2026 controlling product sequence:** Follow the [owner-supplied Phases 0–8 roadmap, current disposition and evidence](REPOSITORY_GOVERNANCE.md#owner-supplied-product-roadmap--phases-08). Phase 1 authentication is the immediate implementation priority; Phase 0 governance approval remains open. The dated engineering sequences below remain historical requirements and traceability, not competing phase numbers or current acceptance status. Preserve every applicable security and release gate, including B5 NO-GO.
+
+
 Date: 2026-12-03. Inspected baseline: master 34686c8e1359508f339539a78744733cb6165bf1. PR 23 subsequently merged 430ac2d1862ac82ba9a6ed3a729402bd74acac81 (security gate documentation). This plan supersedes the delivery priorities of DEVELOPMENT_ROADMAP.md and FRONTEND_PRODUCT_ROADMAP_2026-12-02.md; those remain historical evidence. January 2027 is a conditional pilot target, not a deadline that overrides safety.
 
 ## Product goal and scope
