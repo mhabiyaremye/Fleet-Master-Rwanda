@@ -3,7 +3,7 @@
 const {createHash,randomBytes,randomUUID}=require("node:crypto");
 const bcrypt=require("bcryptjs");
 const {admissionIntegrationAllowed,createAdmission,trustedDirectSourceIp}=require("./shared-auth-admission.mts");
-const {generateSessionCredential,isSessionCredential}=require("./session-credential.js");
+const {generateSessionCredential,isSessionCredential,digestSessionCredential}=require("./session-credential.js");
 const enabled=()=>admissionIntegrationAllowed(process.env)&&process.env.RUN_ADM06D1_INTEGRATION==="1"&&process.env.RUN_ADM06D2C2_INTEGRATION==="1"&&process.env.TENANT_ONLY_MODE==="true";
 const digest=(purpose,value)=>createHash("sha256").update("fmr-preauth-v1:"+purpose+"\0","ascii").update(value,"ascii").digest();
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -51,8 +51,15 @@ async function createPreauthService({issuerPool,claimPool,admissionPool,admissio
   }catch{destroy=true;if(begun)try{await c.query("ROLLBACK");}catch{}throw Error("Preauth unavailable");}
   finally{if(c)c.release(destroy);}
  }
- async function begin(input,req){
+ async function begin(input,req,priorSession=null){
   if(!enabled()||!input)return denied();
+  // Optional prior context is a separate trusted internal argument, not body
+  // identity. It is validated and bound durably during issuance.
+  if(priorSession!==null&&(process.env.RUN_ADM06D2C4_INTEGRATION!=="1"||
+   typeof priorSession!=="object"||Array.isArray(priorSession)||
+   Object.keys(priorSession).length!==2||!Object.hasOwn(priorSession,"credential")||!Object.hasOwn(priorSession,"version")||
+   !isSessionCredential(priorSession.credential)||typeof priorSession.version!=="string"||!uuid.test(priorSession.version)))return denied();
+  const prior=priorSession===null?null:[digestSessionCredential(priorSession.credential),priorSession.version];
   const rawEmail=input.email,password=input.password,organizationId=input.organizationId;
   if(typeof rawEmail!=="string"||Buffer.byteLength(rawEmail,"utf8")>254||
     typeof password!=="string"||Buffer.byteLength(password,"utf8")<1||Buffer.byteLength(password,"utf8")>72||
@@ -69,7 +76,9 @@ async function createPreauthService({issuerPool,claimPool,admissionPool,admissio
    const match=await bcrypt.compare(password,valid?row.password_hash:dummy);
    if(valid&&match){
     const token=generateSessionCredential(),challenge=generateSessionCredential(),operationId=randomUUID();
-    const issued=await execute("SELECT * FROM fmr_mfa.issue_preauth($1,$2,$3,$4,$5,$6,$7,$8)",[row.user_id,organizationId,row.account_generation,row.password_hash,operationId,digest("token",token),digest("challenge",challenge),row.snapshot_at]);
+    const issueArgs=[row.user_id,organizationId,row.account_generation,row.password_hash,operationId,digest("token",token),digest("challenge",challenge),row.snapshot_at];
+    const issued=prior===null?await execute("SELECT * FROM fmr_mfa.issue_preauth($1,$2,$3,$4,$5,$6,$7,$8)",issueArgs):
+     await execute("SELECT * FROM fmr_mfa.issue_rotation_preauth($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",[...issueArgs,...prior]);
     if(issued){
      if(!credentialId(issued.credential_id))throw Error("Invalid credential snapshot");
      result=Object.freeze({status:200,preauthCredential:token,operationId,publicKey:Object.freeze({challenge,rpId:"localhost",timeout:120000,userVerification:"required",allowCredentials:[{type:"public-key",id:issued.credential_id.toString("base64url")} ]})});
