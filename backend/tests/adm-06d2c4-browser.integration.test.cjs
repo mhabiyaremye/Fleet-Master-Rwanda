@@ -95,15 +95,40 @@ async function interruptAuthenticationWorker(input) {
     }
   }
 }
+// Explicit test-only reset between two process-loss fixture groups. Each ID
+// was observed after a confirmed SIGKILL and verified database outcome.
+// This is not a runtime lease reclamation mechanism.
+async function resetTerminatedFixtureLeases(ids) {
+ assert.equal(ids.length,2);
+ assert.equal(new Set(ids).size,2);
+ const admission=createAdmissionIntegrationPool();
+ let client;
+ try {
+  client=await admission.connect();
+  await client.query("BEGIN");
+  assert.equal((await client.query("SELECT singleton FROM fmr_auth_admission.guard WHERE singleton=true FOR UPDATE")).rowCount,1);
+  const actual=(await client.query("SELECT lease_id FROM fmr_auth_admission.leases")).rows.map(r=>r.lease_id);
+  assert.deepEqual(actual.sort(),[...ids].sort());
+  const removed=await client.query("DELETE FROM fmr_auth_admission.leases WHERE lease_id=ANY($1::uuid[])",[ids]);
+  assert.equal(removed.rowCount,2);
+  assert.equal((await client.query("SELECT count(*)::int n FROM fmr_auth_admission.leases")).rows[0].n,0);
+  assert.equal((await client.query("COMMIT")).command,"COMMIT");
+ } catch(error) {
+  if(client)try{await client.query("ROLLBACK");}catch{}
+  throw error;
+ } finally {
+  if(client)client.release(true);
+  await admission.end();
+ }
+}
 async function exercise(mode, processState = null){
- const processLoss = mode === "process-before" ||
-                     mode === "process-after";
+ const processLoss=mode.startsWith("process-");
  const owner=pool("fleet_master_ci","ci_only_app_password"),probe=pool("fleet_master_mfa_probe","ci_only_mfa_probe");
  const issuer=pool("fleet_master_preauth_issuer_ci","ci_only_preauth_issuer"),claim=pool("fleet_master_preauth_claim_ci","ci_only_preauth_claim");
  const finalizer=pool("fleet_master_preauth_final_ci","ci_only_preauth_final"),recon=pool("fleet_master_preauth_recon_ci","ci_only_preauth_recon"),admission=createAdmissionIntegrationPool();
  const dir=mkdtempSync(join(tmpdir(),"fmr-completion-"));
- let server,attempt,registration,result,user,org,member,finalCalls=0,reconCalls=0,reconQueries=0,finalArgs,priorSession,priorId,unrelatedId;
- const rotating=mode.startsWith("rotation-");
+ let server,attempt,registration,result,user,org,member,finalCalls=0,reconCalls=0,reconQueries=0,finalArgs,priorSession,priorId,unrelatedId,priorSnapshot,unrelatedSnapshot;
+ const rotating=mode.startsWith("rotation-")||mode.startsWith("process-rotation-");
  const lostAck=["committed","rollback","unavailable","mismatch","rotation-committed","rotation-rollback"].includes(mode);
  const wrapper={connect:async()=>{
   const c=await finalizer.connect();
@@ -130,7 +155,8 @@ async function exercise(mode, processState = null){
  "rollback",
  "rotation-rollback",
  "rotation-logout",
- "process-before"
+ "process-before",
+ "process-rotation-before"
 ].includes(mode);
  try{
   const initialLeases = (
@@ -163,6 +189,13 @@ if (initialLeases.length === 0) {
    const insert="WITH tick AS MATERIALIZED(SELECT clock_timestamp() t) INSERT INTO public.user_sessions(id,user_id,organization_id,membership_id,credential_kind,token_digest,session_version,created_at,last_activity_at,expires_at) SELECT $1,$2,$3,$4,'opaque_v1',$5,$6,t,t,t+interval '8 hours' FROM tick";
    await owner.query(insert,[priorId,user,org,member,digestSessionCredential(priorSession.credential),priorSession.version]);
    await owner.query(insert,[unrelatedId,user,org,member,randomBytes(32),randomUUID()]);
+   if(processLoss){
+    const snapshots=(await owner.query("SELECT id,session_version,token_digest,organization_id,membership_id,credential_kind,revoked_at,revocation_reason,created_at,last_activity_at,expires_at,expires_at=created_at+interval '8 hours' lifetime FROM public.user_sessions WHERE user_id=$1",[user])).rows;
+    assert.equal(snapshots.length,2);
+    priorSnapshot=snapshots.find(r=>r.id===priorId);
+    unrelatedSnapshot=snapshots.find(r=>r.id===unrelatedId);
+    assert.ok(priorSnapshot&&unrelatedSnapshot);
+   }
   }
   const certPath=join(dir,"cert.pem"),keyPath=join(dir,"key.pem");
   execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-keyout",keyPath,"-out",certPath,"-days","1","-subj","/CN=localhost","-addext","subjectAltName=DNS:localhost"],{stdio:"ignore"});
@@ -206,7 +239,7 @@ if (initialLeases.length === 0) {
    if(!allowed(req)||req.headers.origin!==origin||attempt?.status!==200)return res.sendStatus(403);
    if (processLoss && !result) {
  finalArgs = await interruptAuthenticationWorker({
-  mode: mode === "process-before" ? "before" : "after",
+  mode: mode.endsWith("-before") ? "before" : "after",
   origin,
   admissionKey: serviceConfig.admissionKey,
   attempt,
@@ -265,7 +298,7 @@ result = outcome;
   if (processLoss) {
  assert.equal(freshInstanceDenied, true);
 }
-  const allRows=(await owner.query("SELECT id,session_version,token_digest,organization_id,membership_id,credential_kind,revoked_at,revocation_reason,created_at,expires_at=created_at+interval '8 hours' lifetime FROM public.user_sessions WHERE user_id=$1",[user])).rows;
+  const allRows=(await owner.query("SELECT id,session_version,token_digest,organization_id,membership_id,credential_kind,revoked_at,revocation_reason,created_at,last_activity_at,expires_at,expires_at=created_at+interval '8 hours' lifetime FROM public.user_sessions WHERE user_id=$1",[user])).rows;
   const rows=allRows.filter(r=>r.id!==priorId&&r.id!==unrelatedId);
   assert.equal(rows.length,persisted?1:0);
   assert.equal(allRows.length,rows.length+(rotating?2:0));
@@ -275,11 +308,17 @@ result = outcome;
    if(persisted){assert.equal(previous.revocation_reason,"session_rotated");assert.equal(previous.revoked_at.getTime(),rows[0].created_at.getTime());}
    else if(mode==="rotation-logout")assert.equal(previous.revocation_reason,"user_logout");
    else assert.equal(previous.revoked_at,null);
+   if(processLoss){
+    assert.deepEqual(unrelated,unrelatedSnapshot);
+    assert.deepEqual(previous,persisted?{
+     ...priorSnapshot,revoked_at:rows[0].created_at,revocation_reason:"session_rotated"
+    }:priorSnapshot);
+   }
   }
   if(persisted){
    assert.equal(rows[0].id,finalArgs[7]);assert.equal(rows[0].session_version,finalArgs[8]);assert.deepEqual(rows[0].token_digest,finalArgs[9]);
    assert.equal(String(rows[0].organization_id),String(org));assert.equal(String(rows[0].membership_id),String(member));
-   assert.equal(rows[0].credential_kind,"opaque_v1");assert.equal(rows[0].lifetime,true);
+   assert.equal(rows[0].credential_kind,"opaque_v1");assert.equal(rows[0].lifetime,true);assert.equal(rows[0].revoked_at,null);
    if(success)assert.deepEqual(digestSessionCredential(result.credential),rows[0].token_digest);
   }
   const stored=(await probe.query("SELECT sign_count FROM fmr_mfa.credential WHERE user_id=$1",[user])).rows[0];
@@ -306,6 +345,11 @@ assert.equal(
 
 for (const id of initialLeases) {
  assert.ok(remainingLeases.includes(id));
+}
+if(processLoss){
+ const added=remainingLeases.filter(id=>!initialLeases.includes(id));
+ assert.equal(added.length,1);
+ return added[0];
 }
  }finally{
   if(server?.listening)await new Promise(ok=>server.close(ok));
@@ -339,21 +383,36 @@ test("ADM06D2C4 rotation rollback and prior logout preserve unrelated sessions",
  console.log("ADM06D2C4_BROWSER_ROTATION_ROLLBACK_LOGOUT_VERIFIED");
 });
 test(
- "ADM06D2C4 authentication worker loss before and after commit",
- { timeout: 230000 },
+ "ADM06D2C4 authentication worker loss before and after commit, including rotation",
+ { timeout: 460000 },
  async () => {
   const key = randomBytes(32);
 
-  await exercise("process-before", {
+  const before = await exercise("process-before", {
    key,
    expectedLeases: 0
   });
 
-  await exercise("process-after", {
+  const after = await exercise("process-after", {
    key,
    expectedLeases: 1
   });
 
+  // The admission cap is four; reset only the two already-verified dead
+  // worker fixture leases so both rotation replays exercise the claim path.
+  await resetTerminatedFixtureLeases([before,after]);
+
+  const rotationKey=randomBytes(32);
+  await exercise("process-rotation-before", {
+   key:rotationKey,
+   expectedLeases:0
+  });
+  await exercise("process-rotation-after", {
+   key:rotationKey,
+   expectedLeases:1
+  });
+
+  console.log("ADM06D2C4_ROTATION_PROCESS_LOSS_VERIFIED");
   console.log("ADM06D2C4_AUTH_PROCESS_LOSS_VERIFIED");
  }
 );

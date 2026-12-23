@@ -217,3 +217,46 @@ CI verification of this candidate is pending.
 No production routes, runtime privileges, database
 migrations or deployment settings were changed.
 C5 consumer enforcement and B5 NO-GO remain unchanged.
+
+## Authentication process-loss exact-head verification — 23 December 2026
+
+Independent inspection of GitHub Actions logs for
+457801c9bb804696b44a07b5aad8118e956f6214 confirmed Backend CI run
+51064840332 (job 157670143774) and Frontend CI run 51064840346
+(job 157670143717) succeeded. The mandatory regression summaries report
+671 backend and 266 frontend tests passed (937 total), zero failures,
+zero cancelled, zero skipped and zero TODO. The backend log contains
+53 mandatory negative-control executions and 24 distinct C4 verification
+markers, including ADM06D2C4_AUTH_PROCESS_LOSS_VERIFIED.
+
+The verified worker-loss test covers fresh issuance before and after the
+atomic commit boundary. It does not by itself establish worker loss during
+prior-session rotation.
+
+## Combined rotation and authentication worker-loss candidate
+
+Extend the existing genuine Chromium assertion/Node worker-loss witness
+to both sides of the commit boundary with an exact bound prior session.
+An interrupted uncommitted rotation must preserve the prior session exactly,
+create no replacement session, and leave the counter unchanged. An interrupted
+committed rotation must revoke only the bound prior session at the replacement
+session's creation instant and persist exactly one replacement, its matching
+counter, and independently reconciled receipt/assurance. An unrelated session
+must remain unchanged in both scenarios. Neither scenario may deliver a
+session cookie or permit old-claim replay through a fresh service instance.
+
+The existing fresh-issuance worker-loss scenarios and their retained-lease
+assertions are preserved. Between fixture groups, the test explicitly clears
+only the exact two leases observed after the known test child processes were
+killed and their outcomes independently verified, requiring the complete lease
+inventory to match. This avoids conflating last-scenario replay denial with
+admission-capacity exhaustion. It is a disposable fixture reset, not an
+automatic runtime reclamation mechanism or a production permission change.
+
+The existing mandatory marker remains required after all four scenarios;
+the additional mandatory CI marker is
+ADM06D2C4_ROTATION_PROCESS_LOSS_VERIFIED. Exact-head CI is pending.
+No route activation, production migrations, general runtime privileges,
+hosted deployment, merge or B5 change. Production network deadlines,
+safe recovery of retained leases under real replica uncertainty, and C5
+consumer enforcement remain separate unresolved release concerns.
