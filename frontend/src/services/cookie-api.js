@@ -48,6 +48,7 @@ function businessPath(mode,path){
  return path;
 }
 function filePath(path){return /^\/api\/tenant\/documents\/(?:driver|vehicle)\/[1-9]\d*\/[1-9]\d*\/file$/.test(path);}
+function fileDownloadPath(path){return /^\/api\/tenant\/documents\/(?:driver|vehicle)\/[1-9]\d*\/[1-9]\d*\/file\/download$/.test(path);}
 function encodeJson(value){
  if(!value||typeof value!=="object"||Array.isArray(value))reject("INVALID_REQUEST_BODY");
  let body;
@@ -116,14 +117,14 @@ export function createCookieApiClient({mode,getContext,fetchImpl=globalThis.fetc
   if(!methods.has(method)||(!business&&(path!==undefined||providedMethod!==undefined)))reject("INVALID_REQUEST_OPTIONS");
   const type=responseType??(method==="HEAD"||operation==="logout"||operation==="clearStale"||operation==="consumeRecovery"?"empty":"json");
   if(!["json","blob","empty"].includes(type)||(!business&&responseType!==undefined)||
-     (type==="blob"&&(!business||method!=="GET"||!filePath(endpoint)))||
+     (type==="blob"&&(!business||!(method==="GET"&&filePath(endpoint)||method==="POST"&&fileDownloadPath(endpoint))))||
      (method==="HEAD"&&type!=="empty")||
      (signal!==undefined&&!(signal instanceof AbortSignal)))reject("INVALID_REQUEST_OPTIONS");
   if((business||operation==="logout")&&context.sessionVersion===null)reject("SESSION_REQUIRED");
   if((safe.has(method)||operation==="logout"||operation==="clearStale")&&(json!==undefined||file!==undefined))reject("INVALID_REQUEST_BODY");
   if(["login","register","privilegedBegin","privilegedComplete","recover","consumeRecovery"].includes(operation)&&json===undefined)reject("INVALID_REQUEST_BODY");
   if(["privilegedBegin","privilegedComplete"].includes(operation)&&context.sessionVersion!==null)reject("SESSION_REVALIDATION_REQUIRED");
-  if(json!==undefined&&file!==undefined)reject("INVALID_REQUEST_BODY");
+  if(json!==undefined&&file!==undefined||type==="blob"&&(json!==undefined||file!==undefined))reject("INVALID_REQUEST_BODY");
   const headers=new Headers({Accept:type==="blob"?"application/pdf, image/jpeg, image/png":"application/json"});
   if(!safe.has(method))headers.set("X-FMR-Request","1");
   if(business||operation==="logout"||(operation==="login"&&context.sessionVersion!==null)){

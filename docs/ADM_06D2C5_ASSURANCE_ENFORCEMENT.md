@@ -438,3 +438,32 @@ reconciliation, role and foreign-tenant denials, CSRF rejection, durable rows
 and exact financial totals. Additional document/definer consumers, rotation,
 registration, product UI and C6 remain separate gates. No grant, migration,
 hosted action or phase exit authorization.
+
+### C5.3I qualified evidence
+Head `9c6bd329567f252dae50a9e49442dea356c13111`: Backend CI #616
+(51334572465) and Frontend CI #596 (51334572519) passed. Raw logs confirm
+950/950 tests, 53 negative controls, 27 C4 / 28 C5 markers, 36 tenant responsive
+checks and frontend responsive Chromium. The mounted expense and maintenance
+write marker verified exact financial totals, durable settlements and
+maintenance/reconciliation with the unchanged restricted roles. Evidence in
+PR #151 comment 7993097107.
+
+## C5.3J — document mutations and audited download
+Convert candidate metadata registration/review and file quarantine upload to
+the existing method-bound write transaction. Preserve owner and role checks.
+The candidate download is an explicit POST /file/download because it writes
+an authorization audit record. It requires cookie/version/CSRF preflight,
+clean scan state, digest verification, restricted transaction and confirmed
+audit commit before bytes. Retain legacy GET behavior only outside candidate
+mode; candidate GET remains denied. The inactive cookie client accepts the
+new POST blob endpoint without a body and sends the central proof headers.
+No new grant or scanner capability. The list remains denied because the
+SELECT-only role intentionally cannot query fleet_document_files (including
+scan status); no broadened read grant or misleading scan projection.
+
+Actual TLS tests exercise Driver metadata, denied roles/foreign ownership,
+invalid MIME signature and CSRF, quarantine, pending download denial, synthetic
+trusted offline scanner state, review, clean binary response and durable
+same-tenant audit. The synthetic scan outcome qualifies the authorization
+path, not malware detection or full file-format screening. No production
+scanner, release activation, hosted deployment or phase exit.

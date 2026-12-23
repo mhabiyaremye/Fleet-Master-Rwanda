@@ -126,3 +126,18 @@ test("every raw ASCII control character, space and DEL in a URL is rejected befo
  await client.request("business",{path:"/api/tenant/vehicles?search=vehicle%20one"});
  assert.equal(calls.length,1);
 });
+
+test("audited binary download uses POST and session-bound CSRF without a body",async()=>{
+ const path="/api/tenant/documents/driver/2/3/file/download";
+ const f=fixture({response:()=>new Response("%PDF-1.7 synthetic",{headers:{"Content-Type":"application/pdf"}})});
+ const r=await f.client.request("business",{path,method:"POST",responseType:"blob"});
+ assert.equal(r.ok,true);assert.equal(r.data.type,"application/pdf");
+ assert.equal(f.calls[0].options.headers.get("X-FMR-Request"),"1");
+ assert.equal(f.calls[0].options.headers.get("X-FMR-CSRF"),csrf);
+ assert.equal(f.calls[0].options.headers.get("X-FMR-Session-Version"),version);
+ assert.equal(f.calls[0].options.body,undefined);
+ await assert.rejects(f.client.request("business",{path,responseType:"blob"}),code("INVALID_REQUEST_OPTIONS"));
+ await assert.rejects(f.client.request("business",{path,method:"POST",responseType:"blob",json:{}}),code("INVALID_REQUEST_BODY"));
+ await assert.rejects(f.client.request("business",{path:path.replace("/download",""),method:"POST",responseType:"blob"}),code("INVALID_REQUEST_OPTIONS"));
+ assert.equal(f.calls.length,1);
+});

@@ -148,12 +148,15 @@ migrated("post","/fuel-budgets/:proposalId/submit",["Fleet Manager"],(r,a)=>fuel
 migrated("post","/fuel-budgets/:proposalId/decision",["Finance Manager"],(r,a)=>fuel.decideTenantFuelBudget(pool,a,r.params.proposalId,r.body),{key:"proposal"});
 // Owner type and identifier are explicit; never infer driver ownership from a vehicle.
 router.get("/documents/:kind/:ownerId",endpoint((r,a)=>documents.listTenantDocuments(pool,a,r.params.kind,r.params.ownerId,page(r))));
-router.post("/documents/:kind/:ownerId",endpoint((r,a)=>documents.registerTenantDocument(pool,a,r.params.kind,r.params.ownerId,r.body),{status:201,key:"document"}));
-router.post("/documents/:kind/:ownerId/:documentId/review",endpoint((r,a)=>documents.reviewTenantDocument(pool,a,r.params.kind,r.params.ownerId,r.params.documentId,r.body),{key:"document"}));
-router.put("/documents/:kind/:ownerId/:documentId/file",express.raw({type:["application/pdf","image/jpeg","image/png"],limit:"10mb",inflate:false}),endpoint((r,a)=>documents.quarantineDocumentFile(pool,a,r.params.kind,r.params.ownerId,r.params.documentId,{bytes:r.body,content_type:r.get("content-type")}),{status:201,key:"file"}));
-router.get("/documents/:kind/:ownerId/:documentId/file",async(req,res)=>{
+migrated("post","/documents/:kind/:ownerId",["Fleet Manager","Driver"],(r,a)=>documents.registerTenantDocument(pool,a,r.params.kind,r.params.ownerId,r.body),{status:201,key:"document"});
+migrated("post","/documents/:kind/:ownerId/:documentId/review",["Fleet Manager"],(r,a)=>documents.reviewTenantDocument(pool,a,r.params.kind,r.params.ownerId,r.params.documentId,r.body),{key:"document"});
+const documentBody=()=>express.raw({type:["application/pdf","image/jpeg","image/png"],limit:"10mb",inflate:false});
+const uploadDocument=(r,a)=>documents.quarantineDocumentFile(pool,a,r.params.kind,r.params.ownerId,r.params.documentId,{bytes:r.body,content_type:r.get("content-type")});
+candidateRouter.put("/documents/:kind/:ownerId/:documentId/file",candidatePreflight(["Fleet Manager","Driver"]),documentBody(),endpoint(uploadDocument,{status:201,key:"file",accessKey:"opaqueAccess"}));
+router.put("/documents/:kind/:ownerId/:documentId/file",documentBody(),endpoint(uploadDocument,{status:201,key:"file"}));
+function sendDocument(accessKey){return async(req,res)=>{
  try{
-  const file=await documents.getTenantDocumentFile(pool,req.tenantAccess,req.params.kind,req.params.ownerId,req.params.documentId);
+  const file=await documents.getTenantDocumentFile(pool,req[accessKey],req.params.kind,req.params.ownerId,req.params.documentId);
   res.set("Content-Type",file.content_type);
   res.set("Content-Disposition",'attachment; filename="document.'+({"application/pdf":"pdf","image/jpeg":"jpg","image/png":"png"}[file.content_type])+'"');
   res.set("X-Content-Type-Options","nosniff");
@@ -163,12 +166,19 @@ router.get("/documents/:kind/:ownerId/:documentId/file",async(req,res)=>{
   const status=e.code==="TENANT_ACCESS_DENIED"?403:e.code==="NOT_FOUND"?404:e.code==="INVALID_INPUT"?400:e.code==="DOCUMENT_CONFLICT"?409:500;
   return res.status(status).json({success:false,code:status===500?"OPERATION_FAILED":e.code});
  }
-});
-router.use((error,req,res,next)=>{
+};}
+// Download authorization writes an audit record. In the candidate it must
+// therefore be POST, with CSRF/version and the restricted write transaction.
+// Never allow the original GET to fall back into legacy auth in candidate mode.
+candidateRouter.post("/documents/:kind/:ownerId/:documentId/file/download",candidatePreflight(["Fleet Manager","Driver"]),sendDocument("opaqueAccess"));
+router.get("/documents/:kind/:ownerId/:documentId/file",sendDocument("tenantAccess"));
+function documentError(error,req,res,next){
  if(error.type==="entity.too.large")return res.status(413).json({success:false,code:"FILE_TOO_LARGE"});
  if(error.status===415)return res.status(415).json({success:false,code:"UNSUPPORTED_CONTENT"});
  return next(error);
-});
+}
+candidateRouter.use(documentError);
+router.use(documentError);
 migrated("get","/message-contacts",["Fleet Manager","Driver","Finance Manager"],(r,a)=>messages.listMessageRecipients(pool,a,page(r)));
 migrated("get","/messages",["Fleet Manager","Driver","Finance Manager"],(r,a)=>messages.listMessages(pool,a,{...page(r),box:r.query.box}));
 migrated("post","/messages",["Fleet Manager","Driver","Finance Manager"],(r,a)=>messages.sendMessage(pool,a,r.body),{status:201,key:"message"});

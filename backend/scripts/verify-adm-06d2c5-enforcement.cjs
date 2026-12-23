@@ -108,18 +108,21 @@ async function verifyMountedVehicleRoutes(){
   server=https.createServer({key:readFileSync(keyPath),cert},app);
   await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",resolve);});
   const base="https://127.0.0.1:"+server.address().port;
-  function http(path,{method="GET",fixture,body,headers={}}={}){
+  function http(path,{method="GET",fixture,body,raw,headers={}}={}){
    const reqHeaders={...(fixture?{cookie:"__Host-fmr_session="+fixture.credential,"x-fmr-session-version":fixture.version}:{}),
-    ...(method==="POST"?{"content-type":"application/json",origin:base,"x-fmr-request":"1",
+    ...(["POST","PUT"].includes(method)?{"content-type":"application/json",origin:base,"x-fmr-request":"1",
       ...(fixture?{"x-fmr-csrf":deriveCsrfToken(fixture.credential,csrfKey)}:{})}:{}),...headers};
    return new Promise((resolve,reject)=>{
     const req=https.request(base+"/api/tenant"+path,{method,headers:reqHeaders,ca:cert,timeout:20000},res=>{
-     let data="";res.setEncoding("utf8");res.on("data",chunk=>{data+=chunk;});
-     res.on("end",()=>{try{resolve({status:res.statusCode,body:JSON.parse(data),cache:res.headers["cache-control"]});}catch(e){reject(e);}});
+     const chunks=[];res.on("data",chunk=>chunks.push(chunk));
+     res.on("end",()=>{try{
+      const data=Buffer.concat(chunks),binary=["application/pdf","image/jpeg","image/png"].includes(res.headers["content-type"]);
+      resolve({status:res.statusCode,body:binary?data:JSON.parse(data.toString("utf8")),cache:res.headers["cache-control"],headers:res.headers});
+     }catch(e){reject(e);}});
      res.on("error",reject);
     });
     req.on("error",reject);req.on("timeout",()=>req.destroy(Error("C5 HTTP timeout")));
-    req.end(body===undefined?undefined:JSON.stringify(body));
+    req.end(raw??(body===undefined?undefined:JSON.stringify(body)));
    });
   }
   const f=await seed("Fleet Manager",true),other=await seed("Fleet Manager",true);
@@ -343,6 +346,46 @@ async function verifyMountedVehicleRoutes(){
   assert.equal((await expectHttp(recordPath+"/ready",{fixture:f,method:"POST",body:readyBody})).vehicle.status,"available");
   assert.equal((await one(pool,"SELECT status FROM public.vehicles WHERE vehicle_id=$1",[ownId])).status,"available");
   console.log("ADM06D2C5_MOUNTED_EXPENSE_MAINTENANCE_WRITES_VERIFIED");
+  // Metadata registration/review, raw upload and explicit audit-writing
+  // download are separate from the deliberately unconverted metadata list.
+  const docPath="/documents/driver/"+recipientId,docBody={document_type:"Driving licence",document_reference:"C5-doc-"+randomUUID(),expiry_date:today};
+  assert.equal((await http(docPath,{fixture:f,method:"POST",body:docBody})).status,403);
+  assert.equal((await http(docPath,{fixture:d,method:"POST",body:docBody,headers:{"x-fmr-csrf":"invalid"}})).status,403);
+  assert.equal((await http("/documents/driver/"+driver.member,{fixture:d,method:"POST",body:docBody})).status,404);
+  const doc=(await expectHttp(docPath,{fixture:d,method:"POST",body:docBody},201)).document;
+  assert.equal(doc.status,"submitted");
+  const reviewPath=docPath+"/"+doc.document_id+"/review",filePath=docPath+"/"+doc.document_id+"/file",downloadPath=filePath+"/download";
+  const syntheticBytes=Buffer.from("%PDF-1.7 C5 disposable format witness"),uploadHeaders={"content-type":"application/pdf"};
+  assert.equal((await http(filePath,{fixture:d,method:"PUT",raw:syntheticBytes,headers:{...uploadHeaders,"x-fmr-csrf":"invalid"}})).status,403);
+  assert.equal((await http(filePath,{fixture:f,method:"PUT",raw:syntheticBytes,headers:uploadHeaders})).status,403);
+  assert.equal((await http(filePath,{fixture:d,method:"PUT",raw:Buffer.from("not-a-document"),headers:uploadHeaders})).status,400);
+  assert.equal((await one(pool,"SELECT count(*)::int AS n FROM public.fleet_document_files WHERE document_id=$1",[doc.document_id])).n,0);
+  const uploaded=await expectHttp(filePath,{fixture:d,method:"PUT",raw:syntheticBytes,headers:uploadHeaders},201);
+  assert.equal(uploaded.file.scan_status,"pending");assert.equal(uploaded.file.byte_length,syntheticBytes.length);
+  assert.equal((await http(downloadPath,{fixture:d,method:"POST"})).status,404);
+  assert.equal((await http(filePath,{fixture:d})).status,403);
+  const auditCount=async()=>(await one(pool,"SELECT count(*)::int AS n FROM public.fleet_document_access_events WHERE document_id=$1",[doc.document_id])).n;
+  assert.equal(await auditCount(),0);
+  // Use only the existing offline adapter in disposable CI to exercise the
+  // clean-only boundary; this is not an actual scanner qualification.
+  const {recordTrustedScanResult}=require("../src/modules/documents/tenant-document.service.js");
+  const sha256=createHash("sha256").update(syntheticBytes).digest("hex");
+  await recordTrustedScanResult(pool,{organizationId:f.org,documentId:doc.document_id,sha256,verdict:"clean",scannerReference:"synthetic-ci-only"});
+  assert.equal((await http(downloadPath,{fixture:other,method:"POST"})).status,404);
+  assert.equal((await http(downloadPath,{fixture:financeSame,method:"POST"})).status,403);
+  assert.equal((await http(downloadPath,{fixture:d,method:"POST",headers:{"x-fmr-csrf":"invalid"}})).status,403);
+  assert.equal(await auditCount(),0);
+  const reviewBody={decision:"accepted",review_note:"Synthetic review"};
+  assert.equal((await http(reviewPath,{fixture:d,method:"POST",body:reviewBody})).status,403);
+  assert.equal((await expectHttp(reviewPath,{fixture:f,method:"POST",body:reviewBody})).document.status,"accepted");
+  const file=await http(downloadPath,{fixture:d,method:"POST"});
+  assert.equal(file.status,200);assert.deepEqual(file.body,syntheticBytes);
+  assert.equal(file.headers["content-type"],"application/pdf");assert.equal(file.headers["content-disposition"],'attachment; filename="document.pdf"');
+  assert.equal(file.headers["x-content-type-options"],"nosniff");assert.equal(file.cache,"no-store");
+  assert.equal(await auditCount(),1);
+  assert.equal((await one(pool,"SELECT accessed_by_membership_id::text AS id FROM public.fleet_document_access_events WHERE document_id=$1",[doc.document_id])).id,recipientId);
+  assert.equal((await http(docPath,{fixture:d})).status,403);
+  console.log("ADM06D2C5_MOUNTED_DOCUMENT_WRITE_DOWNLOAD_VERIFIED");
 
   const plate="C5H"+randomBytes(5).toString("hex");
   const body={plate_number:plate,make:"Synthetic",model:"HTTP",year:2022,current_odometer:1};
