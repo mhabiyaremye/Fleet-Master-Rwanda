@@ -39,7 +39,7 @@ function businessPath(mode,path){
  if(!/^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(pathname))reject("INVALID_ENDPOINT");
  const segments=pathname.slice(1).split("/");
  const root=mode==="tenant"?segments[2]:segments[0];
- if(mode==="tenant"?(segments[0]!=="api"||segments[1]!=="tenant"||!tenantRoots.has(root)):!legacyRoots.has(root))reject("INVALID_ENDPOINT");
+ if(mode==="tenant"?(segments[0]!=="api"||segments[1]!=="tenant"||(!tenantRoots.has(root)&&path!=="/api/tenant/invitations")):!legacyRoots.has(root))reject("INVALID_ENDPOINT");
  const query=path.indexOf("?");
  if(query>=0){
   const parameters=new URLSearchParams(path.slice(query+1));
@@ -115,6 +115,7 @@ export function createCookieApiClient({mode,getContext,fetchImpl=globalThis.fetc
   const endpoint=business?businessPath(mode,path):authPaths[mode][operation];
   const method=business?(providedMethod??"GET"):operation==="me"?"GET":"POST";
   if(!methods.has(method)||(!business&&(path!==undefined||providedMethod!==undefined)))reject("INVALID_REQUEST_OPTIONS");
+  if(business&&endpoint==="/api/tenant/invitations"&&method!=="POST")reject("INVALID_ENDPOINT");
   const type=responseType??(method==="HEAD"||operation==="logout"||operation==="clearStale"||operation==="consumeRecovery"?"empty":"json");
   if(!["json","blob","empty"].includes(type)||(!business&&responseType!==undefined)||
      (type==="blob"&&(!business||!(method==="GET"&&filePath(endpoint)||method==="POST"&&fileDownloadPath(endpoint))))||

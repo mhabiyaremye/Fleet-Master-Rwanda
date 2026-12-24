@@ -11,9 +11,10 @@ import Feedback from "../../shared/components/Feedback.jsx";
 import {apiFetch} from "../../services/api.js";
 import {candidateUiRequested,candidateSession,candidateTenantRequest} from "../../services/candidate-ui-session.js";
 import {CandidateWorkspaceAccount} from "../auth/CandidateAuthentication.jsx";
+import CandidateInvitationForm from "../administration/tenant/CandidateInvitationForm.jsx";
 import {tenantRequest,tripPayload,employeeDirectoryPath,employeeDirectoryRoles,employeePageSizes,membershipStatuses,parseEmployeeSummary} from "./tenant-client.js";
 import {employeeDetailsPath,parseEmployeeDetail} from "./employee-details.ts";
-import {decisionInput,decisionMarker,operationalRoles,submitMembershipDecision} from "./membership-decision.ts";
+import {decisionInput,decisionMarker,operationalRoles,submitMembershipDecision,submitCookieMembershipDecision} from "./membership-decision.ts";
 import {lifecycleMarker,lifecycleIntent,lifecyclePath,parseLifecycleCurrent,parseLifecycleIntent,lifecycleRequest} from "./membership-lifecycle.ts";
 import Dialog from "../../shared/components/Dialog.jsx";
 import EmployeeHistory from "./EmployeeHistory.jsx";
@@ -169,13 +170,16 @@ export default function TenantWorkspace({role}){
    const next={profile:me.profile,vehicles:[],employees:[],trips:[],expenses:[],balance:null};
    const loadPage=async(path,key)=>{const page=await call(path+"?limit=100",{signal});if(!Array.isArray(page[key]))throw Error("Invalid record register.");next[key]=page[key];if(page.nextCursor!==null)next.truncated=true;};
    if(role==="Fleet Manager"&&["overview","vehicles","drivers","add-vehicle","trips","maintenance","financial-requests","fuel-planning","documents"].includes(section)){await loadPage("/vehicles","vehicles");await loadPage("/drivers","employees");}
-   if(role==="admin"&&section==="overview")next.employeeSummary=parseEmployeeSummary((await call("/employees/summary",{signal})).summary,me.profile.organizationId);
+   if(role==="admin"&&section==="overview"){
+    const result=await call("/employees/summary",{signal});next.employeeSummary=parseEmployeeSummary(result.summary,me.profile.organizationId);
+    next.invitationIssueEnabled=candidateUiRequested&&result.invitationIssueEnabled===true;
+   }
    if(role==="admin"&&employeeSection(section)&&employeeId!==null){
      const detail=await call(employeeDetailsPath(employeeId),{signal});
      next.employeeDetail=parseEmployeeDetail(detail.employee,employeeId);
-     next.membershipDecisionEnabled=!candidateUiRequested&&detail.membershipDecisionEnabled===true;
+     next.membershipDecisionEnabled=detail.membershipDecisionEnabled===true;
      next.employeeHistoryEnabled=!candidateUiRequested&&detail.employeeHistoryEnabled===true;
-     next.membershipDecisionBlocked=candidateUiRequested||sessionStorage.getItem(decisionMarker(me.profile.organizationId,employeeId))!==null;
+     next.membershipDecisionBlocked=sessionStorage.getItem(decisionMarker(me.profile.organizationId,employeeId))!==null;
      const employee=next.employeeDetail;
      if(!candidateUiRequested&&detail.membershipLifecycleEnabled===true&&["approved","deactivated"].includes(employee.status)&&operationalRoles.includes(employee.role)&&me.profile.membershipId!==employeeId){
       const scope={organizationId:me.profile.organizationId,targetMembershipId:employeeId,actorMembershipId:me.profile.membershipId,role:employee.role};
@@ -226,7 +230,8 @@ export default function TenantWorkspace({role}){
   inFlight.current=true;setBusy(true);setNotice("");setError("");
   try{
    sessionStorage.setItem(marker,"pending");
-   const outcome=await submitMembershipDecision(apiFetch,sessionStorage.getItem("token")||"",org,id,data.profile.membershipId,input);
+   const secure=candidateUiRequested?candidateSession():null;
+   const outcome=secure?await submitCookieMembershipDecision(secure.requestBusiness,secure.isCurrent,org,id,data.profile.membershipId,input):await submitMembershipDecision(apiFetch,sessionStorage.getItem("token")||"",org,id,data.profile.membershipId,input);
    if(outcome.kind==="confirmed"){sessionStorage.removeItem(marker);setNotice("Membership decision recorded.");refresh();}
    else if(outcome.kind==="denied"){sessionStorage.removeItem(marker);setError(outcome.message);setLoadFailed(false);setData(null);setAttempt(x=>x+1);}
    else {setLoadFailed(false);setData(null);setAttempt(x=>x+1);setError(outcome.message);}
@@ -285,7 +290,7 @@ export default function TenantWorkspace({role}){
  {["communications","messages"].includes(section)&&<TenantMessages profile={data.profile} call={call}/>}
  {!candidateUiRequested&&section==="documents"&&<TenantDocuments role={role} profile={data.profile} vehicles={data.vehicles} drivers={data.employees} call={call}/>}
  {["maintenance","financial-requests","fuel-planning","fuel"].includes(section)&&<MaintenanceFuelWorkspace key={section} section={section} role={role} vehicles={data.vehicles} call={call}/>}
- {section==="overview"&&(role==="admin"?<><AdminOverview summary={data.employeeSummary} items={adminItems} navigate={navigate} busy={busy}/>{!candidateUiRequested&&<InvitationManagement key={data.profile.organizationId} organizationId={data.profile.organizationId}/>}</>:<Card><h3>Organization workspace</h3><p>Open the trip register to manage recorded journeys.</p><Button onClick={()=>navigate("trips")}>Open trips</Button></Card>)}
+ {section==="overview"&&(role==="admin"?<><AdminOverview summary={data.employeeSummary} items={adminItems} navigate={navigate} busy={busy}/>{candidateUiRequested&&data.invitationIssueEnabled&&<CandidateInvitationForm key={data.profile.organizationId} profile={data.profile}/>} {!candidateUiRequested&&<InvitationManagement key={data.profile.organizationId} organizationId={data.profile.organizationId}/>}</>:<Card><h3>Organization workspace</h3><p>Open the trip register to manage recorded journeys.</p><Button onClick={()=>navigate("trips")}>Open trips</Button></Card>)}
  {!candidateUiRequested&&section==="overview"&&<InvitationAcceptance key={data.profile.organizationId+":"+data.profile.membershipId} profile={data.profile}/>}
  {section==="drivers"&&<EmployeeRegister key={section} rows={data.employees} label={heading}/>}
  {role==="admin"&&employeeSection(section)&&employeeId!==null&&data.employeeDetail&&<><EmployeeDetails key={data.employeeDetail.membership_id} employee={data.employeeDetail} enabled={data.membershipDecisionEnabled} blocked={data.membershipDecisionBlocked} busy={busy} onDecision={decideEmployee}/>{data.lifecycle&&<LifecycleControls key={data.employeeDetail.membership_id+":"+data.employeeDetail.status} employee={data.employeeDetail} lifecycle={data.lifecycle} busy={busy} onTransition={action=>changeLifecycle(action)} onReconcile={()=>changeLifecycle(null,true)}/>}{data.employeeHistoryEnabled&&<EmployeeHistory key={data.profile.organizationId+":"+data.employeeDetail.membership_id} organizationId={data.profile.organizationId} membershipId={data.employeeDetail.membership_id}/>}</>}

@@ -632,3 +632,39 @@ and fail-closed. No retry or relaxation of server logout confirmation.
 Two deterministic local tests exercise same-controller drain and invalidation.
 The genuine browser witness retains its original immediate logout acceptance
 and logs only safe state on failure. Exact-head requalification required.
+
+### C5.3O independent qualification
+Exact head `4effe5ab306c3f6e91325167aa0909c2cf0d8e13`: Backend CI
+51536018414 passed 672/672, 53 mandatory negative controls, 27 C4 + 33 C5
+markers, 36 tenant-responsive checks, including PRODUCT_APP_BROWSER.
+Frontend CI 51536018405 passed 295/295, responsive Chromium and mounted
+App contract. Both genuine App administrator and Driver login and immediate
+logout are qualified, with independent database revocation confirmation.
+
+## C5.3P — restricted invitation issuance, delivery and membership approval
+Install only in the attested disposable DB. The two new isolated CI executor
+logins and three NOLOGIN owners receive fixed routines/columns only; the
+general runtime and legacy grants remain unchanged. Each function invokes
+the same locked privileged session predicate using the exact session version,
+digest, identity, tenant, membership and fixed admin role and rechecks before
+success. The dedicated executor cannot read invitation credentials or audit
+rows directly. A candidate-only deferred foreign key prevents an invitation
+from committing without its encrypted outbox entry; only its issuing
+transaction can enqueue. The public registration and verification routines
+remain the previously verified limited executors. The existing membership
+decision semantics and audit record are preserved, including rejection,
+pending-only checks, no self/foreign/admin decisions and account verification
+before approval. Dedicated HTTP consumers use one method-bound opaque grant,
+bounded DB locks and exact result validation; no retry on unknown outcome,
+no returned invitation secret and no provider delivery. Ordinary legacy
+surface unchanged. Candidate App advertises only configured capabilities,
+uses fixed cookie invitation and decision calls, validates exact authority
+and keeps the nonsecret membership reconciliation marker until outcome
+confirmed. The actual App browser must create an invitation and approve a
+pending synthetic member, checked independently in PostgreSQL. The mounted
+TLS witness additionally proves atomic outbox, privilege drift denials,
+cross-tenant denial, verification required, duplicate denial, approval,
+rejection and subsequent Driver login/logout. Exact-head CI required.
+Invitation list/revoke/renew, existing-identity acceptance, lifecycle and
+restricted history/audit readers remain closed, as does binary document UI.
+B5 NO-GO/AUTH14 and release restrictions unchanged.

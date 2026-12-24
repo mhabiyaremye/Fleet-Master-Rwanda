@@ -356,6 +356,25 @@ def run():
                 wait_text("Administrator Dashboard")
                 wait_text("Organization "+candidate["appAdmin"]["organizationId"])
                 verify_me(candidate["appAdmin"],candidate["appAdminMember"],"admin")
+                if "appInvitation" in candidate:
+                    wait_text("Invite employee")
+                    assert js("""const form=[...document.querySelectorAll('form')].find(f=>f.elements.namedItem('employeeId'));
+                      if(!form)return false;
+                      for(const [key,value] of Object.entries(arguments[0])){const input=form.elements.namedItem(key);if(!input)return false;input.value=value;}
+                      form.requestSubmit();return true;""",candidate["appInvitation"])
+                    wait_text("Invitation queued for delivery")
+                    assert js("const b=[...document.querySelectorAll('button')].find(x=>x.innerText.trim()==='Pending applications');if(!b||b.disabled)return false;b.click();return true;")
+                    until(lambda:js("return [...document.querySelectorAll('button')].some(b=>b.getAttribute('aria-label')===arguments[0]&&!b.disabled);","View employee "+candidate["appPendingEmployee"]),"pending employee")
+                    assert js("const b=[...document.querySelectorAll('button')].find(x=>x.getAttribute('aria-label')===arguments[0]);if(!b||b.disabled)return false;b.click();return true;","View employee "+candidate["appPendingEmployee"])
+                    wait_text("Approve employee")
+                    assert js("const select=document.querySelector('select[name=membershipDecisionRole]');if(!select||select.disabled)return false;select.value='Driver';select.dispatchEvent(new Event('change',{bubbles:true}));return true;")
+                    until(lambda:js("return [...document.querySelectorAll('button')].some(b=>b.innerText.trim()==='Approve employee'&&!b.disabled);"),"approval enabled")
+                    assert js("const b=[...document.querySelectorAll('button')].find(x=>x.innerText.trim()==='Approve employee');if(!b||b.disabled)return false;b.click();return true;")
+                    wait_text("Confirm employee approval")
+                    assert js("const b=[...document.querySelectorAll('button')].find(x=>x.innerText.trim()==='Confirm approval');if(!b||b.disabled)return false;b.click();return true;")
+                    wait_text("Membership decision recorded")
+                    assert js("return sessionStorage.length===0&&!document.cookie.includes('__Host-fmr_session');")
+
                 go("/driver")
                 wait_text("Administrator Dashboard")
                 assert js("return location.pathname==='/admin'&&!document.body.innerText.includes('Driver Dashboard');")

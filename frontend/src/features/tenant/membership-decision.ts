@@ -40,8 +40,12 @@ export async function submitMembershipDecision(request:(path:string,options:Requ
    const expected:Readonly<Record<number,readonly string[]>>={400:["INVALID_MEMBERSHIP_DECISION"],401:["INVALID_TENANT_SESSION"],403:["MEMBERSHIP_ACCESS_DENIED"],404:["MEMBERSHIP_NOT_FOUND","NOT_FOUND"],409:["MEMBERSHIP_STATE_CONFLICT"]};
    return message&&exactRecord(error,["success","code"])&&error.success===false&&typeof error.code==="string"&&expected[response.status]?.includes(error.code)?{kind:"denied",message}:unknown;
   }
-  const result:unknown=await response.json();
-  if(response.status!==200||!exactRecord(result,["success","decision"])||result.success!==true||
+  return confirmDecision(await response.json(),response.status,org,id,actorId,body);
+ }catch{return unknown;}
+}
+
+function confirmDecision(result:unknown,status:number,org:string,id:string,actorId:string,body:MembershipDecisionInput):Outcome{
+  if(status!==200||!exactRecord(result,["success","decision"])||result.success!==true||
      !exactRecord(result.decision,["ok","proposal","decidedAt"])||result.decision.ok!==true||
      !exactRecord(result.decision.proposal,["organizationId","actorMembershipId","targetMembershipId","action","expectedStatus","nextStatus","previousRole","nextRole"]))return unknown;
   const p=result.decision.proposal;
@@ -51,5 +55,20 @@ export async function submitMembershipDecision(request:(path:string,options:Requ
     (body.action==="approve"?(p.nextStatus!=="approved"||p.nextRole!==body.role):(p.nextStatus!=="rejected"||p.nextRole!==p.previousRole)))return unknown;
   if(!validTimestamp(result.decision.decidedAt))return unknown;
   return {kind:"confirmed"};
+}
+
+type CookieDecisionResult=Readonly<{ok:boolean;status:number;code:string|null;data:unknown;generation:number}>;
+export async function submitCookieMembershipDecision(request:(options:{path:string;method:string;json:MembershipDecisionInput;signal:AbortSignal})=>Promise<CookieDecisionResult>,isCurrent:(generation:number)=>boolean,org:string,id:string,actorId:string,input:MembershipDecisionInput):Promise<Outcome>{
+ if(!canonicalId(org)||!canonicalId(id)||!canonicalId(actorId)||actorId===id)return unknown;
+ const body=decisionInput(input.action,input.action==="approve"?input.role:undefined);
+ try{
+  const r=await request({path:"/api/tenant"+employeeDetailsPath(id)+"/decision",method:"POST",json:body,signal:AbortSignal.timeout(20000)});
+  if(!isCurrent(r.generation))return unknown;
+  if(!r.ok){
+   const expected:Readonly<Record<number,readonly string[]>>={400:["INVALID_MEMBERSHIP_DECISION"],403:["MEMBERSHIP_ACCESS_DENIED"],404:["MEMBERSHIP_NOT_FOUND"],409:["MEMBERSHIP_STATE_CONFLICT"]};
+   const message=denials[r.status];
+   return message&&r.code!==null&&expected[r.status]?.includes(r.code)?{kind:"denied",message}:unknown;
+  }
+  return confirmDecision(r.data,r.status,org,id,actorId,body);
  }catch{return unknown;}
 }

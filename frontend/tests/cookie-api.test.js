@@ -141,3 +141,13 @@ test("audited binary download uses POST and session-bound CSRF without a body",a
  await assert.rejects(f.client.request("business",{path:path.replace("/download",""),method:"POST",responseType:"blob"}),code("INVALID_REQUEST_OPTIONS"));
  assert.equal(f.calls.length,1);
 });
+
+test("candidate invitation issuance is only the exact write endpoint with central proof",async()=>{
+ const f=fixture();
+ await f.client.request("business",{path:"/api/tenant/invitations",method:"POST",json:{email:"synthetic@example.test",employeeId:"INV-1",role:"Driver"}});
+ assert.equal(f.calls[0].options.headers.get("X-FMR-CSRF"),csrf);
+ assert.equal(f.calls[0].options.headers.get("Authorization"),null);
+ for(const path of ["/api/tenant/invitations?limit=10","/api/tenant/invitations/123/revoke","/api/tenant/invitations/acceptance"])await assert.rejects(f.client.request("business",{path,method:"POST",json:{}}),code("INVALID_ENDPOINT"));
+ await assert.rejects(f.client.request("business",{path:"/api/tenant/invitations"}),code("INVALID_ENDPOINT"));
+ assert.equal(f.calls.length,1);
+});

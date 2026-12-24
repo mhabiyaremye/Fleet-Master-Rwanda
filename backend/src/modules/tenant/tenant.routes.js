@@ -21,6 +21,7 @@ const documents=require("../documents/tenant-document.service.js");
 const messages=require("../communications/tenant-message.service.js");
 const {lifecycleEnabled,lifecycleHttp}=require("../accounts/tenant-membership-lifecycle-http.cjs");
 const {historyEnabled,historyHttp}=require("../accounts/tenant-employee-history-http.cjs");
+const {candidateRestrictedHttp,configuredInvitation,configuredMembership}=require("../accounts/candidate-restricted-onboarding.cjs");
 const router=express.Router();
 router.use((req,res,next)=>{res.set("Cache-Control","no-store");next();});
 // Explicit, loopback-only disposable route composition; do not fall through
@@ -96,12 +97,17 @@ if(process.env.ONB04_INTEGRATION==="true"){
  if(process.env.ONB08_RENEWAL_INTEGRATION==="true")router.post("/invitations/:invitationId/renew",invitationHttp("renew"));
 }
 migrated("get","/employees",["admin"],(r,a)=>employees.listTenantEmployees(pool,a,{...page(r),search:r.query.search,status:r.query.status,membershipRole:r.query.membershipRole}));
-migrated("get","/employees/summary",["admin"],(r,a)=>employees.getTenantEmployeeSummary(pool,a),{key:"summary"});
+migrated("get","/employees/summary",["admin"],async(r,a)=>{
+ const summary=await employees.getTenantEmployeeSummary(pool,a);if(summary===null)return null;
+ return {summary,...(a.mode==="tenant"&&configuredInvitation(r.app.locals.c5Restricted)?{invitationIssueEnabled:true}:{})};
+});
+candidateRouter.post("/invitations",candidatePreflight(["admin"]),candidateRestrictedHttp(pool,"invitation"));
+candidateRouter.post("/employees/:membershipId/decision",candidatePreflight(["admin"]),candidateRestrictedHttp(pool,"membership"));
 migrated("get","/employees/:membershipId",["admin"],async(r,a)=>{
  const employee=await employees.getAdminTenantEmployee(pool,a,r.params.membershipId);
  if(employee===null)return null;
- // Candidate mutation/history routes are not yet converted; never advertise them.
- if(a.mode==="tenant")return {employee};
+ // Only the independently restricted configured candidate decision capability is advertised.
+ if(a.mode==="tenant")return {employee,...(configuredMembership(r.app.locals.c5Restricted)?{membershipDecisionEnabled:true}:{})};
  return {employee,...(r.app.locals.membershipExecutor?{membershipDecisionEnabled:true}:{}),...(lifecycleEnabled(r)?{membershipLifecycleEnabled:true}:{}),...(historyEnabled(r)?{employeeHistoryEnabled:true}:{})};
 });
 if(process.env.PRODUCT03D_INTEGRATION==="true"){
