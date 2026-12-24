@@ -106,11 +106,15 @@ function sessionCoordination(invalidate,override){
  * protected requests. Public snapshots omit CSRF and transport proof. Nothing
  * is persisted. Sign-in is serialized within this controller and confirmed
  * by /me. Browser coordination serializes cookie mutations with other candidate
- * controllers. Suspended tabs and full product UI revalidation remain gates.
+ * controllers. Browser lifecycle transitions hide prior authority and recheck
+ * the same session before reopening. Full product UI wiring remains a gate.
  * Consumers must check isCurrent immediately before applying business data. */
-export function createCookieSessionController({mode,fetchImpl,getAssertion=browserAssertion,coordination}={}){
+export function createCookieSessionController({mode,fetchImpl,getAssertion=browserAssertion,coordination,lifecycle}={}){
  if(!["tenant","legacy"].includes(mode)||typeof getAssertion!=="function")fail("INVALID_CLIENT_CONFIGURATION");
  let generation=0,abort=new AbortController(),proof=null,anchor=null,flight=null,mutation=null;
+ const lifecycleDocument=lifecycle?.document??globalThis.document,lifecycleWindow=lifecycle?.window??globalThis.window;
+ let pageHidden=false,disposed=false;
+ const foreground=()=>!disposed&&!pageHidden&&(!lifecycleDocument||lifecycleDocument.visibilityState==="visible");
  let view=Object.freeze({status:"initial",generation,profile:null,expiresAt:null,lastActivityAt:null,effectiveExpiryAt:null});
  const listeners=new Set();
  const client=createCookieApiClient({mode,fetchImpl,getContext:()=>({
@@ -124,6 +128,7 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
   }
  }
  function advance(status,next=null,transportProof=next){
+  if(status==="authenticated"&&!foreground()){status="locked";next=null;transportProof=null;}
   const old=abort;
   generation+=1;abort=new AbortController();proof=transportProof;
   view=Object.freeze({status,generation,profile:next?.profile??null,expiresAt:next?.expiresAt??null,
@@ -136,14 +141,37 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
   listeners.add(listener);
   return ()=>{listeners.delete(listener);};
  }
- const isCurrent=value=>view.status==="authenticated"&&generation===value;
+ const isCurrent=value=>foreground()&&view.status==="authenticated"&&generation===value;
  const coordinator=sessionCoordination(()=>{flight=null;advance("session-changed");},coordination);
  function invalidate(){
   // Explicit local lock, not server logout. A later deliberate restoration
   // is necessary; a background focus check must not reopen protected UI.
   anchor=null;flight=null;advance("locked");
  }
+ function suspend(){
+  if(disposed)return;
+  // A cookie mutation may have reached the server. Do not automatically
+  // restore after interrupting it, even if the previous authority was known.
+  if(mutation){if(view.status!=="locked"&&view.status!=="session-changed"){
+   flight=null;advance("locked");
+  }return;}
+  if(view.status==="authenticated"||view.status==="checking"){
+   flight=null;advance(anchor?"suspended":"locked");
+  }
+ }
+ function resume(){
+  // Only a previously confirmed authority may be revalidated implicitly.
+  // Cross-tab invalidation or uncertain mutations still require explicit input.
+  if(foreground()&&view.status==="suspended")void restore();
+ }
+ function visibilityChanged(){if(foreground())resume();else suspend();}
+ function pageHide(){pageHidden=true;suspend();}
+ function pageShow(){pageHidden=false;visibilityChanged();}
+ lifecycleDocument?.addEventListener("visibilitychange",visibilityChanged);
+ lifecycleWindow?.addEventListener("pagehide",pageHide);
+ lifecycleWindow?.addEventListener("pageshow",pageShow);
  function restore({explicit=false}={}){
+  if(!foreground()){suspend();return Promise.resolve(view);}
   if(mutation)return Promise.resolve(view);
   if(flight&&flight.generation===generation)return flight.promise;
   if(["locked","session-changed","login-unconfirmed","logout-unconfirmed"].includes(view.status)&&explicit!==true)return Promise.resolve(view);
@@ -158,10 +186,11 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
     if(generation!==expected)return view;
     const result=await client.request("me");
     if(generation!==expected||result.generation!==expected)return view;
+    if(!foreground()){suspend();return view;}
     if(result.status===401){advance("anonymous");return view;}
     if(!result.ok||result.status!==200){advance("unavailable");return view;}
     const next=validateProfileResponse(mode,result.data);
-    if(before&&!sameAuthority(before,next)&&explicit!==true){
+    if(before&&(!sameAuthority(before,next)||before.expiresAt!==next.expiresAt)&&explicit!==true){
      advance("session-changed");return view;
     }
     anchor=next;
@@ -182,6 +211,7 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
  // The mutation marker survives local invalidation until the actual request
  // settles. Aborting fetch is not proof that Set-Cookie or a write was undone.
  function beginMutation(status,work,previous=null){
+  if(!foreground()){suspend();fail("SESSION_REVALIDATION_REQUIRED");}
   if(mutation||flight)fail("AUTH_OPERATION_BUSY");
   const expected=generation+1;
   const marker={};
@@ -405,6 +435,7 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
   });
  }
  async function requestBusiness(options){
+  if(!foreground()){suspend();fail("SESSION_REQUIRED");}
   if(view.status!=="authenticated")fail("SESSION_REQUIRED");
   const expected=generation;
   try{
@@ -424,6 +455,13 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
    throw error;
   }
  }
- function dispose(){coordinator.close();invalidate();listeners.clear();}
+ function dispose(){
+  if(disposed)return;
+  disposed=true;
+  lifecycleDocument?.removeEventListener("visibilitychange",visibilityChanged);
+  lifecycleWindow?.removeEventListener("pagehide",pageHide);
+  lifecycleWindow?.removeEventListener("pageshow",pageShow);
+  coordinator.close();invalidate();listeners.clear();
+ }
  return Object.freeze({getSnapshot,subscribe,isCurrent,restore,invalidate,dispose,signIn,signInPrivileged,signOut,requestRecovery,resetPassword,register,requestBusiness});
 }

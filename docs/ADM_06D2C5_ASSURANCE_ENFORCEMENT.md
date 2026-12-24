@@ -467,3 +467,28 @@ trusted offline scanner state, review, clean binary response and durable
 same-tenant audit. The synthetic scan outcome qualifies the authorization
 path, not malware detection or full file-format screening. No production
 scanner, release activation, hosted deployment or phase exit.
+
+### C5.3J qualified evidence (24 December 2026)
+Exact head `808f4cc77c02ba84c900dd3f6759cf0c326ee653`: Backend CI
+51335815707 and Frontend CI 51335815572 completed successfully. Raw logs
+confirm 672/672 backend and 279/279 frontend regressions with zero failures,
+cancellations or skips, 27 C4 and 29 C5 distinct markers, 36 tenant responsive
+checks and frontend responsive Chromium. The mounted document write and audited
+download marker passed. No production scanner or document-list grant is implied.
+
+## C5.3K — browser lifecycle authority revalidation
+In the inactive cookie controller, visibility loss and pagehide discard the
+public profile and advance the request generation. Hidden pages cannot restore
+or invoke protected requests. A previously confirmed session may reopen on
+foreground only after a new /me response confirms the exact same authority
+and absolute deadline; a changed cookie requires explicit reconciliation.
+An interrupted authentication mutation remains locally locked; no automatic
+retry or authority adoption. Browser lifecycle listeners are removed on
+disposal. Four deterministic tests cover same-session resume, replacement
+and changed deadline denial, stale protected responses and interrupted
+authentication. The genuine Chromium tab-switch harness additionally exercises
+lifecycle loss and server confirmation; dispatched pagehide/pageshow events
+test handlers, not a guarantee that BFCache is enabled. A new mandatory
+LIFECYCLE_BROWSER marker must pass. Full product wiring and browser termination
+or uncertain server commit reconciliation remain open. No runtime grants,
+production migration, deployment or phase exit. Exact-head CI pending.

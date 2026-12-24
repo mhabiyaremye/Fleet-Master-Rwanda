@@ -161,6 +161,7 @@ def run():
                 const employees=await controller.requestBusiness({path:api+'/employees'});
                 if(!employees.ok||employees.data.employees[0].membership_id!==controllerMember)throw Error('controller privileged access');
                 globalThis.fmrFixtureController=controller;
+                globalThis.fmrFixtureGeneration=controller.getSnapshot().generation;
                 done({ok:true});
               })().catch(e=>done({ok:false,stage:e.message.slice(0,80)}));
             """})
@@ -189,7 +190,21 @@ def run():
             result=command("/execute/async",{"args":[],"script":"""
               const done=arguments[arguments.length-1];
               (async()=>{
-                if(!(await globalThis.fmrFixtureController.signOut()).confirmed)throw Error('controller privileged logout');
+                const controller=globalThis.fmrFixtureController;
+                // Real tab switch must invalidate pre-switch data. A foreground
+                // read may already be in flight; wait for matching confirmation.
+                if(controller.isCurrent(globalThis.fmrFixtureGeneration))throw Error('old foreground generation survived');
+                if(controller.getSnapshot().status!=='authenticated')await controller.restore();
+                if(controller.getSnapshot().status!=='authenticated'||!controller.getSnapshot().profile)throw Error('foreground revalidation');
+                if(controller.isCurrent(globalThis.fmrFixtureGeneration))throw Error('old authority reactivated');
+                // Exercise pagehide/pageshow handlers without assuming Chromium
+                // has enabled BFCache in this disposable WebDriver context.
+                const before=controller.getSnapshot().generation;
+                window.dispatchEvent(new Event('pagehide'));
+                if(controller.isCurrent(before)||controller.getSnapshot().profile||controller.getSnapshot().status!=='suspended')throw Error('pagehide authority');
+                window.dispatchEvent(new Event('pageshow'));
+                if((await controller.restore()).status!=='authenticated'||controller.isCurrent(before))throw Error('pageshow revalidation');
+                if(!(await controller.signOut()).confirmed)throw Error('controller privileged logout');
                 done({ok:true});
               })().catch(e=>done({ok:false,stage:e.message.slice(0,80)}));
             """})
@@ -227,6 +242,7 @@ def run():
             """})
             assert result=={"ok":True},str(result)
             print("ADM06D2C5_CROSS_TAB_BROWSER_PASSED",flush=True)
+            print("ADM06D2C5_LIFECYCLE_BROWSER_PASSED",flush=True)
             assert not any(c.get("name")=="__Host-fmr_session" for c in request("GET","/session/"+session+"/cookie"))
             print("ADM06D2C5_BROWSER_APPLICATION_HTTP_PASSED",flush=True)
         cdp("WebAuthn.removeVirtualAuthenticator",{"authenticatorId":auth})

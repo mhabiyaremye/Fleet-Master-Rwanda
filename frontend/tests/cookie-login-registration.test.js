@@ -11,9 +11,9 @@ const credentials={email:"synthetic@example.test",password:"synthetic-only",orga
 const registration={firstname:"Test",lastname:"Employee",employeeId:"D-1",gender:"Male",email:"test@example.test",password:"synthetic-only"};
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json"}});
 const err=code=>e=>e.code===code;
-function fixture({mode="tenant",getAssertion,coordination}={}){
+function fixture({mode="tenant",getAssertion,coordination,lifecycle}={}){
  const calls=[];let reply=()=>json({code:"SESSION_INVALID"},401);
- const controller=createCookieSessionController({mode,getAssertion,coordination,fetchImpl:async(path,options)=>{calls.push({path,options});return reply(path,options);}});
+ const controller=createCookieSessionController({mode,getAssertion,coordination,lifecycle,fetchImpl:async(path,options)=>{calls.push({path,options});return reply(path,options);}});
  return {controller,calls,reply:fn=>{reply=fn;}};
 }
 test("login is gated by initial server bootstrap and validates input before sending",async()=>{
@@ -244,4 +244,64 @@ test("unavailable browser coordination fails closed without network or local fal
  assert.equal((await f.controller.restore()).status,"unavailable");assert.equal(f.calls.length,0);
  await assert.rejects(f.controller.signIn(credentials),err("SESSION_REVALIDATION_REQUIRED"));
  f.controller.dispose();assert.equal(f.controller.getSnapshot().profile,null);
+});
+
+function browserLifecycle(){
+ const document=new EventTarget(),window=new EventTarget();
+ document.visibilityState="visible";
+ function visibility(value){document.visibilityState=value;document.dispatchEvent(new Event("visibilitychange"));}
+ return {document,window,visibility,hidePage:()=>window.dispatchEvent(new Event("pagehide")),showPage:()=>window.dispatchEvent(new Event("pageshow"))};
+}
+test("hidden page discards protected state and only resumes the exact same authority",async()=>{
+ const lifecycle=browserLifecycle(),f=fixture({lifecycle});f.reply(()=>json(auth));
+ const original=await f.controller.restore();
+ lifecycle.visibility("hidden");
+ assert.equal(f.controller.getSnapshot().status,"suspended");
+ assert.equal(f.controller.getSnapshot().profile,null);
+ assert.equal(f.controller.isCurrent(original.generation),false);
+ await assert.rejects(f.controller.requestBusiness({path:"/api/tenant/vehicles"}),err("SESSION_REQUIRED"));
+ assert.equal((await f.controller.restore({explicit:true})).status,"suspended");
+ assert.equal(f.calls.length,1);
+ let release;f.reply(()=>new Promise(ok=>{release=()=>ok(json(auth));}));
+ lifecycle.visibility("visible");
+ assert.equal(f.controller.getSnapshot().status,"checking");
+ assert.equal(f.controller.getSnapshot().profile,null);
+ const pending=f.controller.restore();await Promise.resolve();
+ release();const confirmed=await pending;
+ assert.equal(confirmed.status,"authenticated");
+ assert.equal(f.controller.isCurrent(original.generation),false);
+ assert.equal(f.calls.length,2);f.controller.dispose();
+});
+test("restored page never silently adopts a replacement or changed absolute lifetime",async()=>{
+ for(const replacement of [next,{...auth,expiresAt:"2026-12-08T17:00:00.000Z"}]){
+  const lifecycle=browserLifecycle(),f=fixture({lifecycle});f.reply(()=>json(auth));await f.controller.restore();
+  lifecycle.hidePage();assert.equal(f.controller.getSnapshot().status,"suspended");
+  f.reply(()=>json(replacement));lifecycle.showPage();
+  assert.equal((await f.controller.restore()).status,"session-changed");
+  assert.equal(f.controller.getSnapshot().profile,null);
+  assert.equal((await f.controller.restore()).status,"session-changed");
+  assert.equal(f.calls.length,2);f.controller.dispose();
+ }
+});
+test("a protected response arriving after suspension cannot update the foreground",async()=>{
+ const lifecycle=browserLifecycle(),f=fixture({lifecycle});f.reply(()=>json(auth));await f.controller.restore();
+ let entered,release;const started=new Promise(ok=>{entered=ok;});
+ f.reply(()=>new Promise(ok=>{release=()=>ok(json({success:true,vehicles:[]}));entered();}));
+ const pending=f.controller.requestBusiness({path:"/api/tenant/vehicles"});await started;
+ lifecycle.visibility("hidden");assert.equal(f.calls[1].options.signal.aborted,true);
+ release();await assert.rejects(pending,err("STALE_RESPONSE"));
+ f.reply(()=>json({code:"SESSION_INVALID"},401));lifecycle.visibility("visible");
+ assert.equal((await f.controller.restore()).status,"anonymous");
+ assert.equal(f.controller.getSnapshot().profile,null);assert.equal(f.calls.length,3);f.controller.dispose();
+});
+test("suspending an authentication mutation locks uncertain authority without retry or implicit restoration",async()=>{
+ const lifecycle=browserLifecycle(),f=fixture({lifecycle});await f.controller.restore();
+ let entered,release;const started=new Promise(ok=>{entered=ok;});
+ f.reply(()=>new Promise(ok=>{release=()=>ok(json(next));entered();}));
+ const signing=f.controller.signIn(credentials);await started;
+ lifecycle.hidePage();assert.equal(f.controller.getSnapshot().status,"locked");assert.equal(f.calls[1].options.signal.aborted,true);
+ lifecycle.showPage();assert.equal((await f.controller.restore()).status,"locked");
+ release();await assert.rejects(signing,err("STALE_RESPONSE"));
+ assert.equal((await f.controller.restore()).status,"locked");assert.equal(f.calls.length,2);
+ f.controller.dispose();lifecycle.hidePage();lifecycle.showPage();assert.equal(f.calls.length,2);
 });
