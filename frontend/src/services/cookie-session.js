@@ -116,7 +116,7 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
  let pageHidden=false,disposed=false;
  const foreground=()=>!disposed&&!pageHidden&&(!lifecycleDocument||lifecycleDocument.visibilityState==="visible");
  let view=Object.freeze({status:"initial",generation,profile:null,expiresAt:null,lastActivityAt:null,effectiveExpiryAt:null});
- const listeners=new Set();
+ const listeners=new Set(),localBusiness=new Set();
  const client=createCookieApiClient({mode,fetchImpl,getContext:()=>({
   generation,sessionVersion:proof?.sessionVersion??null,csrfToken:proof?.csrfToken??null,signal:abort.signal
  })});
@@ -210,15 +210,27 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
  }
  // The mutation marker survives local invalidation until the actual request
  // settles. Aborting fetch is not proof that Set-Cookie or a write was undone.
+ // Advancing the generation aborts this controller's requests, but Web Locks
+ // release only when their callbacks settle. Drain just these local callbacks
+ // before the non-waiting exclusive request. Do not queue behind another tab,
+ // retry a mutation, or keep protected UI visible during the drain.
+ async function drainLocalBusiness(pending){
+  if(!pending.length)return;
+  let timer;
+  try{await Promise.race([Promise.all(pending),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new CookieApiError("AUTH_OPERATION_BUSY")),5000);})]);}
+  finally{clearTimeout(timer);}
+ }
  function beginMutation(status,work,previous=null){
   if(!foreground()){suspend();fail("SESSION_REVALIDATION_REQUIRED");}
   if(mutation||flight)fail("AUTH_OPERATION_BUSY");
   const expected=generation+1;
-  const marker={};
+  const marker={},pending=[...localBusiness];
   mutation=marker;
   const task=Promise.resolve().then(async()=>{
    try{
     if(generation!==expected)fail("STALE_RESPONSE");
+    await drainLocalBusiness(pending);
+    if(generation!==expected||!foreground())fail("STALE_RESPONSE");
     return await coordinator.run("exclusive",async()=>{
      if(generation!==expected)fail("STALE_RESPONSE");
      return work(expected);
@@ -499,6 +511,7 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
   if(!foreground()){suspend();fail("SESSION_REQUIRED");}
   if(view.status!=="authenticated")fail("SESSION_REQUIRED");
   const expected=generation;
+  let settled;const local=new Promise(resolve=>{settled=resolve;});localBusiness.add(local);
   try{
    return await coordinator.run("shared",async()=>{
     if(!isCurrent(expected))fail("STALE_RESPONSE");
@@ -514,7 +527,7 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
   }catch(error){
    if(isCurrent(expected)&&error instanceof CookieApiError&&["AUTH_OPERATION_BUSY","SESSION_COORDINATION_UNAVAILABLE"].includes(error.code))advance("session-changed");
    throw error;
-  }
+  }finally{localBusiness.delete(local);settled();}
  }
  function dispose(){
   if(disposed)return;

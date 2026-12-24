@@ -393,3 +393,40 @@ test("privileged rotation failure and assertion cancellation never automatically
  assert.equal((await g.controller.signInPrivileged(credentials)).confirmed,false);
  assert.equal(g.controller.getSnapshot().status,"locked");assert.equal(g.calls.length,2);
 });
+
+test("logout drains the same controller's aborted business request before acquiring exclusive browser coordination",async()=>{
+ const f=fixture({coordination:sharedCoordination()});
+ f.reply(()=>json(auth));await f.controller.restore();
+ const before=f.controller.getSnapshot().generation;
+ let entered,release;const started=new Promise(resolve=>{entered=resolve;});
+ f.reply((path,options)=>{
+  if(path==="/api/tenant/vehicles")return new Promise(resolve=>{release=()=>resolve(json({success:true,vehicles:[]}));entered(options.signal);});
+  if(path==="/api/tenant/auth/logout"){assert.equal(options.headers.get("X-FMR-Session-Version"),firstVersion);return new Response(null,{status:204});}
+  if(path==="/api/tenant/auth/me")return json({code:"SESSION_INVALID"},401);
+  throw Error("Unexpected request");
+ });
+ const pending=f.controller.requestBusiness({path:"/api/tenant/vehicles"});
+ const stale=assert.rejects(pending,err("STALE_RESPONSE"));
+ const signal=await started;
+ const logout=f.controller.signOut();
+ assert.equal(f.controller.getSnapshot().status,"signing-out");
+ assert.equal(f.controller.getSnapshot().profile,null);
+ assert.equal(signal.aborted,true);
+ assert.equal(f.controller.isCurrent(before),false);
+ await Promise.resolve();assert.equal(f.calls.filter(c=>c.path.endsWith("/logout")).length,0);
+ release();await stale;
+ assert.equal((await logout).confirmed,true);
+ assert.equal(f.controller.getSnapshot().status,"anonymous");
+ assert.equal(f.calls.filter(c=>c.path.endsWith("/logout")).length,1);
+ f.controller.dispose();
+});
+test("external invalidation during the local drain stops the cookie mutation",async()=>{
+ const f=fixture({coordination:sharedCoordination()});f.reply(()=>json(auth));await f.controller.restore();
+ let entered,release;const started=new Promise(resolve=>{entered=resolve;});
+ f.reply(path=>{if(path!=="/api/tenant/vehicles")throw Error("Mutation must not reach network");return new Promise(resolve=>{release=()=>resolve(json({success:true,vehicles:[]}));entered();});});
+ const pending=f.controller.requestBusiness({path:"/api/tenant/vehicles"}),stale=assert.rejects(pending,err("STALE_RESPONSE"));await started;
+ const logout=f.controller.signOut(),denied=assert.rejects(logout,err("STALE_RESPONSE"));
+ f.controller.invalidate();release();await stale;await denied;
+ assert.equal(f.controller.getSnapshot().status,"locked");
+ assert.equal(f.calls.filter(c=>c.path.endsWith("/logout")).length,0);f.controller.dispose();
+});

@@ -615,3 +615,20 @@ This does not shorten the prior rotation fence or modify the prior witness.
 Exact-head CI required. Restricted membership/definer consumers, actual
 privileged invitation issuance, production governance and final C6 remain
 open; no merge or hosted activation, B5 NO-GO and AUTH14 unchanged.
+
+### C5.3O genuine App correction
+Head `1a3fdc3818d842e04b07f13fcdba1ca43a3db488`: frontend CI 51534424221
+293/293 and mounted App Chromium contract passed. Backend 51534424214
+passed all 672 established regressions, 53 mandatory negative controls,
+tenant-responsive checks and mounted onboarding/recovery witnesses.
+The actual App achieved WebAuthn administrator login, wrong-role routing,
+confirmed admin logout, and Driver login/role routing, but the final Driver
+logout did not reach the login form within the browser deadline. A local
+business GET still draining its Web Locks callback can conflict with an
+immediate exclusive cookie mutation; the same-controller drain is now
+bounded to five seconds, with prior protected state hidden and generation
+advanced before waiting. External controller contention remains non-waiting
+and fail-closed. No retry or relaxation of server logout confirmation.
+Two deterministic local tests exercise same-controller drain and invalidation.
+The genuine browser witness retains its original immediate logout acceptance
+and logs only safe state on failure. Exact-head requalification required.

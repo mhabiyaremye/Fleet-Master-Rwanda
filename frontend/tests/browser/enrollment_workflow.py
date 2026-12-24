@@ -343,7 +343,10 @@ def run():
                     assert any(c.get("name")=="__Host-fmr_session" and c.get("httpOnly") and c.get("secure") for c in cookies)
                 def logout():
                     assert js("const b=[...document.querySelectorAll('button')].find(x=>x.innerText==='Log out');if(!b)return false;b.click();return true;")
-                    wait_text("Sign-in method")
+                    try:wait_text("Sign-in method")
+                    except AssertionError as error:
+                        state=js("return {path:location.pathname,heading:document.querySelector('h1')?.innerText,protected:!!document.querySelector('.fmr-dashboard')};")
+                        raise AssertionError("Actual App logout not confirmed; "+str(state)) from error
                     assert not any(c.get("name")=="__Host-fmr_session" for c in request("GET","/session/"+session+"/cookie"))
                     assert command("/execute/async",{"args":[],"script":"const done=arguments[0];fetch('/api/tenant/auth/me').then(r=>done(r.status)).catch(()=>done(0));"})==401
                 go("/admin")
