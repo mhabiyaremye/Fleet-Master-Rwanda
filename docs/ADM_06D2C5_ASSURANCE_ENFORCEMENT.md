@@ -555,3 +555,35 @@ atomic source revocation and unique new digest/version in the database.
 The onboarding fixture isolation correction preserves the existing directory
 assertion. Exact-head CI required; no hosted deployment, migration, general
 runtime grant or Phase 1 exit authorization.
+
+### C5.3M qualification
+Exact head `47beaf4eb070a969754d1df446f088cb45d1bae3`:
+Frontend CI 51531752755 passed 290/290 and responsive Chromium; backend
+CI 51531752806 passed 672/672, 53 mandatory negative controls, 27 C4
+and 32 C5 verified markers, and 36 tenant responsive checks. Both new
+MOUNTED_INVITED_REGISTRATION and PRIVILEGED_ROTATION_BROWSER witnesses
+passed. No skipped/cancelled regressions; no hosted activation.
+
+## C5.3N — disposable App authentication composition
+The explicit candidate build flag `VITE_FMR_C5_COOKIE_CANDIDATE=1`
+requires tenant mode, same-origin HTTPS loopback and no API base override.
+An invalid opt-in blocks all authentication, and an opted-in build cannot
+use the legacy API adapter. The existing React App and role workspace now
+use a single in-memory controller, route by the confirmed server profile,
+unmount the protected tree at a session-generation change, and use its
+fixed JSON business adapter. Public forms implement invited registration,
+verification, driver password authentication, explicit privileged passkey
+authentication, password recovery/reset, and confirmed logout. Privileged
+users can explicitly renew their session through the existing C5.3M
+rotation path; no automatic password-only fallback. Pending and uncertain
+outcomes never render a protected workspace. Unconverted dedicated
+membership/lifecycle/history, invitation-management/acceptance and
+binary-document controls remain unavailable in the candidate only; default
+legacy routing is unchanged. The candidate UI is not a hosted build.
+The browser test builds the actual App, uses a synthetic loopback TLS
+contract server and real Chromium to verify role routing, ignored stale
+bearer storage, HttpOnly cookie delivery, exact logout proof, rate-limit
+feedback, recovery and registration/verification forms. It is separate
+from C5.3M's real DB/passkey witness; it does not qualify the restricted
+consumers or replace C6's end-to-end independent review. Exact-head CI
+required. B5 NO-GO, AUTH14 and release constraints stay unchanged.

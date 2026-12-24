@@ -1,5 +1,6 @@
 
 import { expireRejectedSession } from "./session.js";
+import {candidateUiRequested} from "./candidate-ui-session.js";
 
 export const tenantMode = import.meta.env.VITE_TENANT_ONLY_MODE === "true";
 const API_BASE_URL = (
@@ -7,6 +8,7 @@ const API_BASE_URL = (
 ).replace(/\/+$/, "");
 
 export async function apiFetch(endpoint, options = {}) {
+  if(candidateUiRequested)throw Error("Legacy transport is disabled in the secure authentication profile.");
   const path = endpoint.startsWith("/")
     ? endpoint
     : `/${endpoint}`;
