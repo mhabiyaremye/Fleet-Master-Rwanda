@@ -45,15 +45,15 @@ const validCredentialId=value=>typeof value==="string"&&/^[A-Za-z0-9_-]{22,1024}
 const bytes=value=>Uint8Array.from(atob(value.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(value.length/4)*4,"=")),c=>c.charCodeAt(0));
 const encode=value=>btoa(String.fromCharCode(...new Uint8Array(value))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 function validateAttempt(value){
- if(!exactKeys(value,["success","operationId","preauthCredential","publicKey"])||value.success!==true||
-   typeof value.operationId!=="string"||!UUID.test(value.operationId)||typeof value.preauthCredential!=="string"||!CSRF.test(value.preauthCredential))fail("AUTH_CONTRACT_MISMATCH");
+ if(!exactKeys(value,["success","operationId","preauthCredential","sourceBinding","publicKey"])||value.success!==true||
+   typeof value.operationId!=="string"||!UUID.test(value.operationId)||typeof value.preauthCredential!=="string"||!CSRF.test(value.preauthCredential)||typeof value.sourceBinding!=="string"||!CSRF.test(value.sourceBinding))fail("AUTH_CONTRACT_MISMATCH");
  const p=value.publicKey;
  if(!exactKeys(p,["challenge","rpId","timeout","userVerification","allowCredentials"])||
    typeof p.challenge!=="string"||!CSRF.test(p.challenge)||p.rpId!=="localhost"||p.timeout!==120000||
    p.userVerification!=="required"||!Array.isArray(p.allowCredentials)||p.allowCredentials.length!==1||
    !exactKeys(p.allowCredentials[0],["type","id"])||p.allowCredentials[0].type!=="public-key"||!validCredentialId(p.allowCredentials[0].id))
   fail("AUTH_CONTRACT_MISMATCH");
- return {operationId:value.operationId,preauthCredential:value.preauthCredential,publicKey:{...p,allowCredentials:p.allowCredentials.map(x=>({...x}))}};
+ return {operationId:value.operationId,preauthCredential:value.preauthCredential,sourceBinding:value.sourceBinding,publicKey:{...p,allowCredentials:p.allowCredentials.map(x=>({...x}))}};
 }
 async function browserAssertion(options,signal){
  if(globalThis.isSecureContext!==true||typeof globalThis.navigator?.credentials?.get!=="function")fail("AUTHENTICATOR_UNAVAILABLE");
@@ -288,8 +288,10 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
   if(mode!=="tenant")fail("PRIVILEGED_LOGIN_UNAVAILABLE");
   if(!exactKeys(input,["email","password","organizationId"])||!inputText(input.email,254)||
     !inputText(input.password,1024)||!validId(input.organizationId))fail("INVALID_LOGIN_INPUT");
-  // Fresh privileged candidate only. Rotation needs its own HTTP contract.
-  if(view.status!=="anonymous")fail("SESSION_REVALIDATION_REQUIRED");
+  // Rotation is only from a confirmed privileged session of the same tenant.
+  // The backend binds the exact cookie/version/CSRF and source authority.
+  if(view.status!=="anonymous"&&!(view.status==="authenticated"&&proof&&proof.profile.role!=="Driver"&&proof.profile.organizationId===input.organizationId))fail("SESSION_REVALIDATION_REQUIRED");
+  const previous=proof;
   const json={email:input.email,password:input.password,organizationId:input.organizationId};
   return beginMutation("signing-in",async expected=>{
    let attempt=null,completionSent=false;
@@ -297,7 +299,7 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
     const started=await client.request("privilegedBegin",{json});json.password="";
     if(generation!==expected||started.generation!==expected)fail("STALE_RESPONSE");
     if(!started.ok){
-     advance([400,401,429].includes(started.status)?"anonymous":"locked");
+     advance([400,401,429].includes(started.status)&&!previous?"anonymous":"locked");
      return resultSummary(started,{confirmed:false});
     }
     if(started.status!==200)fail("AUTH_CONTRACT_MISMATCH");
@@ -306,16 +308,18 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
     if(generation!==expected)fail("STALE_RESPONSE");
     if(!record(assertion))fail("ASSERTION_UNAVAILABLE");
     completionSent=true;
-    const result=await client.request("privilegedComplete",{json:{operationId:attempt.operationId,preauthCredential:attempt.preauthCredential,response:assertion}});
-    attempt.preauthCredential="";
+    const result=await client.request("privilegedComplete",{json:{operationId:attempt.operationId,preauthCredential:attempt.preauthCredential,sourceBinding:attempt.sourceBinding,response:assertion}});
+    attempt.preauthCredential="";attempt.sourceBinding="";
     if(generation!==expected||result.generation!==expected)fail("STALE_RESPONSE");
     if(!result.ok){
-     advance([400,401,429].includes(result.status)?"anonymous":"login-unconfirmed");
+     advance([400,401,429].includes(result.status)?(previous?"locked":"anonymous"):"login-unconfirmed");
      return resultSummary(result,{confirmed:false});
     }
     if(result.status!==200)fail("AUTH_CONTRACT_MISMATCH");
     const issued=validateProfileResponse(mode,result.data);
     if(issued.profile.role==="Driver"||issued.profile.organizationId!==json.organizationId)fail("AUTH_CONTRACT_MISMATCH");
+    if(previous&&(issued.sessionVersion===previous.sessionVersion||issued.csrfToken===previous.csrfToken||
+       ["role","organizationId","membershipId","employeeId"].some(k=>issued.profile[k]!==previous.profile[k])))fail("AUTH_CONTRACT_MISMATCH");
     const check=await client.request("me");
     if(generation!==expected||check.generation!==expected)fail("STALE_RESPONSE");
     if(!check.ok||check.status!==200)fail("LOGIN_UNCONFIRMED");
@@ -325,11 +329,11 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
     if(!isCurrent(expected+1))fail("STALE_RESPONSE");
     return resultSummary(result,{confirmed:true,generation:expected+1});
    }catch(error){
-    if(generation===expected)advance(completionSent?"login-unconfirmed":"anonymous");
+    if(generation===expected)advance(completionSent?"login-unconfirmed":previous?"locked":"anonymous");
     if(error instanceof CookieApiError&&error.code==="STALE_RESPONSE")throw error;
     fail(completionSent?"LOGIN_UNCONFIRMED":"PRIVILEGED_ASSERTION_UNCONFIRMED");
-   }finally{json.password="";if(attempt)attempt.preauthCredential="";}
-  });
+   }finally{json.password="";if(attempt){attempt.preauthCredential="";attempt.sourceBinding="";}}
+  },previous);
  }
  async function signOut(){
   if(mutation||flight)fail("AUTH_OPERATION_BUSY");

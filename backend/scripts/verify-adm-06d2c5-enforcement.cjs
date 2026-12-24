@@ -532,11 +532,12 @@ async function verifyCandidateBrowser(){
   // claim routines through the same mounted TLS route composition as app.js.
   const {invitationDigest}=require("../src/modules/accounts/tenant-invitation-credential.cjs");
   const {issueEmailChallenge}=require("../src/modules/accounts/tenant-email-challenge.cjs");
+  const onboardingAdmin=await seed("admin");
   const invite={invitationId:randomUUID(),secret:randomBytes(32).toString("base64url"),
     firstname:"Synthetic",lastname:"Invited",password:"synthetic-"+randomUUID()};
   const email=randomUUID()+"@example.invalid",employeeId="C5INV-"+randomUUID();
   await pool.query("WITH tick AS MATERIALIZED (SELECT clock_timestamp() t) INSERT INTO fmr_onboarding.invitations(organization_id,invitation_id,actor_membership_id,email,employee_id,requested_role,credential_digest,issued_at,expires_at) SELECT $1,$2,$3,$4,$5,'Driver',$6,t,t+interval '24 hours' FROM tick",
-    [admin.org,invite.invitationId,admin.member,email,employeeId,invitationDigest(invite.secret)]);
+    [onboardingAdmin.org,invite.invitationId,onboardingAdmin.member,email,employeeId,invitationDigest(invite.secret)]);
   const regPath="/onboarding/registration",verifyPath="/onboarding/verification";
   assert.equal((await post(regPath,invite)).status,503);
   app.locals.c5Onboarding=Object.freeze({registration:registrationPool,verification:verificationPool});
@@ -555,15 +556,15 @@ async function verifyCandidateBrowser(){
   assert.equal(registration.status,201);assert.equal(registration.cookie,undefined);
   const projected=registration.body.registration;
   assert.deepEqual(Object.keys(registration.body).sort(),["registration","success"]);
-  assert.equal(projected.invitationId,invite.invitationId);assert.equal(projected.organizationId,admin.org);assert.equal(projected.status,"pending");
+  assert.equal(projected.invitationId,invite.invitationId);assert.equal(projected.organizationId,onboardingAdmin.org);assert.equal(projected.status,"pending");
   assert.ok(!JSON.stringify(registration.body).includes(invite.secret)&&!JSON.stringify(registration.body).includes(invite.password));
   const invited=await one(pool,"SELECT id,status,role,employee_id,password FROM public.users WHERE email=$1",[email]);
   assert.equal(invited.status,"pending");assert.equal(invited.role,null);assert.equal(invited.employee_id,null);
   assert.equal(await bcrypt.compare(invite.password,invited.password),true);
   assert.equal((await post(regPath,invite)).status,403);
-  const invitedLogin={email,password:invite.password,organizationId:admin.org};
+  const invitedLogin={email,password:invite.password,organizationId:onboardingAdmin.org};
   assert.equal((await post("/login",invitedLogin)).status,401);
-  const challenge=await issueEmailChallenge(challengeIssuer,{organizationId:admin.org,invitationId:invite.invitationId});
+  const challenge=await issueEmailChallenge(challengeIssuer,{organizationId:onboardingAdmin.org,invitationId:invite.invitationId});
   assert.equal(challenge.ok,true);assert.equal(challenge.email,email);
   const proof={challengeId:challenge.challengeId,secret:challenge.secret};
   assert.notEqual(proof.secret,invite.secret);
@@ -576,11 +577,11 @@ async function verifyCandidateBrowser(){
   assert.equal((await one(pool,"SELECT status FROM public.users WHERE id=$1",[invited.id])).status,"pending");
   const verified=await post(verifyPath,proof);
   assert.equal(verified.status,200);assert.equal(verified.cookie,undefined);
-  assert.deepEqual(verified.body,{success:true,verification:{ok:true,organizationId:admin.org,membershipId:projected.membershipId,accountStatus:"approved",membershipStatus:"pending"}});
+  assert.deepEqual(verified.body,{success:true,verification:{ok:true,organizationId:onboardingAdmin.org,membershipId:projected.membershipId,accountStatus:"approved",membershipStatus:"pending"}});
   assert.ok(!JSON.stringify(verified.body).includes(proof.secret));
   assert.equal((await post(verifyPath,proof)).status,403);
   assert.equal((await post("/login",invitedLogin)).status,401);
-  assert.deepEqual(await one(pool,"SELECT u.status account,m.status membership,m.role,m.employee_id FROM public.users u JOIN public.organization_memberships m ON m.user_id=u.id WHERE u.id=$1 AND m.organization_id=$2",[invited.id,admin.org]),{account:"approved",membership:"pending",role:"Driver",employee_id:employeeId});
+  assert.deepEqual(await one(pool,"SELECT u.status account,m.status membership,m.role,m.employee_id FROM public.users u JOIN public.organization_memberships m ON m.user_id=u.id WHERE u.id=$1 AND m.organization_id=$2",[invited.id,onboardingAdmin.org]),{account:"approved",membership:"pending",role:"Driver",employee_id:employeeId});
   assert.equal((await one(pool,"SELECT count(*)::int n FROM public.user_sessions WHERE user_id=$1",[invited.id])).n,0);
   assert.equal((await one(pool,"SELECT count(*)::int n FROM fmr_onboarding.identity_verifications WHERE proof_id=$1 AND user_id=$2",[proof.challengeId,invited.id])).n,1);
   console.log("ADM06D2C5_MOUNTED_INVITED_REGISTRATION_VERIFIED");
@@ -590,20 +591,25 @@ async function verifyCandidateBrowser(){
   await new Promise((ok,fail)=>{
    const child=spawn("python3",[resolve(__dirname,"../../frontend/tests/browser/enrollment_workflow.py")],{env:{...env,FMR_ENROLLMENT_BROWSER_FIXTURE:JSON.stringify(fixture)},stdio:["ignore","pipe","pipe"]});
    let output="",error="";child.stdout.on("data",v=>{output+=v});child.stderr.on("data",v=>{error+=v});
-   const timer=setTimeout(()=>{child.kill("SIGKILL");fail(Error("C5 browser timeout"));},90000);
+   const timer=setTimeout(()=>{child.kill("SIGKILL");fail(Error("C5 browser timeout"));},240000);
    child.once("error",e=>{clearTimeout(timer);fail(e);});
    child.once("close",code=>{
     clearTimeout(timer);
-    if(code===0&&["ADM06D2C5_BROWSER_APPLICATION_HTTP_PASSED","ADM06D2C5_CROSS_TAB_BROWSER_PASSED","ADM06D2C5_LIFECYCLE_BROWSER_PASSED"].every(marker=>output.split(/\r?\n/).includes(marker)))ok();
+    if(code===0&&["ADM06D2C5_BROWSER_APPLICATION_HTTP_PASSED","ADM06D2C5_CROSS_TAB_BROWSER_PASSED","ADM06D2C5_LIFECYCLE_BROWSER_PASSED","ADM06D2C5_PRIVILEGED_ROTATION_BROWSER_PASSED"].every(marker=>output.split(/\r?\n/).includes(marker)))ok();
     else fail(Error("C5 Chromium verification failed: "+error.slice(-1500)));
    });
   });
   assert.equal(registered.size,2);
   for(const user of [admin,controllerAdmin,driver]){
-   const rows=(await pool.query("SELECT credential_kind,revocation_reason,revoked_at,token_digest FROM public.user_sessions WHERE user_id=$1",[user.uid])).rows;
-   assert.equal(rows.length,user===driver?3:1);
+   const rows=(await pool.query("SELECT credential_kind,revocation_reason,revoked_at,token_digest,created_at,session_version FROM public.user_sessions WHERE user_id=$1",[user.uid])).rows;
+   assert.equal(rows.length,user===driver?3:user===controllerAdmin?2:1);
    assert.equal(rows.filter(row=>row.revocation_reason==="user_logout").length,1);
    assert.equal(rows.filter(row=>row.revocation_reason==="password_reset").length,user===driver?2:0);
+   assert.equal(rows.filter(row=>row.revocation_reason==="session_rotated").length,user===controllerAdmin?1:0);
+   if(user===controllerAdmin){
+    const old=rows.find(row=>row.revocation_reason==="session_rotated"),next=rows.find(row=>row.revocation_reason==="user_logout");
+    assert.equal(old.revoked_at.getTime(),next.created_at.getTime());assert.notEqual(old.session_version,next.session_version);assert.notDeepEqual(old.token_digest,next.token_digest);
+   }
    for(const row of rows){assert.equal(row.credential_kind,"opaque_v1");assert.ok(row.revoked_at);assert.equal(row.token_digest.length,32);}
   }
   assert.equal((await one(admission,"SELECT count(*)::int AS n FROM fmr_auth_admission.leases")).n,0);
@@ -612,6 +618,7 @@ async function verifyCandidateBrowser(){
   console.log("ADM06D2C5_COOKIE_CONTROLLER_BROWSER_VERIFIED");
   console.log("ADM06D2C5_CROSS_TAB_BROWSER_VERIFIED");
   console.log("ADM06D2C5_LIFECYCLE_BROWSER_VERIFIED");
+  console.log("ADM06D2C5_PRIVILEGED_ROTATION_BROWSER_VERIFIED");
  }finally{
   if(server?.listening)await new Promise(ok=>server.close(ok));
   rmSync(dir,{recursive:true,force:true});

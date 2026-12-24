@@ -520,3 +520,38 @@ sessions. The trusted fixture issuer is not real email delivery or qualified
 privileged invitation issuance. Full product registration UI and admin
 approval integration, restricted consumer conversion, rotation and C6 remain
 open. No hosted activation or phase exit. Exact-head CI pending.
+
+### C5.3L first qualification and fixture isolation
+Head `a614f9c1d11034f887760cfcb5e73d98f932ba47`: Frontend CI 51530806860
+passed 287/287 and responsive Chromium. Backend CI 51530806886 passed
+672/672 established regressions and the new
+MOUNTED_INVITED_REGISTRATION witness (including both ACL drift denials).
+It then failed the existing browser exact-directory assertion: the new
+synthetic pending employee was incorrectly seeded in the same admin
+organization that expects only its own browser fixture membership.
+Keep that assertion unchanged; seed onboarding in a distinct synthetic
+organization. The full candidate is not yet qualified.
+
+## C5.3M — exact-source privileged browser session rotation
+Retain the two-minute per-account preauth operation fence. The candidate HTTP
+begin/complete pair now accepts a current, assured, privileged same-tenant
+source only with matching cookie, version and CSRF. A domain-separated
+server HMAC binds the operation/token and fresh-or-rotation context to the
+exact source credential/version and trusted origin. Complete rejects a
+tampered or missing binding, stale proof or presentation as a fresh attempt
+before the trusted C4 claim. C4's existing durable rotation source and
+atomic finalizer remain authoritative; do not weaken or reimplement them.
+New session delivery additionally checks fixed source authority, fresh
+version and old source denial. The cookie controller hides prior UI, sends
+source proof on both requests, checks the new same-authority profile and
+fresh /me, and locks unconfirmed rotation or cancelled assertion rather than
+adopting the source automatically. Three additional local tests exercise
+proof continuity, scope and unchanged/replaced authority, and cancellation.
+A genuine Chromium witness retains the old operation until it expires
+(waiting 121 seconds), rotates a genuinely acquired privileged session,
+rejects damaged/no-source proof without consuming the assertion, proves a
+distinct HttpOnly cookie, denies the old version, and independently verifies
+atomic source revocation and unique new digest/version in the database.
+The onboarding fixture isolation correction preserves the existing directory
+assertion. Exact-head CI required; no hosted deployment, migration, general
+runtime grant or Phase 1 exit authorization.

@@ -123,11 +123,11 @@ export function createCookieApiClient({mode,getContext,fetchImpl=globalThis.fetc
   if((business||operation==="logout")&&context.sessionVersion===null)reject("SESSION_REQUIRED");
   if((safe.has(method)||operation==="logout"||operation==="clearStale")&&(json!==undefined||file!==undefined))reject("INVALID_REQUEST_BODY");
   if(["login","register","privilegedBegin","privilegedComplete","recover","consumeRecovery","registerInvited","verifyEmail"].includes(operation)&&json===undefined)reject("INVALID_REQUEST_BODY");
-  if(["privilegedBegin","privilegedComplete","registerInvited","verifyEmail"].includes(operation)&&context.sessionVersion!==null)reject("SESSION_REVALIDATION_REQUIRED");
+  if(["registerInvited","verifyEmail"].includes(operation)&&context.sessionVersion!==null)reject("SESSION_REVALIDATION_REQUIRED");
   if(json!==undefined&&file!==undefined||type==="blob"&&(json!==undefined||file!==undefined))reject("INVALID_REQUEST_BODY");
   const headers=new Headers({Accept:type==="blob"?"application/pdf, image/jpeg, image/png":"application/json"});
   if(!safe.has(method))headers.set("X-FMR-Request","1");
-  if(business||operation==="logout"||(operation==="login"&&context.sessionVersion!==null)){
+  if(business||operation==="logout"||(["login","privilegedBegin","privilegedComplete"].includes(operation)&&context.sessionVersion!==null)){
    headers.set("X-FMR-Session-Version",context.sessionVersion);
    if(!safe.has(method))headers.set("X-FMR-CSRF",context.csrfToken);
   }

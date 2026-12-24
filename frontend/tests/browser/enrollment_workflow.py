@@ -5,6 +5,7 @@ import pathlib
 import shutil
 import socket
 import subprocess
+import time
 import urllib.request
 from responsive import until
 
@@ -65,7 +66,7 @@ def run():
             const proof=await navigator.credentials.get({publicKey:request}),p=proof.response;
             const assertion={id:proof.id,rawId:b64(proof.rawId),type:proof.type,clientExtensionResults:proof.getClientExtensionResults(),response:{clientDataJSON:b64(p.clientDataJSON),authenticatorData:b64(p.authenticatorData),signature:b64(p.signature),userHandle:p.userHandle?b64(p.userHandle):null}};
             if(candidate){
-              const proof={operationId:attempt.operationId,preauthCredential:attempt.preauthCredential,response:assertion};
+              const proof={operationId:attempt.operationId,preauthCredential:attempt.preauthCredential,sourceBinding:attempt.sourceBinding,response:assertion};
               const complete=await jsonPost(authApi+'/privileged/complete',proof);
               if(complete.status!==200)throw Error('candidate complete '+complete.status);
               const session=await complete.json();
@@ -79,6 +80,7 @@ def run():
               if((await fetch(api+'/employees/'+candidate.foreignMember,{headers})).status!==404)throw Error('candidate foreign employee');
               if((await fetch(api+'/employees',{headers:{'X-FMR-Session-Version':'00000000-0000-0000-0000-000000000001'}})).status!==409)throw Error('candidate version');
               if((await jsonPost(authApi+'/privileged/complete',proof)).status!==409)throw Error('candidate repeat cookie');
+              if((await jsonPost(authApi+'/privileged/complete',proof,{...headers,'X-FMR-CSRF':session.csrfToken})).status!==403)throw Error('fresh source binding replay');
               if((await jsonPost(authApi+'/logout',{},headers)).status!==403)throw Error('candidate csrf');
               const {createCookieSessionController}=await import('/fixture-ui/cookie-session.js');
               const controller=createCookieSessionController({mode:'tenant'});
@@ -152,7 +154,21 @@ def run():
                 if((await post('/finish-controller',enrollment)).status!==204)throw Error('controller enrollment');
                 if((await post('/finish-controller',enrollment)).status!==403)throw Error('controller enrollment replay');
                 const {createCookieSessionController}=await import('/fixture-ui/cookie-session.js');
-                const controller=createCookieSessionController({mode:'tenant'});
+                const transport=async(path,options)=>{
+                  if(path===auth+'/privileged/complete'&&options.headers.has('X-FMR-Session-Version')){
+                    // Before the genuine assertion is consumed, exercise both
+                    // corrupted and absent-source HTTP bindings.
+                    const input=JSON.parse(options.body),last=input.sourceBinding.slice(-1);
+                    const damaged=input.sourceBinding.slice(0,-1)+(last==='A'?'E':'A');
+                    const wrong=await fetch(path,{...options,body:JSON.stringify({...input,sourceBinding:damaged})});
+                    if(wrong.status!==403)throw Error('damaged source binding');
+                    const noProof=new Headers(options.headers);noProof.delete('X-FMR-Session-Version');noProof.delete('X-FMR-CSRF');
+                    const absent=await fetch(path,{...options,headers:noProof,credentials:'omit'});
+                    if(absent.status!==403)throw Error('rotation presented as fresh');
+                  }
+                  return fetch(path,options);
+                };
+                const controller=createCookieSessionController({mode:'tenant',fetchImpl:transport});
                 if((await controller.restore()).status!=='anonymous')throw Error('controller anonymous');
                 // A second genuine assertion uses the actual controller's
                 // WebAuthn browser adapter rather than the raw test fetch path.
@@ -166,6 +182,36 @@ def run():
               })().catch(e=>done({ok:false,stage:e.message.slice(0,80)}));
             """})
             assert result=={"ok":True},str(result)
+            # Preserve the actual two-minute per-account operation fence. A
+            # genuine rotation of the just-issued session needs a new operation
+            # after the old one expires; do not shorten or delete it.
+            prior=[x for x in request("GET","/session/"+session+"/cookie") if x.get("name")=="__Host-fmr_session"]
+            assert len(prior)==1,"missing prior rotation cookie"
+            time.sleep(121)
+            result=command("/execute/async",{"args":[f["candidate"]["controllerAdmin"]],"script":"""
+              const input=arguments[0],done=arguments[arguments.length-1],api='/api/tenant',auth=api+'/auth';
+              (async()=>{
+                const controller=globalThis.fmrFixtureController,old=controller.getSnapshot();
+                const before=await fetch(auth+'/me');
+                if(before.status!==200)throw Error('rotation source me');
+                const source=await before.json(),oldHeaders={'X-FMR-Session-Version':source.sessionVersion};
+                const rotated=await controller.signInPrivileged(input);
+                if(!rotated.confirmed||controller.isCurrent(old.generation)||controller.getSnapshot().profile.membershipId!==old.profile.membershipId)throw Error('rotation result');
+                const after=await fetch(auth+'/me');
+                if(after.status!==200)throw Error('rotated me');
+                const current=await after.json();
+                if(current.sessionVersion===source.sessionVersion||current.csrfToken===source.csrfToken)throw Error('rotation proof reused');
+                if((await fetch(api+'/employees',{headers:oldHeaders})).status!==409)throw Error('old generation accepted');
+                if(!(await controller.requestBusiness({path:api+'/employees'})).ok)throw Error('rotated business');
+                globalThis.fmrFixtureGeneration=controller.getSnapshot().generation;
+                done({ok:true});
+              })().catch(e=>done({ok:false,stage:e.message.slice(0,80)}));
+            """})
+            assert result=={"ok":True},str(result)
+            current=[x for x in request("GET","/session/"+session+"/cookie") if x.get("name")=="__Host-fmr_session"]
+            assert len(current)==1 and current[0]["value"]!=prior[0]["value"],"rotation cookie unchanged"
+            assert current[0].get("httpOnly") is True and current[0].get("secure") is True
+            print("ADM06D2C5_PRIVILEGED_ROTATION_BROWSER_PASSED",flush=True)
             # Use distinct real browser tabs with one shared host cookie. Only
             # the controller under test reads the authoritative profile.
             original=request("GET","/session/"+session+"/window")

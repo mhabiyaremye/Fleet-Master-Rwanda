@@ -1,5 +1,7 @@
 "use strict";
 const { candidateEnabled } = require("../../config/privileged-mfa-candidate.js");
+const { createHmac, timingSafeEqual } = require("node:crypto");
+const { isSessionCredential } = require("./session-credential.js");
 const { Router } = require("express");
 const { SESSION_COOKIE_NAME, MAX_SESSION_AGE_SECONDS, readSessionCookie, serializeSessionCookie, clearSessionCookie } = require("./session-cookie.js");
 const { isCanonicalHttpsOrigin, deriveCsrfToken, verifyCsrfToken } = require("./session-csrf.js");
@@ -108,10 +110,43 @@ function createOpaqueAuthHandlers({pool,mode,expectedOrigin,csrfKey,verifyLogin,
       return res.status(204).end();
     }catch{return unavailable(res);}
   }
-  // CI-only, fresh privileged sign-in. Existing browser cookies must be
-  // explicitly revoked/cleared first; browser rotation remains a separate gate.
+  // Both fresh and rotating attempts carry a server-authenticated envelope.
+  // The C4 operation durably binds the rotation source; this additional HTTP
+  // envelope prevents a valid challenge being completed in another cookie
+  // context (including a fresh/no-cookie request).
   function hasSessionCookie(req){
     return typeof req.headers.cookie==="string" && req.headers.cookie.split(";").some(p=>p.split("=")[0].trim()===SESSION_COOKIE_NAME);
+  }
+  const privilegedRoles=new Set(["admin","Fleet Manager","Finance Manager"]);
+  const exactKeys=(value,keys)=>value!==null&&typeof value==="object"&&!Array.isArray(value)&&
+    Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k));
+  async function sourceContext(req,res){
+    const credential=readSessionCookie(req.headers.cookie);
+    if(!credential){
+      if(hasSessionCookie(req)){forbidden(res);return null;}
+      if(req.headers["x-fmr-session-version"]!==undefined||req.headers["x-fmr-csrf"]!==undefined){changed(res);return null;}
+      return {prior:null,session:null};
+    }
+    const version=req.headers["x-fmr-session-version"];
+    if(typeof version!=="string"||!VERSION.test(version)){changed(res);return null;}
+    if(!verifyCsrfToken(req.headers["x-fmr-csrf"],credential,key)){forbidden(res);return null;}
+    const session=await repository.readOpaqueSession(pool,{mode,credential,touch:false});
+    if(!session||session.sessionVersion!==version){changed(res);return null;}
+    if(!privilegedRoles.has(session.role)){forbidden(res);return null;}
+    return {prior:{credential,version},session};
+  }
+  function binding(operationId,preauthCredential,prior){
+    if(typeof operationId!=="string"||!VERSION.test(operationId)||!isSessionCredential(preauthCredential))throw new TypeError("Invalid privileged attempt");
+    // All variable-length fields are separately delimited and canonical.
+    return createHmac("sha256",key).update("fmr:privileged-http-source:v1\0","ascii")
+      .update(expectedOrigin).update("\0").update(operationId,"ascii").update("\0")
+      .update(preauthCredential,"ascii").update("\0").update(prior?"rotation":"fresh","ascii").update("\0")
+      .update(prior?.credential??"","ascii").update("\0").update(prior?.version??"","ascii").digest("base64url");
+  }
+  function matchBinding(input,prior){
+    if(!isSessionCredential(input?.sourceBinding)||typeof input.operationId!=="string"||!VERSION.test(input.operationId)||!isSessionCredential(input.preauthCredential))return false;
+    const expected=binding(input.operationId,input.preauthCredential,prior);
+    return timingSafeEqual(Buffer.from(input.sourceBinding,"ascii"),Buffer.from(expected,"ascii"));
   }
   function deniedProof(res,result){
     if(result?.status===429 && Number.isSafeInteger(result.retryAfter) && result.retryAfter>0 && result.retryAfter<=300){
@@ -125,26 +160,34 @@ function createOpaqueAuthHandlers({pool,mode,expectedOrigin,csrfKey,verifyLogin,
     if(!boundary(req,res,true))return;
     try{
       if(!candidateEnabled()||mode!=="tenant"||typeof privilegedService?.begin!=="function")return unavailable(res);
-      if(hasSessionCookie(req))return changed(res);
-      const attempt=await privilegedService.begin(req.body,req,null);
+      const source=await sourceContext(req,res);if(!source)return;
+      if(!exactKeys(req.body,["email","password","organizationId"]))return fail(res,400,"INVALID_LOGIN_INPUT","Invalid login credentials.");
+      if(source.session&&source.session.organizationId!==req.body.organizationId)return forbidden(res);
+      const attempt=await privilegedService.begin(req.body,req,source.prior);
       if(attempt?.status!==200)return deniedProof(res,attempt);
       return res.status(200).json({success:true,operationId:attempt.operationId,
-        preauthCredential:attempt.preauthCredential,publicKey:attempt.publicKey});
+        preauthCredential:attempt.preauthCredential,sourceBinding:binding(attempt.operationId,attempt.preauthCredential,source.prior),publicKey:attempt.publicKey});
     }catch{return unavailable(res);}
   }
   async function completePrivileged(req,res){
     if(!boundary(req,res,true))return;
     try{
       if(!candidateEnabled()||mode!=="tenant"||typeof privilegedService?.finish!=="function")return unavailable(res);
-      if(hasSessionCookie(req))return changed(res);
+      const source=await sourceContext(req,res);if(!source)return;
       const input=req.body;
+      if(!exactKeys(input,["operationId","preauthCredential","sourceBinding","response"])||!matchBinding(input,source.prior))return forbidden(res);
       const issued=await privilegedService.finish({operationId:input?.operationId,preauthCredential:input?.preauthCredential},input?.response,req);
       if(issued?.status!==200)return deniedProof(res,issued);
       // Never return the raw session credential as JSON. Re-observe the exact
       // committed, assured session through the ordinary runtime before delivery.
       const session=await repository.readOpaqueSession(pool,{mode,credential:issued.credential,touch:false});
       if(!session || session.sid!==issued.sid || session.sessionVersion!==issued.version ||
-         !["admin","Fleet Manager","Finance Manager"].includes(session.role))return unavailable(res);
+         !privilegedRoles.has(session.role))return unavailable(res);
+      if(source.session){
+        if(session.sid===source.session.sid||session.sessionVersion===source.session.sessionVersion||
+           ["userId","organizationId","membershipId","role"].some(field=>session[field]!==source.session[field]))return unavailable(res);
+        if(await repository.readOpaqueSession(pool,{mode,credential:source.prior.credential,touch:false}))return unavailable(res);
+      }
       const remaining=Math.min(MAX_SESSION_AGE_SECONDS,Math.floor((Date.parse(session.expiresAt)-Date.now())/1000));
       const payload=body(session,issued.credential);
       res.set("Set-Cookie",serializeSessionCookie(issued.credential,remaining));

@@ -110,7 +110,7 @@ test("registration conflicts stay anonymous; malformed success or timeout is unc
 });
 
 const privilege={...next,profile:{...profile,role:"admin"}};
-const challenge={success:true,operationId:firstVersion,preauthCredential:csrf,publicKey:{
+const challenge={success:true,operationId:firstVersion,preauthCredential:csrf,sourceBinding:newCsrf,publicKey:{
  challenge:csrf,rpId:"localhost",timeout:120000,userVerification:"required",allowCredentials:[{type:"public-key",id:"A".repeat(43)}]
 }};
 test("privileged sign-in binds browser proof to fixed endpoints and confirms server profile",async()=>{
@@ -122,7 +122,7 @@ test("privileged sign-in binds browser proof to fixed endpoints and confirms ser
  assert.deepEqual(f.calls.map(c=>c.path),["/api/tenant/auth/me","/api/tenant/auth/privileged/begin","/api/tenant/auth/privileged/complete","/api/tenant/auth/me"]);
  const complete=f.calls[2].options;
  assert.equal(complete.headers.get("Authorization"),null);assert.equal(complete.headers.get("X-FMR-Request"),"1");
- assert.deepEqual(JSON.parse(complete.body),{operationId:firstVersion,preauthCredential:csrf,response:{id:"synthetic-proof"}});
+ assert.deepEqual(JSON.parse(complete.body),{operationId:firstVersion,preauthCredential:csrf,sourceBinding:newCsrf,response:{id:"synthetic-proof"}});
  assert.equal(Object.hasOwn(f.controller.getSnapshot(),"preauthCredential"),false);
 });
 test("malformed privileged challenge is rejected without invoking browser or completion",async()=>{
@@ -131,7 +131,7 @@ test("malformed privileged challenge is rejected without invoking browser or com
  await assert.rejects(f.controller.signInPrivileged(credentials),err("PRIVILEGED_ASSERTION_UNCONFIRMED"));
  assert.equal(called,false);assert.equal(f.calls.length,2);assert.equal(f.controller.getSnapshot().profile,null);
 });
-test("privileged sign-in does not silently rotate existing session or accept Driver outcome",async()=>{
+test("privileged sign-in refuses a Driver source or Driver outcome",async()=>{
  const f=fixture();f.reply(()=>json(auth));await f.controller.restore();
  await assert.rejects(f.controller.signInPrivileged(credentials),err("SESSION_REVALIDATION_REQUIRED"));assert.equal(f.calls.length,1);
  const g=fixture({getAssertion:async()=>({id:"synthetic-proof"})});await g.controller.restore();
@@ -355,4 +355,41 @@ test("onboarding rejects replay and locks unconfirmed or unexpected successful s
  const g=fixture();await g.controller.restore();g.reply(()=>json({...pendingRegistration,token:"synthetic"},201));
  await assert.rejects(g.controller.registerInvited(invitedInput),err("REGISTRATION_UNCONFIRMED"));
  assert.equal(g.controller.getSnapshot().profile,null);assert.equal(g.calls.length,2);
+});
+
+test("privileged rotation sends the exact prior session proof to both endpoints and confirms fresh same authority",async()=>{
+ const f=fixture({getAssertion:async()=>({id:"rotation-proof"})});f.reply(()=>json(privilege));const prior=await f.controller.restore();
+ const rotated={...privilege,sessionVersion:firstVersion,csrfToken:csrf};
+ f.reply(path=>json(path.endsWith("/begin")?challenge:rotated));
+ const result=await f.controller.signInPrivileged(credentials);
+ assert.equal(result.confirmed,true);assert.equal(f.controller.isCurrent(prior.generation),false);
+ for(const i of [1,2]){
+  assert.equal(f.calls[i].options.headers.get("X-FMR-Session-Version"),newVersion);
+  assert.equal(f.calls[i].options.headers.get("X-FMR-CSRF"),newCsrf);
+  assert.equal(f.calls[i].options.headers.get("Authorization"),null);
+ }
+ assert.equal(JSON.parse(f.calls[2].options.body).sourceBinding,newCsrf);
+ assert.equal(f.calls[3].path,"/api/tenant/auth/me");
+});
+test("privileged rotation denies another tenant before networking and rejects unchanged or mismatching authority",async()=>{
+ for(const issued of [privilege,{...privilege,sessionVersion:firstVersion,csrfToken:csrf,profile:{...privilege.profile,membershipId:"9"}}]){
+  const f=fixture({getAssertion:async()=>({id:"rotation-proof"})});f.reply(()=>json(privilege));await f.controller.restore();
+  await assert.rejects(f.controller.signInPrivileged({...credentials,organizationId:"9"}),err("SESSION_REVALIDATION_REQUIRED"));
+  assert.equal(f.calls.length,1);
+  f.reply(path=>json(path.endsWith("/begin")?challenge:issued));
+  await assert.rejects(f.controller.signInPrivileged(credentials),err("LOGIN_UNCONFIRMED"));
+  assert.equal(f.controller.getSnapshot().profile,null);
+  assert.equal(f.controller.getSnapshot().status,"login-unconfirmed");
+ }
+});
+test("privileged rotation failure and assertion cancellation never automatically re-adopt the source",async()=>{
+ const f=fixture({getAssertion:async()=>{throw Error("cancelled");}});f.reply(()=>json(privilege));await f.controller.restore();
+ f.reply(()=>json(challenge));
+ await assert.rejects(f.controller.signInPrivileged(credentials),err("PRIVILEGED_ASSERTION_UNCONFIRMED"));
+ assert.equal(f.controller.getSnapshot().status,"locked");assert.equal(f.calls.length,2);
+ assert.equal((await f.controller.restore()).status,"locked");
+ const g=fixture();g.reply(()=>json(privilege));await g.controller.restore();
+ g.reply(()=>json({code:"INVALID_CREDENTIALS"},401));
+ assert.equal((await g.controller.signInPrivileged(credentials)).confirmed,false);
+ assert.equal(g.controller.getSnapshot().status,"locked");assert.equal(g.calls.length,2);
 });
