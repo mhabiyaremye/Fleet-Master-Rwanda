@@ -2,6 +2,8 @@
 
 Date: 2026-12-03. Inspected baseline: master 34686c8e1359508f339539a78744733cb6165bf1. PR 23 subsequently merged 430ac2d1862ac82ba9a6ed3a729402bd74acac81 (security gate documentation). This plan supersedes the delivery priorities of DEVELOPMENT_ROADMAP.md and FRONTEND_PRODUCT_ROADMAP_2026-12-02.md; those remain historical evidence. January 2027 is a conditional pilot target, not a deadline that overrides safety.
 
+> **Delivery update (2026-12-18):** The original protected demo is the sole live testing reference. The separate Render acceptance service was deleted by the owner. See [consolidation audit](APPLICATION_CONSOLIDATION_AUDIT_2026-12-18.md) and the [current checklist](WORKFLOW_ACCEPTANCE_CHECKLIST.md) for current deployment evidence, gap priorities and open PRs. The original plan below retains architecture and historical evidence; its old baseline and milestone status are not current release claims.
+
 ## Product goal and scope
 Secure multi-organization fleet operations for hotels, NGOs, logistics and other fleet operators. Validate actual customer needs before committing contractual scope. Customer value: accurate vehicle custody and availability, planned journeys, approved operating expenses, auditable maintenance and fuel decisions, independent driver/vehicle document compliance, controlled communication and reliable operational records. Fleet Manager initiates operational work, Finance independently approves spending and records externally executed payments, Driver performs assigned duties and requests advances or personal-cash reimbursements, organization admin manages memberships. No payment initiation, GPS hardware integration, payroll or public document sharing in the first pilot unless separately agreed.
 

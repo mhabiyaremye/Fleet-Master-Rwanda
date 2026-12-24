@@ -34,6 +34,7 @@ class Handler(SimpleHTTPRequestHandler):
             "/vehicles": {"success": True, "vehicles": VEHICLES},
             "/vehicles/approved-employees": {"success": True, "employees": [{"employee_id": "D-2", "firstname": "Sample", "lastname": "Driver"}, {"employee_id": "D-3", "firstname": "Other", "lastname": "Driver"}]},
             "/auth/me": {"success": True, "profile": {"firstname": "Sample Employee", "lastname": "Long Name For Wrapping", "role": {"Bearer layout-fleet":"Fleet Manager","Bearer layout-driver":"Driver","Bearer layout-finance":"Finance Manager"}.get(self.headers.get("Authorization"),"admin")}},
+            "/accounts": {"success": True, "users": [user for status in ("pending","approved","deactivated","rejected") for user in accounts(status)]},
             "/get-pending-users": {"success": True, "users": accounts("pending")},
             "/get-all-users": {"success": True, "users": accounts("approved")},
             "/get-deactivated-users": {"success": True, "users": accounts("deactivated")},
@@ -562,6 +563,16 @@ def run():
                                     until(lambda:js("return !!document.querySelector('.fmr-workspace-drawer[open]')"),"drawer opened")
                                 click_label(".fmr-dashboard__navigation button","Overview")
                                 until(lambda:js("return document.querySelector('[data-overview-total]')?.textContent==='4'"),"overview restored")
+                        if w in (390,1366):
+                            click_label(".fmr-admin__overview-total button","View all employees")
+                            until(lambda:js("return [...document.querySelectorAll('.fmr-admin__section h2')].some(e=>e.textContent.trim()==='All employees'&&e.getBoundingClientRect().height>0)"),"all employee navigation")
+                            until(lambda:js("return document.querySelector('.fmr-admin__muted[role=status]')?.textContent.includes('4 of 4 accounts')"),"all employee count")
+                            assert js("return !![...document.querySelectorAll('select')].find(e=>[...e.options].some(o=>o.textContent==='All statuses'))"),"all employee status filter"
+                            if w<1024:
+                                click_label(".fmr-dashboard__menu-toggle","Menu")
+                                until(lambda:js("return !!document.querySelector('.fmr-workspace-drawer[open]')"),"drawer opened")
+                            click_label(".fmr-dashboard__navigation button","Overview")
+                            until(lambda:js("return document.querySelector('[data-overview-total]')?.textContent==='4'"),"overview restored from all employees")
                         print("ADMIN_OVERVIEW_PASS",w,flush=True)
                     if path=="/admin" and view!="Overview":
                         key={"Pending users":"pending","Approved accounts":"approved","Deactivated accounts":"deactivated","Rejected accounts":"rejected"}[view]

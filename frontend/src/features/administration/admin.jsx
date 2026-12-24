@@ -6,10 +6,10 @@ import Button from "../../shared/components/Button.jsx";
 import Alert from "../../shared/components/Alert.jsx";
 import Feedback from "../../shared/components/Feedback.jsx";
 import { AccountOverview, AccountList, AccountConfirmation } from "./AccountViews.jsx";
-import { accountLists, readAccountList, accountOperation, readAccountMutation } from "./account-management.js";
+import { readAccountSnapshot, accountOperation, readAccountMutation } from "./account-management.js";
 import "./admin.css";
 
-const navigation = [{ id: "overview", icon: "overview", label: "Overview" }, { id: "pending", icon: "clock", label: "Pending users" }, { id: "approved", icon: "approved", label: "Approved accounts" }, { id: "deactivated", icon: "deactivated", label: "Deactivated accounts" }, {id:"rejected",icon:"close",label:"Rejected accounts"}];
+const navigation = [{ id: "overview", icon: "overview", label: "Overview" }, { id: "all", icon: "users", label: "All employees" }, { id: "pending", icon: "clock", label: "Pending users" }, { id: "approved", icon: "approved", label: "Approved accounts" }, { id: "deactivated", icon: "deactivated", label: "Deactivated accounts" }, {id:"rejected",icon:"close",label:"Rejected accounts"}];
 
 export default function AdminDashboard() {
   const [section, setSection] = useState("overview");
@@ -35,11 +35,9 @@ export default function AdminDashboard() {
       try {
         const token = sessionStorage.getItem("token");
         if (!token) throw new Error("Session unavailable");
-        const results = await Promise.all(Object.entries(accountLists).map(async ([status, path]) => {
-          const response = await apiFetch(path, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal });
-          return [status, await readAccountList(response, status)];
-        }));
-        if (active) setAccounts(Object.fromEntries(results));
+        const response = await apiFetch("/accounts", { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal });
+        const snapshot = await readAccountSnapshot(response);
+        if (active) setAccounts(snapshot);
       } catch {
         if (active) setLoadError("Unable to load account records. Retry or sign in again.");
         controller.abort();
@@ -103,7 +101,7 @@ export default function AdminDashboard() {
     }
   }
   const busy = saving || loading;
-  const heading = section === "pending" ? "Pending Account Requests" : section === "approved" ? "Approved accounts" : section === "deactivated" ? "Deactivated accounts" : section==="rejected"?"Rejected accounts":"Account overview";
+  const heading = section === "all" ? "All employees" : section === "pending" ? "Pending Account Requests" : section === "approved" ? "Approved accounts" : section === "deactivated" ? "Deactivated accounts" : section==="rejected"?"Rejected accounts":"Account overview";
 
   return <DashboardLayout title="Administrator Dashboard" className="admin-dashboard fmr-admin" busy={saving}
     workspaceLabel="Account administration" currentSection={navigation.find(item=>item.id===section)?.label||"Overview"}
@@ -114,7 +112,7 @@ export default function AdminDashboard() {
         <Alert variant="error">{loadError}</Alert>
         {loading && <Alert variant="info">Loading account records…</Alert>}
         {section === "overview" ? <AccountOverview accounts={accounts} loading={busy} onNavigate={changeSection} /> :
-          accounts ? <AccountList status={section} users={accounts[section]} query={query} setQuery={setQuery} role={role} setRole={setRole} busy={busy} onAction={openAction} /> :
+          accounts ? <AccountList key={section} status={section} users={accounts[section]} query={query} setQuery={setQuery} role={role} setRole={setRole} busy={busy} onAction={openAction} /> :
           <h2>{heading}</h2>}
         {confirmation && <AccountConfirmation confirmation={confirmation} role={approvalRole} setRole={setApprovalRole} deleteConfirmation={deleteConfirmation} setDeleteConfirmation={setDeleteConfirmation} busy={saving} onConfirm={confirmAction} onClose={closeAction} />}
   </DashboardLayout>;

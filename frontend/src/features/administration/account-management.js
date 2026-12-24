@@ -21,6 +21,22 @@ export async function readAccountList(response, status) {
   }
   return data.users;
 }
+// Validate the entire snapshot before deriving any register or count.
+export async function readAccountSnapshot(response) {
+  if (!response.ok) throw new Error("Account retrieval failed");
+  const data = await response.json();
+  const statuses = Object.keys(accountLists);
+  if (data?.success !== true || !Array.isArray(data.users) ||
+      !data.users.every(user => user && typeof user.employee_id === "string" &&
+        user.employee_id.trim() && statuses.includes(user.status) &&
+        typeof user.email === "string" && user.role !== "admin") ||
+      new Set(data.users.map(user => user.employee_id)).size !== data.users.length) {
+    throw new Error("Invalid account snapshot");
+  }
+  const accounts = Object.fromEntries(statuses.map(status => [status, []]));
+  for (const user of data.users) accounts[user.status].push(user);
+  return {...accounts, all: data.users};
+}
 export function filterAccounts(users, query, role = "all") {
   const term = query.trim().toLocaleLowerCase();
   return users.filter(user => (role === "all" || user.role === role) &&

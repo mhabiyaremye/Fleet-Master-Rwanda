@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readAccountList, filterAccounts, accountOperation, readAccountMutation } from "../src/features/administration/account-management.js";
+import { readAccountList, readAccountSnapshot, filterAccounts, accountOperation, readAccountMutation } from "../src/features/administration/account-management.js";
 const response = (data, ok = true) => ({ ok, json: async () => data });
 const pending = { employee_id: "EMP-001", firstname: "Test", lastname: "Employee", email: "test@example.invalid", status: "pending" };
 test("account list accepts only the known legacy empty results", async () => {
@@ -49,4 +49,19 @@ test("ACC-01 account action builder rejects malformed identifiers, unknown actio
   for(const role of [undefined,null,"admin","invalid"])assert.equal(accountOperation("reactivate",{...pending,status:"deactivated",role}),null);
   assert.equal(accountOperation("suspend",pending),null);
   assert.deepEqual(accountOperation("deactivate",{...pending,status:"approved",role:"Driver"}).body,{employeeId:pending.employee_id});
+});
+
+test("one account snapshot derives all status registers and excludes duplicate or invalid identities", async()=>{
+  const approved={...pending,employee_id:"EMP-002",status:"approved",role:"Driver"};
+  const deactivated={...pending,employee_id:"EMP-003",status:"deactivated",role:"Driver"};
+  const rejected={...pending,employee_id:"EMP-004",status:"rejected"};
+  const users=[pending,approved,deactivated,rejected];
+  const snapshot=await readAccountSnapshot(response({success:true,users}));
+  assert.deepEqual(snapshot,{pending:[pending],approved:[approved],deactivated:[deactivated],rejected:[rejected],all:users});
+  assert.deepEqual(await readAccountSnapshot(response({success:true,users:[]})),{pending:[],approved:[],deactivated:[],rejected:[],all:[]});
+  for(const invalid of [[pending,{...approved,employee_id:pending.employee_id}],[{...pending,status:"unknown"}],[{...approved,role:"admin"}]]) {
+    await assert.rejects(readAccountSnapshot(response({success:true,users:invalid})));
+  }
+  await assert.rejects(readAccountSnapshot(response({success:false,users:[]})));
+  await assert.rejects(readAccountSnapshot(response({success:true,users:[]},false)));
 });

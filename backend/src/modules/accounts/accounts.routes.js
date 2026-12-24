@@ -219,6 +219,19 @@ router.get("/get-rejected-users", authenticateUser, authorizeAdmin, async (req,r
   }
 });
 
+// One statement provides a consistent snapshot of all managed employee accounts.
+router.get("/accounts", authenticateUser, authorizeAdmin, async (req,res)=>{
+  res.set("Cache-Control","no-store");
+  try {
+    const {rows}=await pool.query(
+      "SELECT firstname,lastname,employee_id,email,gender,role,status FROM public.users WHERE role IS DISTINCT FROM 'admin' ORDER BY employee_id"
+    );
+    return res.json({success:true,users:rows});
+  } catch {
+    return res.status(500).json({success:false,message:"Unable to retrieve account records"});
+  }
+});
+
 router.delete("/accounts", authenticateUser, authorizeAdmin, async (req,res)=>{
   res.set("Cache-Control","no-store");
   const parsed=parseAccountAction("delete",req.body);
