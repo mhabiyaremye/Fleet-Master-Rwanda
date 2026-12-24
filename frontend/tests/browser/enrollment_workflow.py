@@ -296,30 +296,31 @@ def run():
             # earlier rotation's account fence or modifying its assertions.
             if "appAdmin" in f["candidate"]:
                 candidate=f["candidate"]
-                enrolled=command("/execute/async",{"args":[candidate["appAdminOptions"]],"script":"""
-                  const opts=arguments[0],done=arguments[arguments.length-1];
-                  const bytes=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
-                  const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');
-                  (async()=>{
-                    opts.challenge=bytes(opts.challenge);opts.user.id=bytes(opts.user.id);
-                    if(opts.excludeCredentials)opts.excludeCredentials=opts.excludeCredentials.map(x=>({...x,id:bytes(x.id)}));
-                    const credential=await navigator.credentials.create({publicKey:opts}),r=credential.response;
-                    const body={id:credential.id,rawId:b64(credential.rawId),type:credential.type,clientExtensionResults:credential.getClientExtensionResults(),
-                      response:{clientDataJSON:b64(r.clientDataJSON),attestationObject:b64(r.attestationObject),transports:r.getTransports()}};
-                    const post=()=>fetch('/finish-app',{method:'POST',headers:{'Content-Type':'application/json','X-FMR-Request':'1'},body:JSON.stringify(body)});
-                    if((await post()).status!==204||(await post()).status!==403)throw Error('app enrollment');
-                    done({ok:true});
-                  })().catch(e=>done({ok:false,stage:e.message.slice(0,80)}));
-                """})
-                assert enrolled=={"ok":True},str(enrolled)
+                for options_key,finish_path in [("appAdminOptions","/finish-app"),("appFleetOptions","/finish-fleet"),("appFinanceOptions","/finish-finance")]:
+                    enrolled=command("/execute/async",{"args":[candidate[options_key],finish_path],"script":"""
+                      const opts=arguments[0],path=arguments[1],done=arguments[arguments.length-1];
+                      const bytes=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
+                      const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');
+                      (async()=>{
+                        opts.challenge=bytes(opts.challenge);opts.user.id=bytes(opts.user.id);
+                        if(opts.excludeCredentials)opts.excludeCredentials=opts.excludeCredentials.map(x=>({...x,id:bytes(x.id)}));
+                        const credential=await navigator.credentials.create({publicKey:opts}),r=credential.response;
+                        const body={id:credential.id,rawId:b64(credential.rawId),type:credential.type,clientExtensionResults:credential.getClientExtensionResults(),
+                          response:{clientDataJSON:b64(r.clientDataJSON),attestationObject:b64(r.attestationObject),transports:r.getTransports()}};
+                        const post=()=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-FMR-Request':'1'},body:JSON.stringify(body)});
+                        if((await post()).status!==204||(await post()).status!==403)throw Error('app enrollment');
+                        done({ok:true});
+                      })().catch(e=>done({ok:false,stage:e.message.slice(0,80)}));
+                    """})
+                    assert enrolled=={"ok":True},str(enrolled)
                 def js(source,*args):
                     return command("/execute/sync",{"script":source,"args":list(args)})
                 def go(path):
                     command("/url",{"url":f["origin"]+path})
                 def wait_text(value):
                     until(lambda:js("return document.body.innerText.includes(arguments[0]);",value),value,timeout=20)
-                def login(account,driver_method=False):
-                    assert len(account["password"])>72
+                def login(account,driver_method=False,invited_password=False):
+                    assert (12<=len(account["password"])<=72) if invited_password else len(account["password"])>72
                     wait_text("Sign-in method")
                     if driver_method:
                         assert js("const r=document.querySelector('input[value=driver]');if(!r)return false;r.click();return r.checked;")
@@ -363,7 +364,13 @@ def run():
                       for(const [key,value] of Object.entries(arguments[0])){const input=form.elements.namedItem(key);if(!input)return false;input.value=value;}
                       form.requestSubmit();return true;""",candidate["appInvitation"])
                     wait_text("Invitation queued for delivery")
-                    assert js("const b=[...document.querySelectorAll('button')].find(x=>x.innerText.trim()==='Pending applications');if(!b||b.disabled)return false;b.click();return true;")
+                    # Compact Chromium mounts workspace navigation only when its
+                    # real Menu dialog is opened. Exercise the same responsive
+                    # navigation path a user would use; keep the approval proof.
+                    if js("return !!document.querySelector('.fmr-dashboard__menu-toggle');"):
+                        assert js("const b=document.querySelector('.fmr-dashboard__menu-toggle');if(!b||b.disabled)return false;b.click();return true;")
+                    until(lambda:js("return !!document.querySelector('button[title=\"Pending applications\"]:not([disabled])');"),"pending navigation enabled")
+                    assert js("const b=document.querySelector('button[title=\"Pending applications\"]:not([disabled])');if(!b)return false;b.click();return true;")
                     until(lambda:js("return [...document.querySelectorAll('button')].some(b=>b.getAttribute('aria-label')===arguments[0]&&!b.disabled);","View employee "+candidate["appPendingEmployee"]),"pending employee")
                     assert js("const b=[...document.querySelectorAll('button')].find(x=>x.getAttribute('aria-label')===arguments[0]);if(!b||b.disabled)return false;b.click();return true;","View employee "+candidate["appPendingEmployee"])
                     wait_text("Approve employee")
@@ -379,7 +386,55 @@ def run():
                 wait_text("Administrator Dashboard")
                 assert js("return location.pathname==='/admin'&&!document.body.innerText.includes('Driver Dashboard');")
                 logout()
+                # Real invited account creation and email verification. The
+                # trusted observer reads only committed synthetic outbox data.
+                def mailbox(key):
+                    inbox=pathlib.Path(candidate[key]);until(inbox.is_file,"synthetic mailbox")
+                    return json.loads(inbox.read_text())
+                def submit_fields(fields):
+                    assert js("""const form=document.querySelector(\'form\');if(!form)return false;
+                      for(const [key,value] of Object.entries(arguments[0])){
+                        const field=form.elements.namedItem(key);if(!field||field.disabled||(field.maxLength>=0&&field.maxLength<value.length))return false;field.value=value;
+                      }form.requestSubmit();return true;""",fields)
+                go("/create-account")
+                wait_text("Create account")
+                invitation=mailbox("appInvitationFile")
+                submit_fields({**invitation,"firstname":"Synthetic","lastname":"Invited App","password":candidate["appInvitePassword"],"confirmation":candidate["appInvitePassword"]})
+                wait_text("Registration received")
+                invitation=None
+                go("/verify-account")
+                wait_text("Verify email")
+                verification=mailbox("appVerificationFile")
+                submit_fields(verification)
+                wait_text("Email verified. Membership approval is still required")
+                verification=None
+                go("/login")
+                login({"organizationId":candidate["appAdmin"]["organizationId"],"email":candidate["appInvitation"]["email"],"password":candidate["appInvitePassword"]},True,True)
+                wait_text("Unable to sign in. Check your credentials")
+                assert not any(c.get("name")=="__Host-fmr_session" for c in request("GET","/session/"+session+"/cookie"))
+                print("ADM06D2C5_PRODUCT_APP_INVITED_REGISTRATION_PASSED",flush=True)
+                # Real recovery UI, using only a disposable trusted mailbox file
+                # from the server witness. No synthetic token is returned by HTTP.
+                go("/recover-account")
+                wait_text("Recover account")
+                assert js("const form=document.querySelector('form');if(!form)return false;form.elements.namedItem('email').value=arguments[0];form.requestSubmit();return true;",candidate["appDriver"]["email"])
+                wait_text("If the account is eligible")
+                inbox=pathlib.Path(candidate["appRecoveryFile"])
+                until(inbox.is_file,"synthetic recovery mailbox")
+                recovery_token=json.loads(inbox.read_text())["token"]
+                go("/reset-password")
+                wait_text("Reset password")
+                assert js("""const form=document.querySelector('form');if(!form)return false;
+                  for(const [key,value] of Object.entries(arguments[0])){
+                    const input=form.elements.namedItem(key);if(!input||input.maxLength<value.length)return false;input.value=value;
+                  }form.requestSubmit();return true;""",{"token":recovery_token,"newPassword":candidate["appDriverNewPassword"],"confirmation":candidate["appDriverNewPassword"]})
+                wait_text("Password reset confirmed")
+                recovery_token=None
+                go("/login")
                 login(candidate["appDriver"],True)
+                wait_text("Unable to sign in. Check your credentials")
+                driver_after_reset={**candidate["appDriver"],"password":candidate["appDriverNewPassword"]}
+                login(driver_after_reset,True)
                 wait_text("Driver Dashboard")
                 wait_text("Organization "+candidate["appDriver"]["organizationId"])
                 verify_me(candidate["appDriver"],candidate["appDriverMember"],"Driver")
@@ -387,6 +442,18 @@ def run():
                 wait_text("Driver Dashboard")
                 assert js("return location.pathname==='/driver'&&!document.body.innerText.includes('Administrator Dashboard');")
                 logout()
+                for account_key,member_key,role,path,wrong in [
+                    ("appFleet","appFleetMember","Fleet Manager","/fleet-manager","/finance-manager"),
+                    ("appFinance","appFinanceMember","Finance Manager","/finance-manager","/admin")]:
+                    login(candidate[account_key])
+                    wait_text(role+" Dashboard")
+                    wait_text("Organization "+candidate[account_key]["organizationId"])
+                    verify_me(candidate[account_key],candidate[member_key],role)
+                    go(wrong)
+                    wait_text(role+" Dashboard")
+                    assert js("return location.pathname===arguments[0];",path)
+                    logout()
+                print("ADM06D2C5_PRODUCT_APP_ALL_ROLES_RECOVERY_PASSED",flush=True)
                 print("ADM06D2C5_PRODUCT_APP_BROWSER_PASSED",flush=True)
 
         cdp("WebAuthn.removeVirtualAuthenticator",{"authenticatorId":auth})

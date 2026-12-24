@@ -668,3 +668,52 @@ rejection and subsequent Driver login/logout. Exact-head CI required.
 Invitation list/revoke/renew, existing-identity acceptance, lifecycle and
 restricted history/audit readers remain closed, as does binary document UI.
 B5 NO-GO/AUTH14 and release restrictions unchanged.
+
+### C5.3P preliminary qualification and responsive witness correction
+Head `039203e56102fe03a6d8d631cc3ca2a3fea240e4`: frontend CI
+51537406388 passed 298/298, responsive Chromium and the candidate App
+contract. Backend CI 51537406754 passed the complete established regression
+suite, restricted capability installation, independent restricted invitation
+and approval witness (including drift denial, encrypted outbox, registration,
+verification, approval, rejection and actual session issuance/logout).
+The genuine App browser reached the invitation queued confirmation but the
+pending-applications action failed because compact navigation is mounted
+only after opening the Menu drawer. The corrected witness explicitly opens
+that drawer when present and waits for the precisely titled enabled
+navigation button; the employee selection, approval, audit and DB assertions
+remain mandatory. Do not treat this head as fully qualified.
+
+## C6 — Phase 1 integration and boundary verification
+Use the same disposable composition, independent PostgreSQL observer and
+real Chromium virtual authenticator. Extend the actual App witness to
+separate Fleet Manager and Finance Manager passkey accounts and exact
+wrong-role routing/logout; retain Administrator and Driver acceptance and
+the existing 121-second privileged rotation fence. The trusted local fixture
+inbox observes only the exact newly issued synthetic invitation and committed
+encrypted outbox, issues the separate verification challenge through the
+existing dedicated issuer, and makes proof available to the browser via
+mode-0600 atomically written runner-temp files, outside the HTTP application.
+Exercise actual App registration, email verification and pending-membership
+sign-in denial; independently check the password hash, verified identity,
+tenant membership and absence of a session. The existing dedicated mounted
+witness still proves approval followed by successful sign-in and rejection
+denial. Also exercise actual App password recovery/reset with a separate
+trusted synthetic inbox, prove the old password and existing cookie are
+invalid and the new long password signs in and logs out. No provider sends
+or production mailbox is involved. Require exact session counts, independent
+revocation/digest observations and no lingering admission lease. Explicitly
+deny the excluded invitation list/revoke/renew/acceptance, lifecycle and
+history operations even for the assured configured administrator.
+
+C6 must pass every existing test and mandatory witness, including the new
+all-role/recovery, invited registration, restricted onboarding and excluded
+consumer markers. No Phase 1 acceptance, merge or live activation on the
+strength of local syntax checks alone. The engineering scope is a
+disposable secure functional authentication candidate; release governance
+still requires operational MFA bootstrap, a real approved delivery process,
+production password blocklist/KDF sizing, admission/proxy calibration, and
+explicit authority to adopt the candidate. Phase 2 administration and later
+role features are not deemed complete, nor are the restricted lifecycle,
+history and invitation management consumers enabled. Preserve 53 mandatory
+negative controls, tenant isolation, runtime grants, B5 NO-GO/AUTH14, and
+existing branch hygiene.

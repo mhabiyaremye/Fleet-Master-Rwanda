@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { Pool } = require("pg");
 const { randomUUID, randomBytes,createHash,X509Certificate } = require("node:crypto");
 const { execFileSync,spawn } = require("node:child_process");
-const {mkdtempSync,readFileSync,rmSync}=require("node:fs");
+const {mkdtempSync,readFileSync,writeFileSync,renameSync,rmSync}=require("node:fs");
 const {tmpdir}=require("node:os");
 const {join,resolve}=require("node:path");
 const https=require("node:https");
@@ -455,13 +455,17 @@ async function verifyCandidateBrowser(){
   assert.equal((await one(admission,"SELECT count(*)::int AS n FROM fmr_auth_admission.leases")).n,0);
   await admission.query("DELETE FROM fmr_auth_admission.buckets");
   await admission.query("UPDATE fmr_auth_admission.guard SET key_fingerprint=NULL WHERE singleton=true");
-  const admin=await seed("admin"),controllerAdmin=await seed("admin"),driver=await seed("Driver"),appAdmin=await seed("admin"),appDriver=await seed("Driver");
+  const admin=await seed("admin"),controllerAdmin=await seed("admin"),driver=await seed("Driver"),appAdmin=await seed("admin"),appDriver=await seed("Driver"),appFleet=await seed("Fleet Manager"),appFinance=await seed("Finance Manager");
   // Genuine privileged sign-in must accept the exact recovery KDF, including
   // a valid password beyond bcrypt's byte ceiling. Driver recovery below
   // exercises actual issuance/consumption, revocation, and new-password login.
   const password="synthetic-"+randomUUID()+randomUUID()+randomUUID(),controllerPassword="synthetic-"+randomUUID()+randomUUID()+randomUUID();
   const oldDriverPassword="synthetic-"+randomUUID(),driverPassword="synthetic-"+randomUUID()+randomUUID()+randomUUID();
   const appAdminPassword="synthetic-"+randomUUID()+randomUUID()+randomUUID(),appDriverPassword="synthetic-"+randomUUID()+randomUUID()+randomUUID();
+  const appDriverNewPassword="synthetic-"+randomUUID()+randomUUID()+randomUUID(),appFleetPassword="synthetic-"+randomUUID()+randomUUID()+randomUUID(),appFinancePassword="synthetic-"+randomUUID()+randomUUID()+randomUUID();
+  const appRecoveryFile=join(dir,"app-driver-recovery.json"),appInvitationFile=join(dir,"app-invitation.json"),appVerificationFile=join(dir,"app-verification.json");
+  const appInvitePassword="synthetic-"+randomUUID();
+  const writeMailbox=(path,payload)=>{writeFileSync(path+".tmp",JSON.stringify(payload),{mode:0o600,flag:"wx"});renameSync(path+".tmp",path);};
   const appPending=await seed("Driver",false,appAdmin.org);
   const appPendingEmployee=(await one(pool,"UPDATE public.organization_memberships SET status='pending' WHERE membership_id=$1 RETURNING employee_id",[appPending.member])).employee_id;
   const appInvitation={email:randomUUID()+"@example.invalid",employeeId:"C5APP-"+randomUUID(),role:"Driver"};
@@ -469,7 +473,9 @@ async function verifyCandidateBrowser(){
   await pool.query("UPDATE public.users SET password=$2 WHERE id=$1",[admin.uid,await hashResetPassword(password,policy)]);
   await pool.query("UPDATE public.users SET password=$2 WHERE id=$1",[controllerAdmin.uid,await hashResetPassword(controllerPassword,policy)]);
   await pool.query("UPDATE public.users SET password=$2 WHERE id=$1",[driver.uid,oldDriverHash]);
-  for(const [user,pwd] of [[appAdmin,appAdminPassword],[appDriver,appDriverPassword]])await pool.query("UPDATE public.users SET password=$2,firstname=$3,lastname=$4 WHERE id=$1",[user.uid,await hashResetPassword(pwd,policy),"Synthetic","App witness"]);
+  for(const [user,pwd] of [[appAdmin,appAdminPassword],[appDriver,appDriverPassword],[appFleet,appFleetPassword],[appFinance,appFinancePassword]])await pool.query("UPDATE public.users SET password=$2,firstname=$3,lastname=$4 WHERE id=$1",[user.uid,await hashResetPassword(pwd,policy),"Synthetic","App witness"]);
+  const appOldHash=(await one(pool,"SELECT password FROM public.users WHERE id=$1",[appDriver.uid])).password;
+  const appDriverOldSession=await issue(appDriver,{verifiedPasswordHash:appOldHash});assert.ok(appDriverOldSession);
   const maxBcrypt="x".repeat(72),maxHash=await bcrypt.hash(maxBcrypt,10);
   assert.equal(await verifyCandidatePassword(maxBcrypt,maxHash),true);
   assert.equal(await verifyCandidatePassword(maxBcrypt+"y",maxHash),false);
@@ -485,11 +491,18 @@ async function verifyCandidateBrowser(){
   const enroll=await registrationOptions({origin,userHandle:randomBytes(32),userName:admin.email});
   const controllerEnroll=await registrationOptions({origin,userHandle:randomBytes(32),userName:controllerAdmin.email});
   const appEnroll=await registrationOptions({origin,userHandle:randomBytes(32),userName:appAdmin.email});
+  const appFleetEnroll=await registrationOptions({origin,userHandle:randomBytes(32),userName:appFleet.email});
+  const appFinanceEnroll=await registrationOptions({origin,userHandle:randomBytes(32),userName:appFinance.email});
   const privilegedService=await createPrivilegedSessionService({origin,issuerPool:issuer,claimPool:claim,admissionPool:admission,admissionKey,finalizerPool:finalizer,reconciliationPool:reconciliation});
   const acquire=createAdmission({pool:admission,key:admissionKey});
   const admitted=createAdmittedCredentialVerifier({acquire,verify:verifyCredentials});
   const recoveryHandlers=createRecoveryHandlers({pool:recovery,acquire,expectedOrigin:origin,policy,
-    deliverSynthetic:async({email,token})=>{assert.equal(email,driver.email);delivered.set(email,token);}});
+    deliverSynthetic:async({email,token})=>{
+      assert.ok([driver.email,appDriver.email].includes(email));delivered.set(email,token);
+      // A trusted synthetic inbox is shared with the fixture process by a
+      // disposable local file, never through the application or HTTP response.
+      if(email===appDriver.email)writeMailbox(appRecoveryFile,{token});
+    }});
   app.locals.c5OpaqueAuth=Object.freeze({expectedOrigin:origin,csrfKey,privilegedService,recoveryHandlers,verifyLogin:(_input,req)=>admitted(req)});
   app.locals.c5Restricted=Object.freeze({invitation:invitationExecutor,membership:membershipExecutor,delivery:Object.freeze({key:invitationKey,keyId:invitationKeyId})});
   app.get("/",(_req,res)=>res.type("html").send("<!doctype html><title>Disposable C5 browser</title>"));
@@ -506,7 +519,7 @@ async function verifyCandidateBrowser(){
   for(const file of ["cookie-api.js","cookie-session.js"]){
    app.get("/fixture-ui/"+file,(_req,res)=>res.type("application/javascript").sendFile(resolve(__dirname,"../../frontend/src/services",file)));
   }
-  for(const [path,user,registration] of [["/finish",admin,enroll],["/finish-controller",controllerAdmin,controllerEnroll],["/finish-app",appAdmin,appEnroll]]){
+  for(const [path,user,registration] of [["/finish",admin,enroll],["/finish-controller",controllerAdmin,controllerEnroll],["/finish-app",appAdmin,appEnroll],["/finish-fleet",appFleet,appFleetEnroll],["/finish-finance",appFinance,appFinanceEnroll]]){
    app.post(path,async(req,res)=>{
     if(req.secure!==true||req.socket.remoteAddress!=="127.0.0.1"||req.headers.origin!==origin||req.headers["x-fmr-request"]!=="1"||registered.has(path))return res.sendStatus(403);
     try{
@@ -522,7 +535,7 @@ async function verifyCandidateBrowser(){
   app.use("/api/tenant",require("../src/modules/tenant/tenant.routes.js"));
   function post(path,body,headers={}){
    return new Promise((ok,fail)=>{
-    const request=https.request(origin+"/api/tenant"+(path.startsWith("/onboarding/")||path==="/invitations"||path.startsWith("/employees/")?"":"/auth")+path,{method:"POST",family:4,ca:cert,timeout:20000,
+    const request=https.request(origin+"/api/tenant"+(path.startsWith("/onboarding/")||path==="/invitations"||path.startsWith("/invitations/")||path.startsWith("/employees/")?"":"/auth")+path,{method:"POST",family:4,ca:cert,timeout:20000,
       headers:{"content-type":"application/json","x-fmr-request":"1",origin,...headers}},response=>{
      let text="";response.setEncoding("utf8");response.on("data",d=>{text+=d;});
      response.on("end",()=>{try{ok({status:response.statusCode,body:text?JSON.parse(text):null,cookie:response.headers["set-cookie"]});}catch(e){fail(e);}});
@@ -675,33 +688,83 @@ async function verifyCandidateBrowser(){
   const activatedCookie=activated.cookie[0].split(";")[0];
   assert.equal((await post("/logout",{},{cookie:activatedCookie,"x-fmr-session-version":activated.body.sessionVersion,"x-fmr-csrf":activated.body.csrfToken})).status,204);
   assert.equal((await one(pool,"SELECT count(*)::int n FROM public.user_sessions WHERE membership_id=$1 AND revocation_reason='user_logout'",[target])).n,1);
-  console.log("ADM06D2C5_RESTRICTED_INVITATION_APPROVAL_VERIFIED");
+  console.log("ADM06D2C5_RESTRICTED_INVITATION_APPROVAL_VERIFIED"); 
+  // Explicitly excluded phase-two operations fail closed even for an exact
+  // privileged session when the newly configured restricted consumers exist.
+  const deniedPaths=["/invitations/"+issuedProjection.invitationId+"/revoke","/invitations/"+issuedProjection.invitationId+"/renew","/invitations/acceptance","/employees/"+target+"/lifecycle"];
+  for(const path of deniedPaths)assert.equal((await post(path,{},adminProof)).status,403);
+  for(const path of ["/invitations","/invitations/acceptance","/employees/"+target+"/history/audit","/employees/"+target+"/lifecycle","/employees/"+target+"/lifecycle/operations/"+randomUUID()]){
+   const status=await new Promise((resolve,reject)=>{
+    const request=https.request(origin+"/api/tenant"+path,{method:"GET",family:4,ca:cert,timeout:10000,headers:{cookie:adminProof.cookie,"x-fmr-session-version":adminProof["x-fmr-session-version"]}},response=>{response.resume();resolve(response.statusCode);});
+    request.on("error",reject);request.on("timeout",()=>request.destroy(Error("Excluded-route witness timeout")));request.end();
+   });
+   assert.equal(status,403);
+  }
+  console.log("ADM06D2C5_EXCLUDED_CONSUMERS_DENIED_VERIFIED");
+
 
   const fixture={origin,pin,options:enroll.options,candidate:{admin:{email:admin.email,password,organizationId:admin.org},
     driver:{email:driver.email,password:driverPassword,organizationId:driver.org},member:admin.member,foreignMember:driver.member,
     controllerAdmin:{email:controllerAdmin.email,password:controllerPassword,organizationId:controllerAdmin.org},controllerMember:controllerAdmin.member,controllerOptions:controllerEnroll.options,
-    appAdmin:{email:appAdmin.email,password:appAdminPassword,organizationId:appAdmin.org},appAdminMember:appAdmin.member,appAdminOptions:appEnroll.options,appInvitation,appPendingEmployee,
-    appDriver:{email:appDriver.email,password:appDriverPassword,organizationId:appDriver.org},appDriverMember:appDriver.member}};
+    appAdmin:{email:appAdmin.email,password:appAdminPassword,organizationId:appAdmin.org},appAdminMember:appAdmin.member,appAdminOptions:appEnroll.options,appInvitation,appPendingEmployee,appInvitationFile,appVerificationFile,appInvitePassword,
+    appDriver:{email:appDriver.email,password:appDriverPassword,organizationId:appDriver.org},appDriverMember:appDriver.member,appDriverNewPassword,appRecoveryFile,
+    appFleet:{email:appFleet.email,password:appFleetPassword,organizationId:appFleet.org},appFleetMember:appFleet.member,appFleetOptions:appFleetEnroll.options,
+    appFinance:{email:appFinance.email,password:appFinancePassword,organizationId:appFinance.org},appFinanceMember:appFinance.member,appFinanceOptions:appFinanceEnroll.options}};
+  let appInviteId=null,appChallengeId=null,observerFailure=null;
   await new Promise((ok,fail)=>{
    const child=spawn("python3",[resolve(__dirname,"../../frontend/tests/browser/enrollment_workflow.py")],{env:{...env,FMR_ENROLLMENT_BROWSER_FIXTURE:JSON.stringify(fixture)},stdio:["ignore","pipe","pipe"]});
    let output="",error="";child.stdout.on("data",v=>{output+=v});child.stderr.on("data",v=>{error+=v});
-   const timer=setTimeout(()=>{child.kill("SIGKILL");fail(Error("C5 browser timeout"));},240000);
-   child.once("error",e=>{clearTimeout(timer);fail(e);});
-   child.once("close",code=>{
-    clearTimeout(timer);
-    if(code===0&&["ADM06D2C5_BROWSER_APPLICATION_HTTP_PASSED","ADM06D2C5_CROSS_TAB_BROWSER_PASSED","ADM06D2C5_LIFECYCLE_BROWSER_PASSED","ADM06D2C5_PRIVILEGED_ROTATION_BROWSER_PASSED","ADM06D2C5_PRODUCT_APP_BROWSER_PASSED"].every(marker=>output.split(/\r?\n/).includes(marker)))ok();
+   // Trusted synthetic mailbox: observe only the exact fixture's committed
+   // invitation/outbox and registration; issue the distinct email proof with
+   // the existing dedicated challenge issuer. No secret is exposed via HTTP.
+   let observerWork=null;
+   const observe=async()=>{
+    if(appInviteId===null){
+     const result=await pool.query("SELECT i.invitation_id,i.credential_digest,d.key_id,d.nonce,d.auth_tag,d.ciphertext FROM fmr_onboarding.invitations i JOIN fmr_onboarding.invitation_delivery d USING(organization_id,invitation_id) JOIN fmr_onboarding.c5_delivery_required q USING(organization_id,invitation_id) WHERE i.organization_id=$1 AND i.actor_membership_id=$2 AND i.email=$3",[appAdmin.org,appAdmin.member,appInvitation.email]);
+     if(!result.rowCount)return;
+     assert.equal(result.rowCount,1);
+     const row=result.rows[0];
+     const opened=openInvitationDelivery(invitationKey,invitationKeyId,{organizationId:appAdmin.org,invitationId:row.invitation_id},{version:1,keyId:row.key_id,nonce:row.nonce,tag:row.auth_tag,ciphertext:row.ciphertext});
+     assert.equal(opened.email,appInvitation.email);assert.equal(invitationDigest(opened.secret),row.credential_digest);
+     appInviteId=row.invitation_id;
+     writeMailbox(appInvitationFile,{invitationId:appInviteId,secret:opened.secret});
+    }else if(appChallengeId===null){
+     const users=await pool.query("SELECT u.id FROM public.users u JOIN public.organization_memberships m ON m.user_id=u.id WHERE u.email=$1 AND u.status='pending' AND m.organization_id=$2 AND m.status='pending' AND m.employee_id=$3",[appInvitation.email,appAdmin.org,appInvitation.employeeId]);
+     if(!users.rowCount)return;
+     assert.equal(users.rowCount,1);
+     const proof=await issueEmailChallenge(challengeIssuer,{organizationId:appAdmin.org,invitationId:appInviteId});
+     assert.equal(proof.ok,true);assert.equal(proof.email,appInvitation.email);
+     appChallengeId=proof.challengeId;writeMailbox(appVerificationFile,{challengeId:proof.challengeId,secret:proof.secret});
+    }
+   };
+   const observer=setInterval(()=>{
+    if(observerWork||appChallengeId!==null)return;
+    observerWork=observe().catch(()=>{observerFailure=Error("Synthetic onboarding mailbox observer failed");child.kill("SIGKILL");}).finally(()=>{observerWork=null;});
+   },250);
+   const timer=setTimeout(()=>{observerFailure=Error("C5 browser timeout");child.kill("SIGKILL");},270000);
+   child.once("error",e=>{clearTimeout(timer);clearInterval(observer);fail(e);});
+   child.once("close",async code=>{
+    clearTimeout(timer);clearInterval(observer);await observerWork;
+    if(observerFailure)return fail(observerFailure);
+    if(code===0&&["ADM06D2C5_BROWSER_APPLICATION_HTTP_PASSED","ADM06D2C5_CROSS_TAB_BROWSER_PASSED","ADM06D2C5_LIFECYCLE_BROWSER_PASSED","ADM06D2C5_PRIVILEGED_ROTATION_BROWSER_PASSED","ADM06D2C5_PRODUCT_APP_BROWSER_PASSED","ADM06D2C5_PRODUCT_APP_ALL_ROLES_RECOVERY_PASSED","ADM06D2C5_PRODUCT_APP_INVITED_REGISTRATION_PASSED"].every(marker=>output.split(/\r?\n/).includes(marker)))ok();
     else fail(Error("C5 Chromium verification failed: "+error.slice(-1500)));
    });
   });
-  assert.equal(registered.size,3);
-  assert.equal((await one(pool,"SELECT count(*)::int n FROM fmr_onboarding.invitations i JOIN fmr_onboarding.invitation_delivery d USING(organization_id,invitation_id) JOIN fmr_onboarding.c5_delivery_required q USING(organization_id,invitation_id) WHERE i.organization_id=$1 AND i.actor_membership_id=$2 AND i.email=$3",[appAdmin.org,appAdmin.member,appInvitation.email])).n,1);
+  assert.equal(registered.size,5);
+  assert.equal(await read(appDriverOldSession.credential),null);
+  assert.ok(appInviteId&&appChallengeId);
+  const appInvited=await one(pool,"SELECT u.id,u.password,u.status account,m.status membership,m.role,m.employee_id FROM public.users u JOIN public.organization_memberships m ON m.user_id=u.id WHERE u.email=$1 AND m.organization_id=$2",[appInvitation.email,appAdmin.org]);
+  assert.equal(appInvited.account,"approved");assert.equal(appInvited.membership,"pending");assert.equal(appInvited.role,"Driver");assert.equal(appInvited.employee_id,appInvitation.employeeId);assert.equal(await bcrypt.compare(appInvitePassword,appInvited.password),true);
+  assert.equal((await one(pool,"SELECT count(*)::int n FROM fmr_onboarding.identity_verifications WHERE proof_id=$1 AND user_id=$2",[appChallengeId,appInvited.id])).n,1);
+  assert.equal((await one(pool,"SELECT count(*)::int n FROM public.user_sessions WHERE user_id=$1",[appInvited.id])).n,0);
+  console.log("ADM06D2C5_PRODUCT_APP_INVITED_REGISTRATION_VERIFIED");
   assert.deepEqual(await one(pool,"SELECT action,next_status,actor_membership_id FROM fmr_membership.decisions WHERE organization_id=$1 AND target_membership_id=$2",[appAdmin.org,appPending.member]),{action:"approve",next_status:"approved",actor_membership_id:appAdmin.member});
   console.log("ADM06D2C5_PRODUCT_APP_ONBOARDING_BROWSER_VERIFIED");
-  for(const user of [admin,controllerAdmin,driver,appAdmin,appDriver]){
+  for(const user of [admin,controllerAdmin,driver,appAdmin,appDriver,appFleet,appFinance]){
    const rows=(await pool.query("SELECT credential_kind,revocation_reason,revoked_at,token_digest,created_at,session_version FROM public.user_sessions WHERE user_id=$1",[user.uid])).rows;
-   assert.equal(rows.length,user===driver?3:user===controllerAdmin?2:1);
+   assert.equal(rows.length,user===driver?3:user===controllerAdmin||user===appDriver?2:1);
    assert.equal(rows.filter(row=>row.revocation_reason==="user_logout").length,1);
-   assert.equal(rows.filter(row=>row.revocation_reason==="password_reset").length,user===driver?2:0);
+   assert.equal(rows.filter(row=>row.revocation_reason==="password_reset").length,user===driver?2:user===appDriver?1:0);
    assert.equal(rows.filter(row=>row.revocation_reason==="session_rotated").length,user===controllerAdmin?1:0);
    if(user===controllerAdmin){
     const old=rows.find(row=>row.revocation_reason==="session_rotated"),next=rows.find(row=>row.revocation_reason==="user_logout");
@@ -717,6 +780,7 @@ async function verifyCandidateBrowser(){
   console.log("ADM06D2C5_LIFECYCLE_BROWSER_VERIFIED");
   console.log("ADM06D2C5_PRIVILEGED_ROTATION_BROWSER_VERIFIED");
   console.log("ADM06D2C5_PRODUCT_APP_BROWSER_VERIFIED");
+  console.log("ADM06D2C5_PRODUCT_APP_ALL_ROLES_RECOVERY_VERIFIED");
  }finally{
   if(server?.listening)await new Promise(ok=>server.close(ok));
   rmSync(dir,{recursive:true,force:true});
