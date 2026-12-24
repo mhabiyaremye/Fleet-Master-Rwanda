@@ -5,7 +5,7 @@ import Input from "../../shared/components/Input.jsx";
 import Button from "../../shared/components/Button.jsx";
 import Alert from "../../shared/components/Alert.jsx";
 import {candidateSession,useCandidateSession} from "../../services/candidate-ui-session.js";
-import {candidateRoleRoute,candidateRouteAccess} from "../../services/candidate-ui-policy.js";
+import {candidateRoleRoute,candidateRouteAccess,candidatePasswordBounds,candidatePasswordInputAllowed} from "../../services/candidate-ui-policy.js";
 import {resolveLoginErrorMessage} from "./login/login-response.js";
 import "./login/login.css";
 import "./registration/create-account.css";
@@ -47,6 +47,7 @@ export function CandidateAuthentication({kind="login"}){
   const form=event.currentTarget,values=Object.fromEntries(new FormData(form));
   setError("");setMessage("");
   if((kind==="registration"||kind==="reset")&&values.confirmation!==(kind==="registration"?values.password:values.newPassword)){setError("Passwords do not match.");return;}
+  if((kind==="registration"||kind==="reset"||kind==="login"||rotation)&&!candidatePasswordInputAllowed(kind,kind==="reset"?values.newPassword:values.password)){setError(kind==="reset"?"Use a password containing 15 to 256 characters.":kind==="registration"?"Use at least 12 characters and no more than 72 UTF-8 bytes.":"Check the password length.");return;}
   delete values.confirmation;delete values["sign-in-method"];
   if(rotation)values.organizationId=view.profile.organizationId;
   flight.current=true;setBusy(true);form.reset();
@@ -85,7 +86,7 @@ export function CandidateAuthentication({kind="login"}){
       <label><input type="radio" name="sign-in-method" value="passkey" checked={method==="passkey"} onChange={()=>setMethod("passkey")}/> Administrator, fleet or finance manager (passkey)</label>
       <label><input type="radio" name="sign-in-method" value="driver" checked={method==="driver"} onChange={()=>setMethod("driver")}/> Driver (password)</label>
     </fieldset>}
-    {config.fields.map(([name,label,type,autoComplete])=><Input key={name} name={name} label={label} type={type} autoComplete={autoComplete} required maxLength={name==="email"?254:name==="password"||name==="newPassword"||name==="confirmation"?72:200} minLength={(kind==="registration"||kind==="reset")&&["password","newPassword","confirmation"].includes(name)?12:undefined} inputMode={name==="organizationId"?"numeric":undefined} pattern={name==="organizationId"?"[1-9][0-9]{0,18}":undefined}/>)}
+    {config.fields.map(([name,label,type,autoComplete])=><Input key={name} name={name} label={label} type={type} autoComplete={autoComplete} required maxLength={name==="email"?254:200} {...(["password","newPassword","confirmation"].includes(name)?candidatePasswordBounds(kind):{})} inputMode={name==="organizationId"?"numeric":undefined} pattern={name==="organizationId"?"[1-9][0-9]{0,18}":undefined}/>)}
     <Button type="submit" loading={busy} loadingLabel="Please wait…">{config.button}</Button>
    </fieldset>
   </form>

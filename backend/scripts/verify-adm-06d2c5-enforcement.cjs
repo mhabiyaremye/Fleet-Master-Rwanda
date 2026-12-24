@@ -452,16 +452,18 @@ async function verifyCandidateBrowser(){
   assert.equal((await one(admission,"SELECT count(*)::int AS n FROM fmr_auth_admission.leases")).n,0);
   await admission.query("DELETE FROM fmr_auth_admission.buckets");
   await admission.query("UPDATE fmr_auth_admission.guard SET key_fingerprint=NULL WHERE singleton=true");
-  const admin=await seed("admin"),controllerAdmin=await seed("admin"),driver=await seed("Driver");
+  const admin=await seed("admin"),controllerAdmin=await seed("admin"),driver=await seed("Driver"),appAdmin=await seed("admin"),appDriver=await seed("Driver");
   // Genuine privileged sign-in must accept the exact recovery KDF, including
   // a valid password beyond bcrypt's byte ceiling. Driver recovery below
   // exercises actual issuance/consumption, revocation, and new-password login.
   const password="synthetic-"+randomUUID()+randomUUID()+randomUUID(),controllerPassword="synthetic-"+randomUUID()+randomUUID()+randomUUID();
   const oldDriverPassword="synthetic-"+randomUUID(),driverPassword="synthetic-"+randomUUID()+randomUUID()+randomUUID();
+  const appAdminPassword="synthetic-"+randomUUID()+randomUUID()+randomUUID(),appDriverPassword="synthetic-"+randomUUID()+randomUUID()+randomUUID();
   const oldDriverHash=await bcrypt.hash(oldDriverPassword,10);
   await pool.query("UPDATE public.users SET password=$2 WHERE id=$1",[admin.uid,await hashResetPassword(password,policy)]);
   await pool.query("UPDATE public.users SET password=$2 WHERE id=$1",[controllerAdmin.uid,await hashResetPassword(controllerPassword,policy)]);
   await pool.query("UPDATE public.users SET password=$2 WHERE id=$1",[driver.uid,oldDriverHash]);
+  for(const [user,pwd] of [[appAdmin,appAdminPassword],[appDriver,appDriverPassword]])await pool.query("UPDATE public.users SET password=$2,firstname=$3,lastname=$4 WHERE id=$1",[user.uid,await hashResetPassword(pwd,policy),"Synthetic","App witness"]);
   const maxBcrypt="x".repeat(72),maxHash=await bcrypt.hash(maxBcrypt,10);
   assert.equal(await verifyCandidatePassword(maxBcrypt,maxHash),true);
   assert.equal(await verifyCandidatePassword(maxBcrypt+"y",maxHash),false);
@@ -476,6 +478,7 @@ async function verifyCandidateBrowser(){
   const origin="https://localhost:"+server.address().port;
   const enroll=await registrationOptions({origin,userHandle:randomBytes(32),userName:admin.email});
   const controllerEnroll=await registrationOptions({origin,userHandle:randomBytes(32),userName:controllerAdmin.email});
+  const appEnroll=await registrationOptions({origin,userHandle:randomBytes(32),userName:appAdmin.email});
   const privilegedService=await createPrivilegedSessionService({origin,issuerPool:issuer,claimPool:claim,admissionPool:admission,admissionKey,finalizerPool:finalizer,reconciliationPool:reconciliation});
   const acquire=createAdmission({pool:admission,key:admissionKey});
   const admitted=createAdmittedCredentialVerifier({acquire,verify:verifyCredentials});
@@ -483,12 +486,20 @@ async function verifyCandidateBrowser(){
     deliverSynthetic:async({email,token})=>{assert.equal(email,driver.email);delivered.set(email,token);}});
   app.locals.c5OpaqueAuth=Object.freeze({expectedOrigin:origin,csrfKey,privilegedService,recoveryHandlers,verifyLogin:(_input,req)=>admitted(req)});
   app.get("/",(_req,res)=>res.type("html").send("<!doctype html><title>Disposable C5 browser</title>"));
+  // Serve the separately built candidate App only from the runner temp directory.
+  assert.ok(typeof env.RUNNER_TEMP==="string"&&env.RUNNER_TEMP.length>0);
+  const appBuild=resolve(env.RUNNER_TEMP,"fmr-c5-ui-dist");
+  assert.ok(readFileSync(join(appBuild,"index.html")).length>0);
+  app.use("/assets",express.static(join(appBuild,"assets"),{index:false,dotfiles:"deny",fallthrough:false}));
+  for(const path of ["/login","/admin","/driver","/fleet-manager","/finance-manager","/recover-account","/reset-password","/create-account","/verify-account","/secure-session"]){
+   app.get(path,(_req,res)=>res.set("Cache-Control","no-store").sendFile(join(appBuild,"index.html")));
+  }
   // Serve exactly the existing candidate transport/controller modules, not
   // an alternate authorization implementation or an arbitrary file route.
   for(const file of ["cookie-api.js","cookie-session.js"]){
    app.get("/fixture-ui/"+file,(_req,res)=>res.type("application/javascript").sendFile(resolve(__dirname,"../../frontend/src/services",file)));
   }
-  for(const [path,user,registration] of [["/finish",admin,enroll],["/finish-controller",controllerAdmin,controllerEnroll]]){
+  for(const [path,user,registration] of [["/finish",admin,enroll],["/finish-controller",controllerAdmin,controllerEnroll],["/finish-app",appAdmin,appEnroll]]){
    app.post(path,async(req,res)=>{
     if(req.secure!==true||req.socket.remoteAddress!=="127.0.0.1"||req.headers.origin!==origin||req.headers["x-fmr-request"]!=="1"||registered.has(path))return res.sendStatus(403);
     try{
@@ -587,7 +598,9 @@ async function verifyCandidateBrowser(){
   console.log("ADM06D2C5_MOUNTED_INVITED_REGISTRATION_VERIFIED");
   const fixture={origin,pin,options:enroll.options,candidate:{admin:{email:admin.email,password,organizationId:admin.org},
     driver:{email:driver.email,password:driverPassword,organizationId:driver.org},member:admin.member,foreignMember:driver.member,
-    controllerAdmin:{email:controllerAdmin.email,password:controllerPassword,organizationId:controllerAdmin.org},controllerMember:controllerAdmin.member,controllerOptions:controllerEnroll.options}};
+    controllerAdmin:{email:controllerAdmin.email,password:controllerPassword,organizationId:controllerAdmin.org},controllerMember:controllerAdmin.member,controllerOptions:controllerEnroll.options,
+    appAdmin:{email:appAdmin.email,password:appAdminPassword,organizationId:appAdmin.org},appAdminMember:appAdmin.member,appAdminOptions:appEnroll.options,
+    appDriver:{email:appDriver.email,password:appDriverPassword,organizationId:appDriver.org},appDriverMember:appDriver.member}};
   await new Promise((ok,fail)=>{
    const child=spawn("python3",[resolve(__dirname,"../../frontend/tests/browser/enrollment_workflow.py")],{env:{...env,FMR_ENROLLMENT_BROWSER_FIXTURE:JSON.stringify(fixture)},stdio:["ignore","pipe","pipe"]});
    let output="",error="";child.stdout.on("data",v=>{output+=v});child.stderr.on("data",v=>{error+=v});
@@ -595,12 +608,12 @@ async function verifyCandidateBrowser(){
    child.once("error",e=>{clearTimeout(timer);fail(e);});
    child.once("close",code=>{
     clearTimeout(timer);
-    if(code===0&&["ADM06D2C5_BROWSER_APPLICATION_HTTP_PASSED","ADM06D2C5_CROSS_TAB_BROWSER_PASSED","ADM06D2C5_LIFECYCLE_BROWSER_PASSED","ADM06D2C5_PRIVILEGED_ROTATION_BROWSER_PASSED"].every(marker=>output.split(/\r?\n/).includes(marker)))ok();
+    if(code===0&&["ADM06D2C5_BROWSER_APPLICATION_HTTP_PASSED","ADM06D2C5_CROSS_TAB_BROWSER_PASSED","ADM06D2C5_LIFECYCLE_BROWSER_PASSED","ADM06D2C5_PRIVILEGED_ROTATION_BROWSER_PASSED","ADM06D2C5_PRODUCT_APP_BROWSER_PASSED"].every(marker=>output.split(/\r?\n/).includes(marker)))ok();
     else fail(Error("C5 Chromium verification failed: "+error.slice(-1500)));
    });
   });
-  assert.equal(registered.size,2);
-  for(const user of [admin,controllerAdmin,driver]){
+  assert.equal(registered.size,3);
+  for(const user of [admin,controllerAdmin,driver,appAdmin,appDriver]){
    const rows=(await pool.query("SELECT credential_kind,revocation_reason,revoked_at,token_digest,created_at,session_version FROM public.user_sessions WHERE user_id=$1",[user.uid])).rows;
    assert.equal(rows.length,user===driver?3:user===controllerAdmin?2:1);
    assert.equal(rows.filter(row=>row.revocation_reason==="user_logout").length,1);
@@ -619,6 +632,7 @@ async function verifyCandidateBrowser(){
   console.log("ADM06D2C5_CROSS_TAB_BROWSER_VERIFIED");
   console.log("ADM06D2C5_LIFECYCLE_BROWSER_VERIFIED");
   console.log("ADM06D2C5_PRIVILEGED_ROTATION_BROWSER_VERIFIED");
+  console.log("ADM06D2C5_PRODUCT_APP_BROWSER_VERIFIED");
  }finally{
   if(server?.listening)await new Promise(ok=>server.close(ok));
   rmSync(dir,{recursive:true,force:true});

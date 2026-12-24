@@ -587,3 +587,31 @@ feedback, recovery and registration/verification forms. It is separate
 from C5.3M's real DB/passkey witness; it does not qualify the restricted
 consumers or replace C6's end-to-end independent review. Exact-head CI
 required. B5 NO-GO, AUTH14 and release constraints stay unchanged.
+
+### C5.3N frontend qualification and compatibility correction
+Exact head `17b04cdbae33d0be2cc80c091f0d6275fd530067`: frontend CI
+51533660601 passed 292/292, existing responsive Chromium, and
+FMR_CANDIDATE_UI_BROWSER_VERIFIED. The UI contract witness passed.
+Review identified a compatibility gap: password fields inherited a
+72-character input ceiling although recovery Argon2id supports longer
+credentials. Preserve bcrypt's 72-UTF-8-byte registration boundary,
+permit full recovery-compatible login and rotation, and validate reset's
+15–256 code-point/1024-byte policy. Regression and Chromium witnesses
+exercise passwords beyond 72 bytes. This does not change backend policy.
+
+## C5.3O — genuine App, database and authenticator witness
+Build the actual candidate App into a separately named runner-temp directory
+without overwriting the ordinary tenant preview build. The strictly
+disposable C5 HTTPS harness serves only the fixed App routes and compiled
+assets, then enrolls a separate virtual authenticator via the existing trusted
+fixture enrollment mechanism. The real React sign-in form must complete
+a genuine privileged WebAuthn assertion and open the actual admin workspace;
+no privileged password-only fallback. The same App must subsequently sign
+in a separate Driver via a recovery-compatible password, exercise wrong-role
+navigation, require a real HttpOnly/Secure session confirmed by /me, and
+confirm server logout for both. The independent database observer checks
+both accounts' exact session counts, credential kind, digest and revocation.
+This does not shorten the prior rotation fence or modify the prior witness.
+Exact-head CI required. Restricted membership/definer consumers, actual
+privileged invitation issuance, production governance and final C6 remain
+open; no merge or hosted activation, B5 NO-GO and AUTH14 unchanged.

@@ -13,3 +13,16 @@ export function candidateRoleRoute(role){return roleRoutes.get(role)??null;}
 export function candidateRouteAccess(view,allowedRoles){
  return view?.status==="authenticated"&&Array.isArray(allowedRoles)&&allowedRoles.includes(view.profile?.role)&&candidateRoleRoute(view.profile.role)!==null;
 }
+
+export function candidatePasswordBounds(kind){
+ if(kind==="registration")return {minLength:12,maxLength:72};
+ if(kind==="reset")return {minLength:15,maxLength:512};
+ return {maxLength:1024};
+}
+export function candidatePasswordInputAllowed(kind,password){
+ if(typeof password!=="string")return false;
+ const bytes=new TextEncoder().encode(password).length;
+ if(kind==="registration")return password.length>=12&&bytes<=72;
+ if(kind==="reset"){const length=[...password].length;return length>=15&&length<=256&&bytes<=1024;}
+ return bytes>=1&&bytes<=1024;
+}

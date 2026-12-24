@@ -82,13 +82,13 @@ class Handler(SimpleHTTPRequestHandler):
         body=json.loads(self.rfile.read(size)) if size else None
         if path=="/api/tenant/auth/privileged/begin":
             self.reply(429,{"code":"RATE_LIMITED"})
-        elif path=="/api/tenant/auth/login" and body=={"email":"driver@example.test","password":"Synthetic-passphrase-1","organizationId":"11"} and not self.authorized():
+        elif path=="/api/tenant/auth/login" and body=={"email":"driver@example.test","password":"Synthetic-passphrase-"+"x"*90,"organizationId":"11"} and not self.authorized():
             self.reply(200,PROFILE,COOKIE+"; Path=/; Secure; HttpOnly; SameSite=Strict")
         elif path=="/api/tenant/auth/logout" and self.authorized() and self.headers.get("X-FMR-Session-Version")==VERSION and self.headers.get("X-FMR-CSRF")==CSRF:
             self.reply(204,cookie=COOKIE+"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0")
         elif path=="/api/tenant/auth/recovery/request" and body=={"email":"driver@example.test"} and not self.authorized():
             self.reply(202,{"success":True,"message":"Synthetic recovery request"})
-        elif path=="/api/tenant/auth/recovery/consume" and body=={"token":CSRF,"newPassword":"Synthetic-reset-pass-1"} and not self.authorized():
+        elif path=="/api/tenant/auth/recovery/consume" and body=={"token":CSRF,"newPassword":"Synthetic-reset-pass-"+"x"*90} and not self.authorized():
             self.reply(204)
         elif path=="/api/tenant/onboarding/registration" and body=={"invitationId":CHALLENGE,"secret":CSRF,"firstname":"Synthetic","lastname":"Employee","password":"Synthetic-invite-pass-1"} and not self.authorized():
             self.reply(201,{"success":True,"registration":{"ok":True,"invitationId":CHALLENGE,"organizationId":"11","membershipId":"19","status":"pending"}})
@@ -140,17 +140,17 @@ def run():
                     assert js("const radio=document.querySelector('input[value=driver]');if(!radio)return false;radio.click();return radio.checked;")
                 assert js("""const [values]=arguments;
                   const form=document.querySelector('form'); if(!form)return false;
-                  for(const [name,value] of Object.entries(values)){const input=form.elements.namedItem(name);if(!input)return false;input.value=value;}
+                  for(const [name,value] of Object.entries(values)){const input=form.elements.namedItem(name);if(!input||input.maxLength>=0&&input.maxLength<value.length)return false;input.value=value;}
                   form.requestSubmit();return true;""",values)
             go("/login");wait_text("Sign-in method")
             assert js("return isSecureContext && !!navigator.locks;")
             js("sessionStorage.setItem('token','synthetic-stale-bearer'); sessionStorage.setItem('role','admin');")
             go("/admin");wait_text("Sign-in method")
             assert js("return location.pathname==='/login' && !document.querySelector('.fmr-dashboard');")
-            submit({"organizationId":"11","email":"driver@example.test","password":"Synthetic-passphrase-1"})
+            submit({"organizationId":"11","email":"driver@example.test","password":"Synthetic-passphrase-"+"x"*90})
             wait_text("Too many sign-in attempts")
             assert ("POST","/api/tenant/auth/login") not in requests
-            submit({"organizationId":"11","email":"driver@example.test","password":"Synthetic-passphrase-1"},True)
+            submit({"organizationId":"11","email":"driver@example.test","password":"Synthetic-passphrase-"+"x"*90},True)
             wait_text("Driver Dashboard");wait_text("Organization 11")
             assert js("return location.pathname==='/driver' && !document.cookie.includes('__Host-fmr-ui-fixture') && sessionStorage.getItem('token')==='synthetic-stale-bearer' && !localStorage.getItem('token');")
             go("/admin");wait_text("Driver Dashboard")
@@ -159,7 +159,7 @@ def run():
             wait_text("Sign-in method")
             go("/driver");wait_text("Sign-in method")
             go("/recover-account");wait_text("Recover account");submit({"email":"driver@example.test"});wait_text("If the account is eligible")
-            go("/reset-password");wait_text("Reset password");submit({"token":CSRF,"newPassword":"Synthetic-reset-pass-1","confirmation":"Synthetic-reset-pass-1"});wait_text("Password reset confirmed")
+            go("/reset-password");wait_text("Reset password");submit({"token":CSRF,"newPassword":"Synthetic-reset-pass-"+"x"*90,"confirmation":"Synthetic-reset-pass-"+"x"*90});wait_text("Password reset confirmed")
             go("/create-account");wait_text("Create account");submit({"invitationId":CHALLENGE,"secret":CSRF,"firstname":"Synthetic","lastname":"Employee","password":"Synthetic-invite-pass-1","confirmation":"Synthetic-invite-pass-1"});wait_text("Registration received")
             go("/verify-account");wait_text("Verify email");submit({"challengeId":CHALLENGE,"secret":CSRF});wait_text("Email verified")
             assert js("return !document.querySelector('.fmr-dashboard');")

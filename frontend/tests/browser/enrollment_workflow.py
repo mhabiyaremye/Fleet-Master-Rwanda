@@ -291,6 +291,82 @@ def run():
             print("ADM06D2C5_LIFECYCLE_BROWSER_PASSED",flush=True)
             assert not any(c.get("name")=="__Host-fmr_session" for c in request("GET","/session/"+session+"/cookie"))
             print("ADM06D2C5_BROWSER_APPLICATION_HTTP_PASSED",flush=True)
+            # Qualify the actual compiled React App, not another fixture UI.
+            # A separate real credential and accounts avoid shortening the
+            # earlier rotation's account fence or modifying its assertions.
+            if "appAdmin" in f["candidate"]:
+                candidate=f["candidate"]
+                enrolled=command("/execute/async",{"args":[candidate["appAdminOptions"]],"script":"""
+                  const opts=arguments[0],done=arguments[arguments.length-1];
+                  const bytes=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
+                  const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');
+                  (async()=>{
+                    opts.challenge=bytes(opts.challenge);opts.user.id=bytes(opts.user.id);
+                    if(opts.excludeCredentials)opts.excludeCredentials=opts.excludeCredentials.map(x=>({...x,id:bytes(x.id)}));
+                    const credential=await navigator.credentials.create({publicKey:opts}),r=credential.response;
+                    const body={id:credential.id,rawId:b64(credential.rawId),type:credential.type,clientExtensionResults:credential.getClientExtensionResults(),
+                      response:{clientDataJSON:b64(r.clientDataJSON),attestationObject:b64(r.attestationObject),transports:r.getTransports()}};
+                    const post=()=>fetch('/finish-app',{method:'POST',headers:{'Content-Type':'application/json','X-FMR-Request':'1'},body:JSON.stringify(body)});
+                    if((await post()).status!==204||(await post()).status!==403)throw Error('app enrollment');
+                    done({ok:true});
+                  })().catch(e=>done({ok:false,stage:e.message.slice(0,80)}));
+                """})
+                assert enrolled=={"ok":True},str(enrolled)
+                def js(source,*args):
+                    return command("/execute/sync",{"script":source,"args":list(args)})
+                def go(path):
+                    command("/url",{"url":f["origin"]+path})
+                def wait_text(value):
+                    until(lambda:js("return document.body.innerText.includes(arguments[0]);",value),value,timeout=20)
+                def login(account,driver_method=False):
+                    assert len(account["password"])>72
+                    wait_text("Sign-in method")
+                    if driver_method:
+                        assert js("const r=document.querySelector('input[value=driver]');if(!r)return false;r.click();return r.checked;")
+                    assert js("""const form=document.querySelector('form');if(!form)return false;
+                      for(const [key,value] of Object.entries(arguments[0])){
+                        const input=form.elements.namedItem(key);
+                        if(!input||(input.maxLength>=0&&input.maxLength<value.length))return false;
+                        input.value=value;
+                      }
+                      form.requestSubmit();return true;""",account)
+                def verify_me(account,member,role):
+                    result=command("/execute/async",{"args":[account["organizationId"],member,role],"script":"""
+                      const [org,member,role,done]=arguments;
+                      (async()=>{const r=await fetch('/api/tenant/auth/me'),d=await r.json();
+                        done(r.status===200&&d.profile.organizationId===org&&d.profile.membershipId===member&&d.profile.role===role&&
+                          !document.cookie.includes('__Host-fmr_session')&&localStorage.length===0&&sessionStorage.length===0&&!d.token);
+                      })().catch(()=>done(false));
+                    """})
+                    assert result is True
+                    cookies=request("GET","/session/"+session+"/cookie")
+                    assert any(c.get("name")=="__Host-fmr_session" and c.get("httpOnly") and c.get("secure") for c in cookies)
+                def logout():
+                    assert js("const b=[...document.querySelectorAll('button')].find(x=>x.innerText==='Log out');if(!b)return false;b.click();return true;")
+                    wait_text("Sign-in method")
+                    assert not any(c.get("name")=="__Host-fmr_session" for c in request("GET","/session/"+session+"/cookie"))
+                    assert command("/execute/async",{"args":[],"script":"const done=arguments[0];fetch('/api/tenant/auth/me').then(r=>done(r.status)).catch(()=>done(0));"})==401
+                go("/admin")
+                wait_text("Sign-in method")
+                assert js("return location.pathname==='/login'&&!document.querySelector('.fmr-dashboard');")
+                login(candidate["appAdmin"])
+                wait_text("Administrator Dashboard")
+                wait_text("Organization "+candidate["appAdmin"]["organizationId"])
+                verify_me(candidate["appAdmin"],candidate["appAdminMember"],"admin")
+                go("/driver")
+                wait_text("Administrator Dashboard")
+                assert js("return location.pathname==='/admin'&&!document.body.innerText.includes('Driver Dashboard');")
+                logout()
+                login(candidate["appDriver"],True)
+                wait_text("Driver Dashboard")
+                wait_text("Organization "+candidate["appDriver"]["organizationId"])
+                verify_me(candidate["appDriver"],candidate["appDriverMember"],"Driver")
+                go("/admin")
+                wait_text("Driver Dashboard")
+                assert js("return location.pathname==='/driver'&&!document.body.innerText.includes('Administrator Dashboard');")
+                logout()
+                print("ADM06D2C5_PRODUCT_APP_BROWSER_PASSED",flush=True)
+
         cdp("WebAuthn.removeVirtualAuthenticator",{"authenticatorId":auth})
         print("ADM06D2B2_CHROMIUM_REGISTRATION_PASSED",flush=True)
     finally:
