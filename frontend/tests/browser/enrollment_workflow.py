@@ -418,7 +418,21 @@ def run():
                 go("/recover-account")
                 wait_text("Recover account")
                 assert js("const form=document.querySelector('form');if(!form)return false;form.elements.namedItem('email').value=arguments[0];form.requestSubmit();return true;",candidate["appDriver"]["email"])
-                wait_text("If the account is eligible")
+                try:
+                    wait_text("If the account is eligible")
+                except AssertionError as error:
+                    # Report only fixed UI classifications, never email, token,
+                    # response bodies, cookies, or arbitrary page text.
+                    state=js("""const t=document.body.innerText;
+                      return {recoveryRoute:location.pathname==='/recover-account',
+                        throttled:t.includes('Too many attempts'),
+                        rejected:t.includes('The request could not be confirmed'),
+                        unconfirmed:t.includes('Unable to complete the request securely'),
+                        checking:t.includes('Checking secure session'),
+                        locked:t.includes('Confirm browser session'),
+                        formDisabled:!!document.querySelector('form fieldset:disabled'),
+                        invalidEmail:!!document.querySelector('input[name=email]:invalid')};""")
+                    raise AssertionError("Actual App recovery confirmation missing; "+str(state)) from error
                 inbox=pathlib.Path(candidate["appRecoveryFile"])
                 until(inbox.is_file,"synthetic recovery mailbox")
                 recovery_token=json.loads(inbox.read_text())["token"]
