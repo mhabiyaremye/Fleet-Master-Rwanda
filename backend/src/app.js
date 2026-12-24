@@ -28,10 +28,13 @@ const { configureStagingAccess } =
 configureStagingAccess(app);
 
 // Tenant-only mode never mounts global business routes. Mixed mode is test-only.
+const {assertAcceptanceConfiguration,acceptanceRouteGuard}=require("./config/hosted-acceptance.cjs");
+const hostedAcceptance=assertAcceptanceConfiguration();
 const tenantOnly=process.env.TENANT_ONLY_MODE === "true";
 const tenantIntegration=process.env.TENANT_INTEGRATION_ENABLED === "true";
 if(tenantOnly || tenantIntegration) {
-  if(process.env.NODE_ENV === "production") throw Error("Tenant integration is not ready for production");
+  if(process.env.NODE_ENV === "production"&&!hostedAcceptance) throw Error("Tenant integration is not ready for production");
+  if(hostedAcceptance)app.use("/api/tenant",acceptanceRouteGuard);
   app.use("/api/tenant/auth",require("./modules/auth/tenant-auth.routes.js"));
   if(process.env.PRODUCT03D_INTEGRATION==="true"){
     app.locals.membershipExecutor=require("./config/membership-integration-executor.js").createMembershipIntegrationExecutor();

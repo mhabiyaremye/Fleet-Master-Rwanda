@@ -21,7 +21,7 @@ async function tenantLogin({email,password,organizationId,deviceInfo=null}={}){
   const check=await client.query("SELECT 1 FROM public.users WHERE id=$1 AND password=$2 AND status='approved' FOR SHARE",[verified.user.id,verified.user.password]);
   if(check.rowCount!==1){await client.query("ROLLBACK");return invalidCredentials();}
   const session=await createOrganizationSession(client,{verifiedUserId:verified.user.id,organizationId,deviceInfo});
-  if(!session){await client.query("ROLLBACK");return invalidCredentials();}
+  if(!session||(require("../../config/hosted-acceptance.cjs").acceptanceEnabled()&&session.role!=="admin")){await client.query("ROLLBACK");return invalidCredentials();}
   const exp=Math.floor(Date.parse(session.expiresAt)/1000);
   const token=jwt.sign({userId:session.userId,sid:session.sid,organizationId:session.organizationId,exp},process.env.JWT_SECRET,{algorithm:"HS256",audience,issuer});
   const result=await client.query("COMMIT");
