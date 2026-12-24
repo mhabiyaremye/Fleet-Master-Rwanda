@@ -492,3 +492,31 @@ test handlers, not a guarantee that BFCache is enabled. A new mandatory
 LIFECYCLE_BROWSER marker must pass. Full product wiring and browser termination
 or uncertain server commit reconciliation remain open. No runtime grants,
 production migration, deployment or phase exit. Exact-head CI pending.
+
+### C5.3K qualified evidence (24 December 2026)
+Head `636d781b49d323b3aa54167fc6d5820ab6012723`: Backend CI 51520294308
+and Frontend CI 51520293725 passed; raw logs confirm 955/955 regressions,
+53 mandatory negative controls, 27 C4 and 30 C5 distinct markers, 36 tenant
+responsive checks, frontend responsive Chromium, and the actual new lifecycle
+browser marker. PR #151 comment 8022553467 records evidence.
+
+## C5.3L — candidate invited registration and email verification
+Use the same existing restricted registration and email challenge routines,
+with explicit candidate pool injection and a shared app/fixture mount.
+Loopback TLS, trusted request origin/header and no bearer, cookie or session
+proof are required. No general runtime grant; candidate role checks also reject
+wrong database, unexpected private routine execution, direct data and schema
+or database CREATE access. Legacy integration routing remains unchanged.
+The candidate cookie controller has fixed invited registration and verification
+operations. Valid server responses must confirm pending membership and a
+subsequent anonymous /me; unexpected success, uncertainty or stale response
+never installs a profile. No role or tenant input, no token persistence.
+Four additional controller tests cover the fixed endpoints, role/input denial,
+pending approval and false session adoption. Actual TLS witness seeds a
+synthetic invitation, exercises wrong proof, origin/cookie denial, temporary
+disposable registration/verification ACL drift, one-use claims, distinct email
+challenge, password hash, pending membership, login denial and absence of
+sessions. The trusted fixture issuer is not real email delivery or qualified
+privileged invitation issuance. Full product registration UI and admin
+approval integration, restricted consumer conversion, rotation and C6 remain
+open. No hosted activation or phase exit. Exact-head CI pending.

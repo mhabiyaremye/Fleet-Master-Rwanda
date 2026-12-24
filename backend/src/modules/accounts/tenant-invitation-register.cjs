@@ -1,5 +1,7 @@
 "use strict";
 const bcrypt=require("bcryptjs");
+const {candidateEnabled}=require("../../config/privileged-mfa-candidate.js");
+const {assertCandidateOnboardingExecutor}=require("../../config/candidate-onboarding.js");
 const {z}=require("zod");
 const {positiveBigintIdSchema}=require("./account-contracts.cjs");
 const {invitationDigest}=require("./tenant-invitation-credential.cjs");
@@ -26,6 +28,7 @@ async function registerInvitedEmployee(pool,body){
   const g=await client.query(`SELECT current_user AS effective,session_user AS login,rolsuper,rolbypassrls,rolcreaterole,rolcreatedb,rolreplication,rolinherit,
    EXISTS(SELECT 1 FROM pg_roles p WHERE p.rolname<>current_user AND pg_has_role(current_user,p.oid,'MEMBER')) AS inherited FROM pg_roles WHERE rolname=current_user`);
   if(g.rows.length!==1||!guardSchema.safeParse(g.rows[0]).success){destroy=true;throw Error("Restricted registration executor required");}
+  if(candidateEnabled())await assertCandidateOnboardingExecutor(client,"fleet_master_invite_register_executor");
   const q=await client.query("SELECT fmr_onboarding.register_new($1::uuid,$2::text,$3::text,$4::text,$5::text) AS result",[parsed.data.invitationId,digest,parsed.data.firstname,parsed.data.lastname,hash]);
   if(q.rows.length!==1)throw Error("Unexpected registration cardinality");
   const result=resultSchema.parse(q.rows[0].result);

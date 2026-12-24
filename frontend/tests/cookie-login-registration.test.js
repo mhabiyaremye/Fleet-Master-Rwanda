@@ -305,3 +305,54 @@ test("suspending an authentication mutation locks uncertain authority without re
  assert.equal((await f.controller.restore()).status,"locked");assert.equal(f.calls.length,2);
  f.controller.dispose();lifecycle.hidePage();lifecycle.showPage();assert.equal(f.calls.length,2);
 });
+
+const invitedInput={invitationId:firstVersion,secret:csrf,firstname:"Synthetic",lastname:"Invited",password:"synthetic invitation password"};
+const pendingRegistration={success:true,registration:{ok:true,invitationId:firstVersion,organizationId:"2",membershipId:"3",status:"pending"}};
+const verifiedEmail={success:true,verification:{ok:true,organizationId:"2",membershipId:"3",accountStatus:"approved",membershipStatus:"pending"}};
+const emailInput={challengeId:newVersion,secret:newCsrf};
+test("invited registration uses only the fixed anonymous claim endpoint and confirms no session",async()=>{
+ const f=fixture();await f.controller.restore();
+ f.reply(path=>path.endsWith("/registration")?json(pendingRegistration,201):json({code:"SESSION_INVALID"},401));
+ const result=await f.controller.registerInvited(invitedInput);
+ assert.equal(result.pendingApproval,true);assert.equal(result.emailVerificationRequired,true);
+ assert.equal(Object.hasOwn(result,"data"),false);assert.equal(f.controller.getSnapshot().status,"anonymous");
+ assert.equal(f.controller.getSnapshot().profile,null);assert.equal(f.calls.length,3);
+ assert.equal(f.calls[1].path,"/api/tenant/onboarding/registration");
+ assert.equal(f.calls[1].options.headers.get("X-FMR-Request"),"1");
+ assert.equal(f.calls[1].options.headers.get("X-FMR-CSRF"),null);
+ assert.deepEqual(JSON.parse(f.calls[1].options.body),invitedInput);
+ assert.equal(f.calls[2].path,"/api/tenant/auth/me");
+});
+test("invited registration refuses role injection, malformed credential, over-limit bcrypt and authenticated callers",async()=>{
+ const f=fixture();await f.controller.restore();
+ for(const input of [{...invitedInput,role:"admin"},{...invitedInput,secret:"invalid"},{...invitedInput,password:"x".repeat(73)}])
+  await assert.rejects(f.controller.registerInvited(input),err("INVALID_REGISTRATION_INPUT"));
+ assert.equal(f.calls.length,1);
+ f.reply(()=>json(auth));await f.controller.restore({explicit:true});
+ await assert.rejects(f.controller.registerInvited(invitedInput),err("SESSION_REVALIDATION_REQUIRED"));
+ await assert.rejects(f.controller.verifyEmail(emailInput),err("SESSION_REVALIDATION_REQUIRED"));
+ assert.equal(f.calls.length,2);
+});
+test("email verification confirms only pending membership and cannot adopt credentials",async()=>{
+ const f=fixture();await f.controller.restore();
+ f.reply(path=>path.endsWith("/verification")?json(verifiedEmail):json({code:"SESSION_INVALID"},401));
+ const result=await f.controller.verifyEmail(emailInput);
+ assert.equal(result.emailVerified,true);assert.equal(result.pendingApproval,true);
+ assert.equal(f.controller.getSnapshot().status,"anonymous");assert.equal(f.controller.getSnapshot().profile,null);
+ assert.deepEqual(JSON.parse(f.calls[1].options.body),emailInput);
+ assert.equal(f.calls[1].path,"/api/tenant/onboarding/verification");
+ assert.equal(f.calls[1].options.headers.get("Authorization"),null);assert.equal(f.calls.length,3);
+});
+test("onboarding rejects replay and locks unconfirmed or unexpected successful session state without automatic retry",async()=>{
+ const f=fixture();await f.controller.restore();
+ f.reply(()=>json({code:"INVITATION_REGISTRATION_DENIED"},403));
+ assert.equal((await f.controller.registerInvited(invitedInput)).pendingApproval,false);
+ assert.equal(f.controller.getSnapshot().status,"anonymous");
+ f.reply(path=>path.endsWith("/verification")?json(verifiedEmail):json(next));
+ await assert.rejects(f.controller.verifyEmail(emailInput),err("VERIFICATION_UNCONFIRMED"));
+ assert.equal(f.controller.getSnapshot().status,"locked");
+ assert.equal((await f.controller.restore()).status,"locked");assert.equal(f.calls.length,4);
+ const g=fixture();await g.controller.restore();g.reply(()=>json({...pendingRegistration,token:"synthetic"},201));
+ await assert.rejects(g.controller.registerInvited(invitedInput),err("REGISTRATION_UNCONFIRMED"));
+ assert.equal(g.controller.getSnapshot().profile,null);assert.equal(g.calls.length,2);
+});

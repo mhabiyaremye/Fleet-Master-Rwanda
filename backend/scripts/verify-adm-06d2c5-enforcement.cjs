@@ -440,6 +440,9 @@ async function verifyCandidateBrowser(){
  const finalizer=ciPool("fleet_master_preauth_final_ci","ci_only_preauth_final");
  const reconciliation=ciPool("fleet_master_preauth_recon_ci","ci_only_preauth_recon");
  const admission=createAdmissionIntegrationPool(),admissionKey=randomBytes(32),recovery=createRecoveryPool();
+ const registrationPool=ciPool("fleet_master_invite_register_executor","ci_only_invite_register_executor");
+ const verificationPool=ciPool("fleet_master_email_challenge_consumer","ci_only_email_challenge_consumer");
+ const challengeIssuer=ciPool("fleet_master_email_challenge_issuer","ci_only_email_challenge_issuer");
  const policy=createPasswordPolicy(new Set(["synthetic-blocked-password"])),delivered=new Map();
  const dir=mkdtempSync(join(tmpdir(),"fmr-c5-browser-"));
  let server;const registered=new Set();
@@ -497,10 +500,11 @@ async function verifyCandidateBrowser(){
    });
   }
   app.use("/api/tenant/auth",require("../src/modules/auth/tenant-auth.routes.js"));
+  require("../src/config/candidate-onboarding.js").mountCandidateOnboarding(app);
   app.use("/api/tenant",require("../src/modules/tenant/tenant.routes.js"));
   function post(path,body,headers={}){
    return new Promise((ok,fail)=>{
-    const request=https.request(origin+"/api/tenant/auth"+path,{method:"POST",family:4,ca:cert,timeout:20000,
+    const request=https.request(origin+"/api/tenant"+(path.startsWith("/onboarding/")?"":"/auth")+path,{method:"POST",family:4,ca:cert,timeout:20000,
       headers:{"content-type":"application/json","x-fmr-request":"1",origin,...headers}},response=>{
      let text="";response.setEncoding("utf8");response.on("data",d=>{text+=d;});
      response.on("end",()=>{try{ok({status:response.statusCode,body:text?JSON.parse(text):null,cookie:response.headers["set-cookie"]});}catch(e){fail(e);}});
@@ -523,6 +527,63 @@ async function verifyCandidateBrowser(){
   assert.equal(revoked,2);
   assert.equal((await post("/login",{email:driver.email,password:oldDriverPassword,organizationId:driver.org})).status,401);
   console.log("ADM06D2C5_MOUNTED_RECOVERY_REVOCATION_VERIFIED");
+  // Trusted synthetic invitation preparation only; privileged issuance and
+  // delivery are separate gates. Exercise the existing restricted public
+  // claim routines through the same mounted TLS route composition as app.js.
+  const {invitationDigest}=require("../src/modules/accounts/tenant-invitation-credential.cjs");
+  const {issueEmailChallenge}=require("../src/modules/accounts/tenant-email-challenge.cjs");
+  const invite={invitationId:randomUUID(),secret:randomBytes(32).toString("base64url"),
+    firstname:"Synthetic",lastname:"Invited",password:"synthetic-"+randomUUID()};
+  const email=randomUUID()+"@example.invalid",employeeId="C5INV-"+randomUUID();
+  await pool.query("WITH tick AS MATERIALIZED (SELECT clock_timestamp() t) INSERT INTO fmr_onboarding.invitations(organization_id,invitation_id,actor_membership_id,email,employee_id,requested_role,credential_digest,issued_at,expires_at) SELECT $1,$2,$3,$4,$5,'Driver',$6,t,t+interval '24 hours' FROM tick",
+    [admin.org,invite.invitationId,admin.member,email,employeeId,invitationDigest(invite.secret)]);
+  const regPath="/onboarding/registration",verifyPath="/onboarding/verification";
+  assert.equal((await post(regPath,invite)).status,503);
+  app.locals.c5Onboarding=Object.freeze({registration:registrationPool,verification:verificationPool});
+  const headersInvalid=[{origin:"https://untrusted.example.invalid"},{"x-fmr-request":"0"},{authorization:"Bearer synthetic"},{cookie:"__Host-fmr_session="+generateSessionCredential()},{"x-fmr-session-version":randomUUID()}];
+  for(const headers of headersInvalid)assert.equal((await post(regPath,invite,headers)).status,403);
+  assert.equal((await post(regPath+"?ignored=1",invite)).status,400);
+  assert.equal((await post(regPath,{...invite,role:"admin"})).status,403);
+  assert.equal((await post(regPath,{...invite,secret:randomBytes(32).toString("base64url")})).status,403);
+  // A disposable privilege-drift negative control, with no runtime grant
+  // changes. This valid claim must not create a row under broadened ACL.
+  await pool.query("GRANT SELECT(id) ON public.users TO fleet_master_invite_register_executor");
+  try{assert.equal((await post(regPath,invite)).status,503);}
+  finally{await pool.query("REVOKE SELECT(id) ON public.users FROM fleet_master_invite_register_executor");}
+  assert.equal((await one(pool,"SELECT count(*)::int n FROM public.users WHERE email=$1",[email])).n,0);
+  const registration=await post(regPath,invite);
+  assert.equal(registration.status,201);assert.equal(registration.cookie,undefined);
+  const projected=registration.body.registration;
+  assert.deepEqual(Object.keys(registration.body).sort(),["registration","success"]);
+  assert.equal(projected.invitationId,invite.invitationId);assert.equal(projected.organizationId,admin.org);assert.equal(projected.status,"pending");
+  assert.ok(!JSON.stringify(registration.body).includes(invite.secret)&&!JSON.stringify(registration.body).includes(invite.password));
+  const invited=await one(pool,"SELECT id,status,role,employee_id,password FROM public.users WHERE email=$1",[email]);
+  assert.equal(invited.status,"pending");assert.equal(invited.role,null);assert.equal(invited.employee_id,null);
+  assert.equal(await bcrypt.compare(invite.password,invited.password),true);
+  assert.equal((await post(regPath,invite)).status,403);
+  const invitedLogin={email,password:invite.password,organizationId:admin.org};
+  assert.equal((await post("/login",invitedLogin)).status,401);
+  const challenge=await issueEmailChallenge(challengeIssuer,{organizationId:admin.org,invitationId:invite.invitationId});
+  assert.equal(challenge.ok,true);assert.equal(challenge.email,email);
+  const proof={challengeId:challenge.challengeId,secret:challenge.secret};
+  assert.notEqual(proof.secret,invite.secret);
+  assert.equal((await post(verifyPath,proof,{origin:"https://untrusted.example.invalid"})).status,403);
+  assert.equal((await post(verifyPath,proof,{cookie:"__Host-fmr_session="+generateSessionCredential()})).status,403);
+  assert.equal((await post(verifyPath,{...proof,secret:invite.secret})).status,403);
+  await pool.query("GRANT EXECUTE ON FUNCTION fmr_onboarding.issue_email_challenge(bigint,uuid,uuid,text) TO fleet_master_email_challenge_consumer");
+  try{assert.equal((await post(verifyPath,proof)).status,503);}
+  finally{await pool.query("REVOKE EXECUTE ON FUNCTION fmr_onboarding.issue_email_challenge(bigint,uuid,uuid,text) FROM fleet_master_email_challenge_consumer");}
+  assert.equal((await one(pool,"SELECT status FROM public.users WHERE id=$1",[invited.id])).status,"pending");
+  const verified=await post(verifyPath,proof);
+  assert.equal(verified.status,200);assert.equal(verified.cookie,undefined);
+  assert.deepEqual(verified.body,{success:true,verification:{ok:true,organizationId:admin.org,membershipId:projected.membershipId,accountStatus:"approved",membershipStatus:"pending"}});
+  assert.ok(!JSON.stringify(verified.body).includes(proof.secret));
+  assert.equal((await post(verifyPath,proof)).status,403);
+  assert.equal((await post("/login",invitedLogin)).status,401);
+  assert.deepEqual(await one(pool,"SELECT u.status account,m.status membership,m.role,m.employee_id FROM public.users u JOIN public.organization_memberships m ON m.user_id=u.id WHERE u.id=$1 AND m.organization_id=$2",[invited.id,admin.org]),{account:"approved",membership:"pending",role:"Driver",employee_id:employeeId});
+  assert.equal((await one(pool,"SELECT count(*)::int n FROM public.user_sessions WHERE user_id=$1",[invited.id])).n,0);
+  assert.equal((await one(pool,"SELECT count(*)::int n FROM fmr_onboarding.identity_verifications WHERE proof_id=$1 AND user_id=$2",[proof.challengeId,invited.id])).n,1);
+  console.log("ADM06D2C5_MOUNTED_INVITED_REGISTRATION_VERIFIED");
   const fixture={origin,pin,options:enroll.options,candidate:{admin:{email:admin.email,password,organizationId:admin.org},
     driver:{email:driver.email,password:driverPassword,organizationId:driver.org},member:admin.member,foreignMember:driver.member,
     controllerAdmin:{email:controllerAdmin.email,password:controllerPassword,organizationId:controllerAdmin.org},controllerMember:controllerAdmin.member,controllerOptions:controllerEnroll.options}};
@@ -554,7 +615,7 @@ async function verifyCandidateBrowser(){
  }finally{
   if(server?.listening)await new Promise(ok=>server.close(ok));
   rmSync(dir,{recursive:true,force:true});
-  await Promise.all([issuer.end(),claim.end(),finalizer.end(),reconciliation.end(),admission.end(),recovery.end()]);
+  await Promise.all([issuer.end(),claim.end(),finalizer.end(),reconciliation.end(),admission.end(),recovery.end(),registrationPool.end(),verificationPool.end(),challengeIssuer.end()]);
  }
 }
 async function main(){

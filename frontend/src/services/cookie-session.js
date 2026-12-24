@@ -434,6 +434,63 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
    }finally{json.password="";}
   });
  }
+
+ // Invitation claims and verification do not establish a session. The tenant
+ // and requested role are bound to the invitation on the server, never input.
+ async function claimOnboarding(operation,json,check){
+  const errorCode=operation==="registerInvited"?"REGISTRATION_UNCONFIRMED":"VERIFICATION_UNCONFIRMED";
+  return beginMutation(operation==="registerInvited"?"registering":"verifying-email",async expected=>{
+   try{
+    const result=await client.request(operation,{json});
+    if(generation!==expected||result.generation!==expected)fail("STALE_RESPONSE");
+    if(!result.ok){
+     if(![400,403,429].includes(result.status))fail(errorCode);
+     advance("anonymous");return resultSummary(result,{pendingApproval:false});
+    }
+    const summary=check(result);
+    const me=await client.request("me");
+    if(generation!==expected||me.generation!==expected)fail("STALE_RESPONSE");
+    if(me.status!==401)fail(errorCode);
+    anchor=null;advance("anonymous");
+    return resultSummary(result,summary);
+   }catch(error){
+    if(generation===expected)advance("locked");
+    if(error instanceof CookieApiError&&error.code==="STALE_RESPONSE")throw error;
+    fail(errorCode);
+   }finally{json.secret="";if(Object.hasOwn(json,"password"))json.password="";}
+  });
+ }
+ async function registerInvited(input){
+  if(mutation||flight)fail("AUTH_OPERATION_BUSY");
+  if(mode!=="tenant")fail("REGISTRATION_UNAVAILABLE");
+  if(view.status!=="anonymous")fail("SESSION_REVALIDATION_REQUIRED");
+  if(!exactKeys(input,["invitationId","secret","firstname","lastname","password"])||
+    typeof input.invitationId!=="string"||!UUID.test(input.invitationId)||typeof input.secret!=="string"||!CSRF.test(input.secret)||
+    !inputText(input.firstname,200)||!inputText(input.lastname,200)||input.firstname!==input.firstname.trim()||input.lastname!==input.lastname.trim()||
+    !inputText(input.password,72)||input.password.length<12)fail("INVALID_REGISTRATION_INPUT");
+  const json={invitationId:input.invitationId,secret:input.secret,firstname:input.firstname,lastname:input.lastname,password:input.password};
+  return claimOnboarding("registerInvited",json,result=>{
+   const data=result.data,r=data?.registration;
+   if(result.status!==201||!exactKeys(data,["success","registration"])||data.success!==true||
+      !exactKeys(r,["ok","invitationId","organizationId","membershipId","status"])||r.ok!==true||r.invitationId!==json.invitationId||
+      !validId(r.organizationId)||!validId(r.membershipId)||r.status!=="pending")fail("AUTH_CONTRACT_MISMATCH");
+   return {pendingApproval:true,emailVerificationRequired:true};
+  });
+ }
+ async function verifyEmail(input){
+  if(mutation||flight)fail("AUTH_OPERATION_BUSY");
+  if(mode!=="tenant")fail("VERIFICATION_UNAVAILABLE");
+  if(view.status!=="anonymous")fail("SESSION_REVALIDATION_REQUIRED");
+  if(!exactKeys(input,["challengeId","secret"])||typeof input.challengeId!=="string"||!UUID.test(input.challengeId)||
+    typeof input.secret!=="string"||!CSRF.test(input.secret))fail("INVALID_VERIFICATION_INPUT");
+  return claimOnboarding("verifyEmail",{challengeId:input.challengeId,secret:input.secret},result=>{
+   const data=result.data,r=data?.verification;
+   if(result.status!==200||!exactKeys(data,["success","verification"])||data.success!==true||
+      !exactKeys(r,["ok","organizationId","membershipId","accountStatus","membershipStatus"])||r.ok!==true||
+      !validId(r.organizationId)||!validId(r.membershipId)||r.accountStatus!=="approved"||r.membershipStatus!=="pending")fail("AUTH_CONTRACT_MISMATCH");
+   return {pendingApproval:true,emailVerified:true};
+  });
+ }
  async function requestBusiness(options){
   if(!foreground()){suspend();fail("SESSION_REQUIRED");}
   if(view.status!=="authenticated")fail("SESSION_REQUIRED");
@@ -463,5 +520,5 @@ export function createCookieSessionController({mode,fetchImpl,getAssertion=brows
   lifecycleWindow?.removeEventListener("pageshow",pageShow);
   coordinator.close();invalidate();listeners.clear();
  }
- return Object.freeze({getSnapshot,subscribe,isCurrent,restore,invalidate,dispose,signIn,signInPrivileged,signOut,requestRecovery,resetPassword,register,requestBusiness});
+ return Object.freeze({getSnapshot,subscribe,isCurrent,restore,invalidate,dispose,signIn,signInPrivileged,signOut,requestRecovery,resetPassword,register,registerInvited,verifyEmail,requestBusiness});
 }

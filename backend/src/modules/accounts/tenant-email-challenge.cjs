@@ -1,6 +1,8 @@
 "use strict";
 const {randomUUID,randomBytes}=require("node:crypto");
 const {z}=require("zod");
+const {candidateEnabled}=require("../../config/privileged-mfa-candidate.js");
+const {assertCandidateOnboardingExecutor}=require("../../config/candidate-onboarding.js");
 const {positiveBigintIdSchema}=require("./account-contracts.cjs");
 const {invitationDigest}=require("./tenant-invitation-credential.cjs");
 const denied=()=>({ok:false,code:"EMAIL_CHALLENGE_DENIED"});
@@ -12,7 +14,7 @@ const consumeSchema=z.discriminatedUnion("ok",[denySchema,z.strictObject({ok:z.l
 function allowed(){
  const env=process.env;
  const isolated=env.CI==="true"&&env.RUN_PRODUCT03C_INTEGRATION==="1"&&env.NODE_ENV!=="production"&&!env.DATABASE_URL&&env.db_host==="127.0.0.1"&&env.db_name==="fleet_master_assignment_test";
- return isolated||require("../../config/email-verification-integration-executor.cjs").enabled(env);
+ return candidateEnabled()||isolated||require("../../config/email-verification-integration-executor.cjs").enabled(env);
 }
 async function execute(pool,role,work){
  if(!allowed())throw Error("Disposable email challenge integration only");
@@ -24,6 +26,7 @@ async function execute(pool,role,work){
   const guard=await client.query(`SELECT current_user AS effective,session_user AS login,rolsuper,rolbypassrls,rolcreaterole,rolcreatedb,rolreplication,rolinherit,
   EXISTS(SELECT 1 FROM pg_roles p WHERE p.rolname<>current_user AND pg_has_role(current_user,p.oid,'MEMBER')) AS inherited FROM pg_roles WHERE rolname=current_user`);
   if(guard.rows.length!==1||!guardSchema.safeParse(guard.rows[0]).success){destroy=true;throw Error("Restricted email challenge executor required");}
+  if(candidateEnabled())await assertCandidateOnboardingExecutor(client,role);
   const result=await work(client);
   if(!result.ok){if((await client.query("ROLLBACK")).command!=="ROLLBACK"){destroy=true;throw Error("Rollback unconfirmed");}return denied();}
   committing=true;

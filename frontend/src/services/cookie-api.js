@@ -9,7 +9,7 @@ const legacyRoots=new Set(["vehicles","fuel-planning","accounts","approval","rej
 const tenantRoots=new Set(["vehicles","drivers","employees","trips","maintenance","fuel-budgets","documents","message-contacts","messages"]);
 const authPaths={
  legacy:{login:"/login",me:"/auth/me",logout:"/logout",register:"/register",clearStale:"/session/clear-stale"},
- tenant:{login:"/api/tenant/auth/login",me:"/api/tenant/auth/me",logout:"/api/tenant/auth/logout",clearStale:"/api/tenant/auth/session/clear-stale",privilegedBegin:"/api/tenant/auth/privileged/begin",privilegedComplete:"/api/tenant/auth/privileged/complete",recover:"/api/tenant/auth/recovery/request",consumeRecovery:"/api/tenant/auth/recovery/consume"}
+ tenant:{login:"/api/tenant/auth/login",me:"/api/tenant/auth/me",logout:"/api/tenant/auth/logout",clearStale:"/api/tenant/auth/session/clear-stale",privilegedBegin:"/api/tenant/auth/privileged/begin",privilegedComplete:"/api/tenant/auth/privileged/complete",recover:"/api/tenant/auth/recovery/request",consumeRecovery:"/api/tenant/auth/recovery/consume",registerInvited:"/api/tenant/onboarding/registration",verifyEmail:"/api/tenant/onboarding/verification"}
 };
 const optionKeys=new Set(["path","method","json","file","responseType","signal"]);
 export class CookieApiError extends Error {
@@ -122,8 +122,8 @@ export function createCookieApiClient({mode,getContext,fetchImpl=globalThis.fetc
      (signal!==undefined&&!(signal instanceof AbortSignal)))reject("INVALID_REQUEST_OPTIONS");
   if((business||operation==="logout")&&context.sessionVersion===null)reject("SESSION_REQUIRED");
   if((safe.has(method)||operation==="logout"||operation==="clearStale")&&(json!==undefined||file!==undefined))reject("INVALID_REQUEST_BODY");
-  if(["login","register","privilegedBegin","privilegedComplete","recover","consumeRecovery"].includes(operation)&&json===undefined)reject("INVALID_REQUEST_BODY");
-  if(["privilegedBegin","privilegedComplete"].includes(operation)&&context.sessionVersion!==null)reject("SESSION_REVALIDATION_REQUIRED");
+  if(["login","register","privilegedBegin","privilegedComplete","recover","consumeRecovery","registerInvited","verifyEmail"].includes(operation)&&json===undefined)reject("INVALID_REQUEST_BODY");
+  if(["privilegedBegin","privilegedComplete","registerInvited","verifyEmail"].includes(operation)&&context.sessionVersion!==null)reject("SESSION_REVALIDATION_REQUIRED");
   if(json!==undefined&&file!==undefined||type==="blob"&&(json!==undefined||file!==undefined))reject("INVALID_REQUEST_BODY");
   const headers=new Headers({Accept:type==="blob"?"application/pdf, image/jpeg, image/png":"application/json"});
   if(!safe.has(method))headers.set("X-FMR-Request","1");
