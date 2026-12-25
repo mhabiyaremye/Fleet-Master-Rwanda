@@ -2,6 +2,8 @@
 // Disposable trusted adapter only. No HTTP mounting, business session or assertion verification.
 const {createHash,randomBytes,randomUUID}=require("node:crypto");
 const bcrypt=require("bcryptjs");
+const {candidateEnabled}=require("../../config/privileged-mfa-candidate.js");
+const {isCandidatePasswordHash,verifyCandidatePassword}=require("./password-recovery.cjs");
 const {admissionIntegrationAllowed,createAdmission,trustedDirectSourceIp}=require("./shared-auth-admission.mts");
 const {generateSessionCredential,isSessionCredential,digestSessionCredential}=require("./session-credential.js");
 const enabled=()=>admissionIntegrationAllowed(process.env)&&process.env.RUN_ADM06D1_INTEGRATION==="1"&&process.env.RUN_ADM06D2C2_INTEGRATION==="1"&&process.env.TENANT_ONLY_MODE==="true";
@@ -53,6 +55,7 @@ async function createPreauthService({issuerPool,claimPool,admissionPool,admissio
  }
  async function begin(input,req,priorSession=null){
   if(!enabled()||!input)return denied();
+  const candidate=candidateEnabled();
   // Optional prior context is a separate trusted internal argument, not body
   // identity. It is validated and bound durably during issuance.
   if(priorSession!==null&&(process.env.RUN_ADM06D2C4_INTEGRATION!=="1"||
@@ -62,7 +65,7 @@ async function createPreauthService({issuerPool,claimPool,admissionPool,admissio
   const prior=priorSession===null?null:[digestSessionCredential(priorSession.credential),priorSession.version];
   const rawEmail=input.email,password=input.password,organizationId=input.organizationId;
   if(typeof rawEmail!=="string"||Buffer.byteLength(rawEmail,"utf8")>254||
-    typeof password!=="string"||Buffer.byteLength(password,"utf8")<1||Buffer.byteLength(password,"utf8")>72||
+    typeof password!=="string"||Buffer.byteLength(password,"utf8")<1||Buffer.byteLength(password,"utf8")>(candidate?1024:72)||
     !orgId(organizationId))return denied();
   const email=rawEmail.trim().toLowerCase();
   if(!/^[^\s@\x00-\x1f\x7f]+@example\.invalid$/.test(email))return denied();
@@ -72,8 +75,8 @@ async function createPreauthService({issuerPool,claimPool,admissionPool,admissio
   let result=denied();
   try{
    const row=await execute("SELECT * FROM fmr_mfa.preauth_password_snapshot($1)",[email]);
-   const valid=!!row&&Number.isSafeInteger(row.user_id)&&row.user_id>0&&row.user_id<=2147483647&&generation(row.account_generation)&&hashFormat(row.password_hash)&&typeof row.snapshot_at==="string"&&Number.isFinite(Date.parse(row.snapshot_at));
-   const match=await bcrypt.compare(password,valid?row.password_hash:dummy);
+   const valid=!!row&&Number.isSafeInteger(row.user_id)&&row.user_id>0&&row.user_id<=2147483647&&generation(row.account_generation)&&(candidate?isCandidatePasswordHash(row.password_hash):hashFormat(row.password_hash))&&typeof row.snapshot_at==="string"&&Number.isFinite(Date.parse(row.snapshot_at));
+   const match=candidate?await verifyCandidatePassword(password,valid?row.password_hash:null):await bcrypt.compare(password,valid?row.password_hash:dummy);
    if(valid&&match){
     const token=generateSessionCredential(),challenge=generateSessionCredential(),operationId=randomUUID();
     const issueArgs=[row.user_id,organizationId,row.account_generation,row.password_hash,operationId,digest("token",token),digest("challenge",challenge),row.snapshot_at];

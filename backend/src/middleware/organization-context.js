@@ -1,4 +1,5 @@
 "use strict";
+const { candidateEnabled } = require("../config/privileged-mfa-candidate.js");
 
 // Dormant foundation: callers must supply a verified JWT identity and the explicit
 // selected organization. No legacy role fallback. Not mounted on live routes.
@@ -8,6 +9,7 @@ function validOrganizationId(value){
  return typeof value==="string"&&/^[1-9]\d{0,18}$/.test(value)&&BigInt(value)<=9223372036854775807n;
 }
 async function resolveOrganizationContext(client,identity,organizationId,{lock=false}={}){
+  if(candidateEnabled())return null;
  if(!identity||!Number.isSafeInteger(identity.userId)||identity.userId<1||identity.userId>2147483647||
     typeof identity.sid!=="string"||!uuid.test(identity.sid)||!validOrganizationId(organizationId))return null;
  const result=await client.query(`

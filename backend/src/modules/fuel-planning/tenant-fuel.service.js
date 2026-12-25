@@ -1,5 +1,5 @@
 "use strict";
-const {withTenantTransaction}=require("../../middleware/tenant-transaction.js");
+const {withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
 class FuelBudgetError extends Error{
  constructor(code){super(code==="NOT_FOUND"?"Fuel budget resource not found":"Invalid fuel budget");this.code=code;}
 }
@@ -35,7 +35,7 @@ function validateFuelDraft(input){
  return {budget_month:month+"-01",justification:reason.trim(),items,total:format(total)};
 }
 function transaction(pool,access,roles,work){
- return withTenantTransaction(pool,{identity:access?.identity,organizationId:access?.organizationId,allowedRoles:roles},work);
+ return withBusinessTenantTransaction(pool,access,{allowedRoles:roles,effect:"write",businessError:FuelBudgetError},work);
 }
 const projection="p.proposal_id,p.budget_month,p.justification,p.status,p.creator_membership_id::text AS creator_membership_id,p.created_at,p.updated_at";
 async function createTenantFuelDraft(pool,access,input){
@@ -54,7 +54,7 @@ async function createTenantFuelDraft(pool,access,input){
 }
 async function listTenantFuelBudgets(pool,access,{after=0,limit=50}={}){
  const cursor=integer(after,0,2147483647),size=integer(limit,1,100);
- return transaction(pool,access,["Fleet Manager","Finance Manager"],async(client,ctx)=>{
+ return withBusinessTenantTransaction(pool,access,{allowedRoles:["Fleet Manager","Finance Manager"],effect:"read",businessError:FuelBudgetError},async(client,ctx)=>{
   const {rows}=await client.query("SELECT "+projection+",(SELECT COALESCE(SUM(i.estimated_cost),0)::numeric(14,2) FROM public.fuel_budget_items i WHERE i.organization_id=p.organization_id AND i.proposal_id=p.proposal_id) AS total FROM public.fuel_budget_proposals p WHERE p.organization_id=$1 AND p.proposal_id>$2 AND ($3::boolean OR p.status<>'draft') ORDER BY p.proposal_id LIMIT $4",[ctx.organizationId,cursor,ctx.role==="Fleet Manager",size+1]);
   const proposals=rows.slice(0,size);
   return {proposals,nextCursor:rows.length>size?proposals.at(-1).proposal_id:null};
@@ -62,7 +62,7 @@ async function listTenantFuelBudgets(pool,access,{after=0,limit=50}={}){
 }
 async function getTenantFuelBudget(pool,access,proposalId){
  const id=integer(proposalId,1,2147483647);
- return transaction(pool,access,["Fleet Manager","Finance Manager"],async(client,ctx)=>{
+ return withBusinessTenantTransaction(pool,access,{allowedRoles:["Fleet Manager","Finance Manager"],effect:"read",businessError:FuelBudgetError},async(client,ctx)=>{
   const {rows:[proposal]}=await client.query("SELECT "+projection+" FROM public.fuel_budget_proposals p WHERE p.organization_id=$1 AND p.proposal_id=$2 AND ($3::boolean OR p.status<>'draft')",[ctx.organizationId,id,ctx.role==="Fleet Manager"]);
   if(!proposal)return null;
   const {rows:items}=await client.query("SELECT i.vehicle_id,i.energy_type,i.requested_litres,i.price_per_litre,i.requested_kwh,i.price_per_kwh,i.is_included,i.estimated_cost FROM public.fuel_budget_items i JOIN public.vehicles v ON v.organization_id=i.organization_id AND v.vehicle_id=i.vehicle_id WHERE i.organization_id=$1 AND i.proposal_id=$2 ORDER BY i.vehicle_id LIMIT 501",[ctx.organizationId,id]);

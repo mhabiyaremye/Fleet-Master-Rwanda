@@ -10,6 +10,9 @@ import InvitedRegistration from "./features/auth/registration/InvitedRegistratio
 import EmailVerification from "./features/auth/registration/EmailVerification.jsx";
 import ProtectedRoute from "./routes/ProtectedRoute";
 import { tenantMode } from "./services/api.js";
+import {candidateUiRequested} from "./services/candidate-ui-session.js";
+import {CandidateAuthentication,CandidateProtectedRoute} from "./features/auth/CandidateAuthentication.jsx";
+const AccessRoute=candidateUiRequested?CandidateProtectedRoute:ProtectedRoute;
 const TenantWorkspace=lazy(()=>import("./features/tenant/TenantWorkspace.jsx"));
 
 const AdminDashboard = lazy(() => import("./features/administration/admin.jsx"));
@@ -26,24 +29,29 @@ function App() {
           <Suspense fallback={<RouteLoading />}>
             <Routes>
               {/* Public routes */}
-              <Route path="/login" element={<Login />} />
-              <Route path="/create-account" element={tenantMode?<InvitedRegistration/>:<CreateAccount />} />
+              <Route path="/login" element={candidateUiRequested?<CandidateAuthentication key="login"/>:<Login />} />
+              <Route path="/create-account" element={candidateUiRequested?<CandidateAuthentication key="registration" kind="registration"/>:tenantMode?<InvitedRegistration/>:<CreateAccount />} />
 
-              <Route path="/verify-account" element={tenantMode?<EmailVerification/>:<Navigate to="/login" replace/>} />
+              <Route path="/verify-account" element={candidateUiRequested?<CandidateAuthentication key="verification" kind="verification"/>:tenantMode?<EmailVerification/>:<Navigate to="/login" replace/>} />
 
+              {candidateUiRequested&&<>
+                <Route path="/recover-account" element={<CandidateAuthentication key="recovery" kind="recovery"/>}/>
+                <Route path="/reset-password" element={<CandidateAuthentication key="reset" kind="reset"/>}/>
+                <Route path="/secure-session" element={<CandidateAuthentication key="rotation" kind="rotation"/>}/>
+              </>}
               {/* Admin protected route */}
-              <Route element={<ProtectedRoute allowedRoles={["admin"]} />}>
+              <Route element={<AccessRoute allowedRoles={["admin"]} />}>
                 <Route path="/admin" element={tenantMode?<TenantWorkspace role="admin"/>:<AdminDashboard />} />
               </Route>
 
               {/* Fleet Manager protected route */}
-              <Route element={<ProtectedRoute allowedRoles={["Fleet Manager"]} />}>
+              <Route element={<AccessRoute allowedRoles={["Fleet Manager"]} />}>
                 <Route path="/fleet-manager" element={tenantMode?<TenantWorkspace role="Fleet Manager"/>:<FleetManager />} />
               </Route>
-              <Route element={<ProtectedRoute allowedRoles={["Driver"]} />}>
+              <Route element={<AccessRoute allowedRoles={["Driver"]} />}>
                 <Route path="/driver" element={tenantMode?<TenantWorkspace role="Driver"/>:<DriverDashboard />} />
               </Route>
-              <Route element={<ProtectedRoute allowedRoles={["Finance Manager"]} />}>
+              <Route element={<AccessRoute allowedRoles={["Finance Manager"]} />}>
                 <Route path="/finance-manager" element={tenantMode?<TenantWorkspace role="Finance Manager"/>:<FinanceDashboard />} />
               </Route>
               <Route path="/" element={<Navigate to="/login" replace />} />

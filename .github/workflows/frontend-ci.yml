@@ -122,3 +122,16 @@ jobs:
           path: ${{ runner.temp }}/fmr-dashboard-screenshots/*.png
           if-no-files-found: error
           retention-days: 7
+
+      - name: Build disposable secure authentication frontend
+        env:
+          VITE_TENANT_ONLY_MODE: "true"
+          VITE_FMR_C5_COOKIE_CANDIDATE: "1"
+          VITE_API_BASE_URL: ""
+        run: npm run build
+
+      - name: Verify mounted authentication UI in real Chromium
+        run: |
+          set -o pipefail
+          python3 tests/browser/candidate_ui.py | tee "$RUNNER_TEMP/candidate-ui-browser.log"
+          grep -qx 'FMR_CANDIDATE_UI_BROWSER_VERIFIED' "$RUNNER_TEMP/candidate-ui-browser.log"

@@ -1,5 +1,5 @@
 "use strict";
-const {withTenantTransaction}=require("../../middleware/tenant-transaction.js");
+const {withTenantTransaction,withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
 const {validOrganizationId}=require("../../middleware/organization-context.js");
 const types=Object.freeze({
  vehicle:Object.freeze(["Vehicle registration (carte jaune)","Motor insurance","Technical inspection (Contrôle Technique)","Emissions inspection","Ownership or lease record","Other vehicle document"]),
@@ -26,7 +26,8 @@ function validateDocument(kind,input){
  if(["Motor insurance","Technical inspection (Contrôle Technique)","Driving licence"].includes(input.document_type)&&!expiry)invalid();
  return {type:input.document_type,reference:note(input.document_reference,200),issued,expiry};
 }
-function tx(pool,access,roles,work){return withTenantTransaction(pool,{identity:access?.identity,organizationId:access?.organizationId,allowedRoles:roles},work);}
+function tx(pool,access,roles,work){return withBusinessTenantTransaction(pool,access,{allowedRoles:roles,effect:"write",businessError:DocumentError},work);}
+function legacyTx(pool,access,roles,work){return withTenantTransaction(pool,{identity:access?.identity,organizationId:access?.organizationId,allowedRoles:roles},work);}
 async function checkOwner(client,ctx,o){
  if(ctx.role==="Driver"&&(o.kind!=="driver"||o.id!==ctx.membershipId))throw new DocumentError("NOT_FOUND");
  const result=o.kind==="vehicle"
@@ -47,7 +48,7 @@ async function registerTenantDocument(pool,access,kind,id,input){
 async function listTenantDocuments(pool,access,kind,id,{after="0",limit=50}={}){
  const o=owner(kind,id);
  if((after!=="0"&&!validOrganizationId(after))||!Number.isInteger(limit)||limit<1||limit>100)invalid();
- return tx(pool,access,kind==="vehicle"?["Fleet Manager"]:["Fleet Manager","Driver"],async(client,ctx)=>{
+ return legacyTx(pool,access,kind==="vehicle"?["Fleet Manager"]:["Fleet Manager","Driver"],async(client,ctx)=>{
   await checkOwner(client,ctx,o);
   // column comes exclusively from the closed owner() allowlist.
   const {rows}=await client.query("SELECT "+fields+",(SELECT f.scan_status FROM public.fleet_document_files f WHERE f.organization_id=fleet_documents.organization_id AND f.document_id=fleet_documents.document_id) AS scan_status FROM public.fleet_documents WHERE organization_id=$1 AND "+o.column+"=$2 AND document_id>$3 ORDER BY document_id LIMIT $4",[ctx.organizationId,o.id,after,limit+1]);

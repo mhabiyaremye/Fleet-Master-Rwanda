@@ -28,32 +28,35 @@ const { configureStagingAccess } =
 configureStagingAccess(app);
 
 // Tenant-only mode never mounts global business routes. Mixed mode is test-only.
+const {candidateEnabled}=require("./config/privileged-mfa-candidate.js");
+const candidate=candidateEnabled();
 const tenantOnly=process.env.TENANT_ONLY_MODE === "true";
 const tenantIntegration=process.env.TENANT_INTEGRATION_ENABLED === "true";
 if(tenantOnly || tenantIntegration) {
   if(process.env.NODE_ENV === "production") throw Error("Tenant integration is not ready for production");
   app.use("/api/tenant/auth",require("./modules/auth/tenant-auth.routes.js"));
-  if(process.env.PRODUCT03D_INTEGRATION==="true"){
+  if(candidate)require("./config/candidate-onboarding.js").mountCandidateOnboarding(app);
+  if(!candidate && process.env.PRODUCT03D_INTEGRATION==="true"){
     app.locals.membershipExecutor=require("./config/membership-integration-executor.js").createMembershipIntegrationExecutor();
   }
-  if(process.env.ADM05B_INTEGRATION==="true"){
+  if(!candidate && process.env.ADM05B_INTEGRATION==="true"){
     app.locals.auditReader=require("./config/audit-integration-reader.js").createAuditIntegrationReader();
   }
-  if(process.env.ONB04_INTEGRATION==="true"){
+  if(!candidate && process.env.ONB04_INTEGRATION==="true"){
     app.locals.invitationExecutor=require("./config/invitation-integration-executor.cjs").createInvitationExecutor();
     if(process.env.ONB08_RENEWAL_INTEGRATION==="true"){
       const {randomBytes,randomUUID}=require("node:crypto");
       app.locals.invitationRenewalDelivery=Object.freeze({key:randomBytes(32),keyId:"ci-renewal-"+randomUUID()});
     }
   }
-  if(process.env.ONB05_INTEGRATION==="true"){
+  if(!candidate && process.env.ONB05_INTEGRATION==="true"){
     app.locals.invitationAcceptanceExecutor=require("./config/invitation-acceptance-integration-executor.cjs").createInvitationAcceptanceExecutor();
   }
-  if(process.env.ONB06_REGISTRATION_INTEGRATION==="true"){
+  if(!candidate && process.env.ONB06_REGISTRATION_INTEGRATION==="true"){
     app.locals.invitationRegistrationExecutor=require("./config/invitation-registration-integration-executor.cjs").createRegistrationExecutor();
     app.use("/api/tenant/onboarding/registration",require("./modules/accounts/tenant-invitation-register-http.cjs"));
   }
-  if(process.env.ONB07_VERIFICATION_INTEGRATION==="true"){
+  if(!candidate && process.env.ONB07_VERIFICATION_INTEGRATION==="true"){
     app.locals.emailVerificationExecutor=require("./config/email-verification-integration-executor.cjs").createVerificationExecutor();
     app.use("/api/tenant/onboarding/verification",require("./modules/accounts/tenant-email-verification-http.cjs"));
   }

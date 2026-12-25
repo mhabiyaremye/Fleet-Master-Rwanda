@@ -578,6 +578,56 @@ jobs:
           grep -Fx 'ADM06D2C4_DISTINCT_CLAIM_COUNTER_RACE_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
           grep -Fx 'ADM06D2C4_EXPIRY_DURING_LOCK_WAIT_VERIFIED' "$RUNNER_TEMP/backend-tests.tap"
 
+      - name: Verify private privileged session assurance candidate
+        env:
+          POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 < database/test-fixtures/adm-06d2c5-assurance.sql | tee "$RUNNER_TEMP/c5-assurance.log"
+          grep -Fx ADM06D2C5_PRIVATE_ASSURANCE_PREDICATE_VERIFIED "$RUNNER_TEMP/c5-assurance.log"
+          docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 < database/test-fixtures/adm-06d2c5-assurance-check.sql | tee "$RUNNER_TEMP/c5-assurance-check.log"
+          for marker in EXACT_SESSION_BINDING UNASSURED_SESSION_DENIED BENIGN_ACTIVITY_COUNTER RESTORED_AUTHORITY_DENIED FIXTURE_ROLLBACK; do
+            grep -Fx "ADM06D2C5_${marker}_VERIFIED" "$RUNNER_TEMP/c5-assurance-check.log"
+          done
+
+      - name: Verify locked privileged session assurance candidate
+        env:
+          POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
+          C5_TEST_PORT: ${{ job.services.postgres.ports[5432] }}
+          RUN_ADM06D2C5_INTEGRATION: '1'
+        run: |
+          set -euo pipefail
+          docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 < database/test-fixtures/adm-06d2c5-transaction.sql | tee "$RUNNER_TEMP/c5-transaction.log"
+          grep -Fx ADM06D2C5_TRANSACTION_CAPABILITY_VERIFIED "$RUNNER_TEMP/c5-transaction.log"
+          node scripts/verify-adm-06d2c5-transaction.cjs | tee "$RUNNER_TEMP/c5-transaction-check.log"
+          for marker in ATOMIC_EFFECT_UNASSURED_DENIAL SESSION_IDENTITY_REVOCATION_FENCE AUTHORITY_AND_REVOCATION_CONTENTION POST_EFFECT_RECHECK_ROLLBACK IDLE_ABSOLUTE_AND_LOCK_WAIT_EXPIRY; do
+            grep -Fx "ADM06D2C5_${marker}_VERIFIED" "$RUNNER_TEMP/c5-transaction-check.log"
+          done
+
+      - name: Build disposable secure App for real database and WebAuthn witness
+        working-directory: frontend
+        env:
+          VITE_TENANT_ONLY_MODE: "true"
+          VITE_FMR_C5_COOKIE_CANDIDATE: "1"
+          VITE_API_BASE_URL: ""
+        run: npm run build -- --outDir "$RUNNER_TEMP/fmr-c5-ui-dist" --emptyOutDir
+
+      - name: Verify application privileged assurance candidate
+        env:
+          POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
+          C5_TEST_PORT: ${{ job.services.postgres.ports[5432] }}
+          RUN_ADM06D2C5_INTEGRATION: '1'
+        run: |
+          set -euo pipefail
+          docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 < database/test-fixtures/adm-06d2c5-enforcement.sql | tee "$RUNNER_TEMP/c5-enforcement.log"
+          grep -Fx ADM06D2C5_CANDIDATE_RUNTIME_AND_ISSUANCE_FENCE_VERIFIED "$RUNNER_TEMP/c5-enforcement.log"
+          docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d fleet_master_assignment_test -v ON_ERROR_STOP=1 -At < database/test-fixtures/adm-06d2c5-restricted-onboarding.sql | tee "$RUNNER_TEMP/c5-restricted-onboarding.log"
+          grep -Fx ADM06D2C5_RESTRICTED_ONBOARDING_CAPABILITIES_VERIFIED "$RUNNER_TEMP/c5-restricted-onboarding.log"
+          node scripts/verify-adm-06d2c5-enforcement.cjs | tee "$RUNNER_TEMP/c5-enforcement-check.log"
+          for marker in PASSWORD_AND_LEGACY_ISSUANCE_DENIED UNASSURED_PROMOTION_DENIED ASSURED_ACTUAL_TRANSACTION_RLS CREDENTIAL_CSRF_REPLAY_AUTHORITY_DENIAL PRIVATE_DATA_BOUNDARY ACTUAL_POST_EFFECT_RECHECK_ROLLBACK MOUNTED_VEHICLE_HTTP_BOUNDARY MOUNTED_DIRECTORY_OPERATIONS_BOUNDARY BROWSER_ASSERTION_APPLICATION_LOGOUT MOUNTED_RECOVERY_REVOCATION RECOVERY_KDF_BROWSER_REAUTH COOKIE_CONTROLLER_BROWSER CROSS_TAB_BROWSER MOUNTED_ASSIGNMENT_TRIP_FINANCE_WRITES MOUNTED_EXPENSE_MAINTENANCE_WRITES MOUNTED_DOCUMENT_WRITE_DOWNLOAD LIFECYCLE_BROWSER MOUNTED_INVITED_REGISTRATION PRIVILEGED_ROTATION_BROWSER PRODUCT_APP_BROWSER RESTRICTED_INVITATION_APPROVAL PRODUCT_APP_ONBOARDING_BROWSER EXCLUDED_CONSUMERS_DENIED ADMISSION_WINDOW_EXPIRED PRODUCT_APP_ALL_ROLES_RECOVERY PRODUCT_APP_INVITED_REGISTRATION; do
+            grep -Fx "ADM06D2C5_${marker}_VERIFIED" "$RUNNER_TEMP/c5-enforcement-check.log"
+          done
+
       - name: Verify tenant responsive screenshot set
         run: |
           for role in admin fleet driver finance; do

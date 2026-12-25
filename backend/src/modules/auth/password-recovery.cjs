@@ -1,6 +1,7 @@
 "use strict";
 const {argon2,randomBytes,timingSafeEqual,createHash}=require("node:crypto");
 const bcrypt=require("bcryptjs");
+const {candidateEnabled}=require("../../config/privileged-mfa-candidate.js");
 const {Pool}=require("pg");
 const {admissionIntegrationAllowed,trustedDirectSourceIp}=require("./shared-auth-admission.mts");
 const {generateSessionCredential,isSessionCredential}=require("./session-credential.js");
@@ -31,6 +32,35 @@ async function verifyRecoveryPassword(password,stored){
  if(match){const salt=decode(match[1],16),tag=decode(match[2],32);return Boolean(salt&&tag&&timingSafeEqual(await derive(password,salt),tag));}
  if(Buffer.byteLength(password,"utf8")>72||!/^\$2[aby]\$(?:10|11|12|13|14)\$[./A-Za-z0-9]{53}$/.test(stored))return false;
  return bcrypt.compare(password,stored);
+}
+// One candidate verifier for recovery-produced Argon2id hashes and existing
+// bcrypt hashes. Run both KDF families, including on absent/malformed records,
+// to avoid a trivial hash-family/account-existence timing distinction. Exact
+// timing equality is not claimed; cost benchmarking remains a release gate.
+const bcryptFormat=/^\$2[aby]\$(?:10|11|12|13|14)\$[./A-Za-z0-9]{53}$/;
+function isCandidatePasswordHash(stored){
+ if(typeof stored!=="string")return false;
+ const match=format.exec(stored);
+ return bcryptFormat.test(stored)||Boolean(match&&decode(match[1],16)&&decode(match[2],32));
+}
+let candidateDummies;
+async function verifyCandidatePassword(password,stored){
+ if(!candidateEnabled()||!enabled())return false;
+ if(!candidateDummies)candidateDummies=Promise.all([
+  bcrypt.hash(randomBytes(32).toString("base64url"),10),
+  hashResetPassword(randomBytes(32).toString("base64url"),()=>true)
+ ]);
+ const [dummyBcrypt,dummyArgon]=await candidateDummies;
+ const valid=validText(password)&&password.length>0;
+ const value=valid?password:"invalid-candidate-input";
+ const bcryptInput=Buffer.byteLength(value,"utf8")<=72;
+ const bcryptStored=typeof stored==="string"&&bcryptFormat.test(stored);
+ const argonStored=typeof stored==="string"&&format.test(stored)&&isCandidatePasswordHash(stored);
+ const [bcryptMatch,argonMatch]=await Promise.all([
+  bcrypt.compare(bcryptInput?value:"invalid-bcrypt-length",bcryptStored&&bcryptInput?stored:dummyBcrypt),
+  verifyRecoveryPassword(value,argonStored?stored:dummyArgon)
+ ]);
+ return valid&&((bcryptStored&&bcryptInput&&bcryptMatch)||(argonStored&&argonMatch));
 }
 function createRecoveryPool(){
  if(!enabled())throw Error("Disposable recovery CI only");
@@ -127,4 +157,4 @@ function createRecoveryHandlers({pool,acquire,expectedOrigin,policy,deliverSynth
  }
  return Object.freeze({request,consume});
 }
-module.exports={createRecoveryPool,createRecoveryHandlers,createPasswordPolicy,hashResetPassword,verifyRecoveryPassword};
+module.exports={createRecoveryPool,createRecoveryHandlers,createPasswordPolicy,hashResetPassword,verifyRecoveryPassword,isCandidatePasswordHash,verifyCandidatePassword};

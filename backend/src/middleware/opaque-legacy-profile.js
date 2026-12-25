@@ -1,4 +1,5 @@
 "use strict";
+const { candidateEnabled } = require("../config/privileged-mfa-candidate.js");
 const { consumeOpaqueTransactionGrant }=require("./opaque-protected-request.js");
 const { TenantAccessDenied }=require("./tenant-transaction.js");
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -23,6 +24,7 @@ async function assertLegacyProfileRuntime(client,expectedDatabase){
      r.membership || r.owns_data || r.password_read || r.fleet_access)throw new TenantAccessDenied();
 }
 async function readOpaqueLegacyOwnProfile(pool,access,{expectedDatabase}={}){
+  if(candidateEnabled())throw new TenantAccessDenied();
   if(process.env.TENANT_ONLY_MODE==="true" || process.env.TENANT_INTEGRATION_ENABLED==="true" ||
     typeof expectedDatabase!=="string" || !expectedDatabase ||
     access?.mode!=="legacy" || access.organizationId!==null || access.membershipId!==null ||

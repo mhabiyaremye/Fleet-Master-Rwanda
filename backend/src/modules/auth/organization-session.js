@@ -1,4 +1,5 @@
 "use strict";
+const { candidateEnabled } = require("../../config/privileged-mfa-candidate.js");
 
 const {randomUUID}=require("node:crypto");
 const {validOrganizationId}=require("../../middleware/organization-context.js");
@@ -9,6 +10,7 @@ const roles=new Set(["admin","Fleet Manager","Finance Manager","Driver"]);
 // Use a dedicated transaction client; return to the caller only after COMMIT.
 // This function does not issue JWTs or activate organization login.
 async function createOrganizationSession(client,{verifiedUserId,organizationId,deviceInfo=null}={}){
+  if(candidateEnabled())return null;
  if(!Number.isSafeInteger(verifiedUserId)||verifiedUserId<1||verifiedUserId>2147483647||
     !validOrganizationId(organizationId)||
     (deviceInfo!==null&&(typeof deviceInfo!=="string"||Buffer.byteLength(deviceInfo,"utf8")>1024)))return null;

@@ -45,7 +45,7 @@ function WorkspaceNavigation({ navigation, currentSection, collapsed, onToggle }
 }
 
 /** Shared workspace shell. Authorization remains owned by ProtectedRoute and the API. */
-export default function DashboardLayout({ title, navigation, children, className = "", busy = false, currentSection, workspaceLabel = "Fleet operations" }) {
+export default function DashboardLayout({ title, navigation, children, className = "", busy = false, currentSection, workspaceLabel = "Fleet operations", account }) {
   const [collapsed, setCollapsed] = useState(false);
   const workspace = typeof navigation === "function";
   return <div className={["fmr-dashboard", workspace && "fmr-dashboard--workspace", className].filter(Boolean).join(" ")} data-sidebar-collapsed={workspace ? collapsed : undefined}>
@@ -59,8 +59,7 @@ export default function DashboardLayout({ title, navigation, children, className
         </div>
       </div>
       <div className="fmr-dashboard__account">
-        <DashboardProfile />
-        <LogoutButton disabled={busy} />
+        {account??<><DashboardProfile /><LogoutButton disabled={busy} /></>}
       </div>
     </header>
     <div className="fmr-dashboard__layout">

@@ -1,4 +1,6 @@
 "use strict";
+const { candidateEnabled } = require("../config/privileged-mfa-candidate.js");
+const { digestSessionCredential }=require("../modules/auth/session-credential.js");
 const { readSessionCookie } = require("../modules/auth/session-cookie.js");
 const { verifyCsrfToken } = require("../modules/auth/session-csrf.js");
 const { readOpaqueSession } = require("../modules/auth/opaque-session.repository.js");
@@ -9,11 +11,11 @@ const roles = new Set(["admin","Fleet Manager","Finance Manager","Driver"]);
 // In-process provenance only: a request body, copied object or session ID
 // cannot construct a transaction grant. One grant authorizes at most one attempt.
 const transactionGrants = new WeakMap();
-function consumeOpaqueTransactionGrant(access,pool,effect) {
+function consumeOpaqueTransactionGrant(access,pool,effect,proof=false) {
   const grant=transactionGrants.get(access);
   if(!grant || grant.pool!==pool || !["read","write"].includes(effect) || grant.effect!==effect)return false;
   transactionGrants.delete(access);
-  return true;
+  return proof ? (grant.digest ? Object.freeze({digest:grant.digest}) : false) : true;
 }
 const safeMethods = new Set(["GET","HEAD"]);
 const unsafeMethods = new Set(["POST","PUT","PATCH","DELETE"]);
@@ -57,8 +59,10 @@ function createOpaqueProtectedRequest({pool,mode,expectedOrigin,csrfKey,readSess
       const version=req.headers["x-fmr-session-version"];
       if(typeof version!=="string"||!VERSION.test(version))return changed(res);
       if(unsafe&&!verifyCsrfToken(req.headers["x-fmr-csrf"],credential,key))return forbidden(res);
-      let session;
+      let session,candidate;
       try {
+        candidate=candidateEnabled();
+        if(candidate && mode!=="tenant")return invalidSession(res);
         // No activity write on preflight, including requests ultimately denied.
         session=await readSession(pool,{mode,credential,touch:false});
       }catch{return unavailable(res);}
@@ -69,7 +73,7 @@ function createOpaqueProtectedRequest({pool,mode,expectedOrigin,csrfKey,readSess
       const access=Object.freeze({mode,identity:Object.freeze({userId:session.userId,sid:session.sid}),
         sessionVersion:session.sessionVersion,organizationId:session.organizationId,
         membershipId:session.membershipId,role:session.role});
-      transactionGrants.set(access,{pool,effect:unsafe?"write":"read"});
+      transactionGrants.set(access,{pool,effect:unsafe?"write":"read",...(candidate?{digest:digestSessionCredential(credential)}:{})});
       Object.defineProperty(req,"opaqueAccess",{value:access,enumerable:false,writable:false,configurable:false});
       return next();
     };

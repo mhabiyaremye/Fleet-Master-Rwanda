@@ -1,5 +1,13 @@
 # Fleet Master Rwanda — Development roadmap
 
+> **Historical engineering sequence (25 November 2026).** The owner-supplied
+> Phases 0–8 roadmap and current governance disposition are maintained in the
+> existing [REPO-01 governance draft PR #123](https://github.com/mhabiyaremye/Fleet-Master-Rwanda/pull/123).
+> Phase 1 (authentication and account security) is the immediate implementation
+> priority; Phase 0 baseline approval and all applicable security/release gates
+> remain open. Do not interpret the historical phase numbering below as a
+> competing delivery sequence or as current acceptance status.
+
 **Baseline:** 2026-11-25, `aef6108` on `master`.
 **Goal:** Controlled initial customer rollout around January 2027, contingent on acceptance gates; not a promised release date.
 

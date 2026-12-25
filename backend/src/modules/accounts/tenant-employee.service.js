@@ -1,5 +1,5 @@
 "use strict";
-const {withTenantTransaction}=require("../../middleware/tenant-transaction.js");
+const {withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
 const {validOrganizationId}=require("../../middleware/organization-context.js");
 const {positiveBigintIdSchema}=require("./account-contracts.cjs");
 class EmployeeInputError extends Error {
@@ -11,7 +11,7 @@ function pageOptions({after="0",limit=50}={}){
  return {after,limit};
 }
 function transaction(pool,access,allowedRoles,work){
- return withTenantTransaction(pool,{identity:access?.identity,organizationId:access?.organizationId,allowedRoles},work);
+ return withBusinessTenantTransaction(pool,access,{allowedRoles,effect:"read",businessError:EmployeeInputError},work);
 }
 // Explicit projections: no password hashes, global roles, global employee IDs,
 // emails or identity documents in these membership directories.

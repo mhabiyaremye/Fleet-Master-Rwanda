@@ -1,5 +1,5 @@
 "use strict";
-const {withTenantTransaction}=require("../../middleware/tenant-transaction.js");
+const {withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
 const {validOrganizationId}=require("../../middleware/organization-context.js");
 class AuthorizedMaintenanceError extends Error{
  constructor(code){super(code==="NOT_FOUND"?"Maintenance resource not found":code==="INVALID_INPUT"?"Invalid maintenance input":"Maintenance authorization unavailable");this.code=code;}
@@ -16,7 +16,7 @@ async function startAuthorizedMaintenance(pool,access,vehicleId,requestId,input)
  const id=integer(vehicleId,1),odometer=integer(input?.odometer_reading,0);
  if(!validOrganizationId(requestId))invalid();
  try{
-  return await withTenantTransaction(pool,{identity:access?.identity,organizationId:access?.organizationId,allowedRoles:["Fleet Manager"]},async(client,ctx)=>{
+  return await withBusinessTenantTransaction(pool,access,{allowedRoles:["Fleet Manager"],effect:"write",businessError:AuthorizedMaintenanceError},async(client,ctx)=>{
    const org=ctx.organizationId;
    const {rows:[v]}=await client.query("SELECT status,current_odometer,assigned_driver_id,assigned_membership_id FROM public.vehicles WHERE organization_id=$1 AND vehicle_id=$2 FOR UPDATE",[org,id]);
    if(!v)throw new AuthorizedMaintenanceError("NOT_FOUND");
@@ -48,7 +48,7 @@ function exactCost(value){
  return {decimal:whole+"."+fraction.padEnd(2,"0"),cents:BigInt(whole)*100n+BigInt(fraction.padEnd(2,"0"))};
 }
 function fleetTransaction(pool,access,work){
- return withTenantTransaction(pool,{identity:access?.identity,organizationId:access?.organizationId,allowedRoles:["Fleet Manager"]},work);
+ return withBusinessTenantTransaction(pool,access,{allowedRoles:["Fleet Manager"],effect:"write",businessError:AuthorizedMaintenanceError},work);
 }
 async function lockExecution(client,org,vehicleId,maintenanceId){
  const {rows:[vehicle]}=await client.query("SELECT status,current_odometer,assigned_driver_id,assigned_membership_id FROM public.vehicles WHERE organization_id=$1 AND vehicle_id=$2 FOR UPDATE",[org,vehicleId]);

@@ -79,4 +79,12 @@ async function withTenantTransaction(pool,{identity,organizationId,allowedRoles}
   throw error;
  }finally{client.release(destroy);}
 }
-module.exports={withTenantTransaction,TenantAccessDenied,enterRestrictedOperationalRole};
+// Explicit candidate dispatch for migrated services only. Lazy loading avoids a
+// cycle because the opaque transaction shares the role/scope guard above.
+function withBusinessTenantTransaction(pool,access,{allowedRoles,effect,businessError},work){
+ if(require("../config/privileged-mfa-candidate.js").candidateEnabled()){
+  return require("./opaque-tenant-transaction.js").withOpaqueTenantTransaction(pool,access,{allowedRoles,effect,touch:true,businessError},work);
+ }
+ return withTenantTransaction(pool,{identity:access?.identity,organizationId:access?.organizationId,allowedRoles},work);
+}
+module.exports={withTenantTransaction,TenantAccessDenied,enterRestrictedOperationalRole,withBusinessTenantTransaction};

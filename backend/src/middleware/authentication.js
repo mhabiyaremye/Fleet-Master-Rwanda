@@ -1,5 +1,6 @@
 
 "use strict";
+const { candidateEnabled } = require("../config/privileged-mfa-candidate.js");
 
 const jwt = require("jsonwebtoken");
 const pool = require("../config/database.js");
@@ -8,6 +9,7 @@ const pool = require("../config/database.js");
 const MAX_USER_ID = 2_147_483_647;
 
 async function authenticateUser(req, res, next) {
+  if(candidateEnabled())return res.status(401).json({success:false,message:"Invalid session token"});
   const authHeaders = req.headers.authorization;
 
   if (!authHeaders) {
@@ -148,6 +150,7 @@ async function authenticateUser(req, res, next) {
 
 function authorizeRoles(...allowedRoles) {
   return function (req, res, next) {
+    if(candidateEnabled())return res.status(403).json({success:false,message:"Access is not permitted"});
     const role = req.user && req.user.role;
 
     if (!role || !allowedRoles.includes(role)) {

@@ -1,5 +1,5 @@
 "use strict";
-const {withTenantTransaction}=require("../../middleware/tenant-transaction.js");
+const {withBusinessTenantTransaction}=require("../../middleware/tenant-transaction.js");
 const {validOrganizationId}=require("../../middleware/organization-context.js");
 class TenantAssignmentError extends Error{
  constructor(code){super(code==="NOT_FOUND"?"Assignment resource not found":code==="INVALID_INPUT"?"Invalid assignment input":"Assignment cannot be completed");this.code=code;}
@@ -9,7 +9,7 @@ function vehicleId(value){
  return Number(value);
 }
 function transaction(pool,access,work){
- return withTenantTransaction(pool,{identity:access?.identity,organizationId:access?.organizationId,allowedRoles:["Fleet Manager"]},work);
+ return withBusinessTenantTransaction(pool,access,{allowedRoles:["Fleet Manager"],effect:"write",businessError:TenantAssignmentError},work);
 }
 function conflict(){throw new TenantAssignmentError("ASSIGNMENT_CONFLICT");}
 async function lockVehicle(client,org,id){

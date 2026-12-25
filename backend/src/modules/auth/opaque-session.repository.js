@@ -1,4 +1,5 @@
 "use strict";
+const { candidateEnabled, lockCandidateAssurance } = require("../../config/privileged-mfa-candidate.js");
 const { randomUUID } = require("node:crypto");
 const { generateSessionCredential, isSessionCredential, digestSessionCredential } = require("./session-credential.js");
 const { validOrganizationId } = require("../../middleware/organization-context.js");
@@ -80,6 +81,8 @@ const projection = "s.id,s.user_id,s.organization_id::text AS organization_id,s.
 
 /** Inactive until paired route cutover. Return raw credential only after confirmed commit. */
 async function issueOpaqueSession(pool, { mode, verifiedUserId, verifiedPasswordHash, organizationId = null, deviceInfo = null, previousCredential = null, previousVersion = null } = {}) {
+  const candidateMode=candidateEnabled();
+  if(candidateMode && mode!=="tenant")return null;
   if (!modes.has(mode) || !validUserId(verifiedUserId) ||
       ((previousCredential !== null || previousVersion !== null) &&
         (!isSessionCredential(previousCredential) || !validVersion(previousVersion))) ||
@@ -88,7 +91,7 @@ async function issueOpaqueSession(pool, { mode, verifiedUserId, verifiedPassword
       (deviceInfo !== null && (typeof deviceInfo !== "string" || Buffer.byteLength(deviceInfo, "utf8") > 1024 || /[\u0000-\u001f\u007f]/.test(deviceInfo)))) return null;
   return transaction(pool, mode, async client => {
     const auth = await authority(client, verifiedUserId, organizationId, verifiedPasswordHash);
-    if (!auth) return null;
+    if (!auth || (candidateMode && auth.role!=="Driver")) return null;
     if (previousCredential !== null) {
       // Only replace a session belonging to the freshly verified account.
       // A tenant may select another approved organization; mode cannot change.
@@ -121,6 +124,8 @@ async function issueOpaqueSession(pool, { mode, verifiedUserId, verifiedPassword
  * Session authority is checked under locks; business writes still require their own
  * transaction-scoped authorization/recheck during A4.3/A5. */
 async function readOpaqueSession(pool, { mode, credential, touch = false, expectedVersion } = {}) {
+  const candidateMode=candidateEnabled();
+  if(candidateMode && mode!=="tenant")return null;
   if (!modes.has(mode) || !isSessionCredential(credential) || typeof touch !== "boolean" ||
       (expectedVersion !== undefined && !validVersion(expectedVersion))) return null;
   const digest = digestSessionCredential(credential);
@@ -128,11 +133,14 @@ async function readOpaqueSession(pool, { mode, credential, touch = false, expect
     const scope = mode === "tenant" ? "organization_id IS NOT NULL AND membership_id IS NOT NULL" :
       "organization_id IS NULL AND membership_id IS NULL";
     const { rows: [candidate] } = await client.query(`
-      SELECT id,user_id,organization_id::text AS organization_id,membership_id::text AS membership_id
+      SELECT id,user_id,organization_id::text AS organization_id,membership_id::text AS membership_id${candidateMode?",session_version":""}
       FROM public.user_sessions WHERE token_digest=$1 AND credential_kind='opaque_v1' AND ${scope}`, [digest]);
     if (!candidate) return null;
     const auth = await authority(client, candidate.user_id, candidate.organization_id);
     if (!auth || auth.membershipId !== candidate.membership_id) return null;
+    if(candidateMode && ((expectedVersion!==undefined && expectedVersion!==candidate.session_version) ||
+      !await lockCandidateAssurance(client,{sid:candidate.id,version:candidate.session_version,digest,userId:candidate.user_id,
+        organizationId:candidate.organization_id,membershipId:candidate.membership_id,role:auth.role})))return null;
     const { rowCount } = await client.query(`
       SELECT id FROM public.user_sessions
       WHERE id=$1 AND token_digest=$2 AND credential_kind='opaque_v1' AND user_id=$3

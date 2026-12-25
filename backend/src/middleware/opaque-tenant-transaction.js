@@ -1,4 +1,5 @@
 "use strict";
+const { candidateEnabled, lockCandidateAssurance } = require("../config/privileged-mfa-candidate.js");
 const { consumeOpaqueTransactionGrant } = require("./opaque-protected-request.js");
 const { enterRestrictedOperationalRole, TenantAccessDenied } = require("./tenant-transaction.js");
 const { assertTenantRuntime } = require("../config/tenant-runtime-guard.js");
@@ -22,7 +23,7 @@ const validTime="s.revoked_at IS NULL AND s.created_at<=tick.instant AND s.last_
 const binding="s.id=$1 AND s.user_id=$2 AND s.organization_id=$3 AND s.membership_id=$4 AND s.session_version=$5 AND s.credential_kind='opaque_v1'";
 const parameters=access=>[access.identity.sid,access.identity.userId,access.organizationId,access.membershipId,access.sessionVersion];
 
-async function lockAuthority(client,access) {
+async function lockAuthority(client,access,proof) {
   // Same lock ordering as the opaque session repository: account, membership/
   // organization, then session. Revocation and authority changes serialize.
   const account=await client.query("SELECT id FROM public.users WHERE id=$1 AND status='approved' FOR SHARE",[access.identity.userId]);
@@ -34,7 +35,10 @@ async function lockAuthority(client,access) {
       AND m.status='approved' AND o.status='active' FOR SHARE OF m,o`,
     [access.identity.userId,access.organizationId,access.membershipId]);
   if(!member || member.role!==access.role || typeof member.employee_id!=="string" || !member.employee_id.trim())throw new TenantAccessDenied();
-  const session=await client.query(`SELECT s.id FROM public.user_sessions s WHERE ${binding} FOR UPDATE`,parameters(access));
+  if(proof && !await lockCandidateAssurance(client,{sid:access.identity.sid,version:access.sessionVersion,digest:proof.digest,
+    userId:access.identity.userId,organizationId:access.organizationId,membershipId:access.membershipId,role:access.role}))throw new TenantAccessDenied();
+  const session=await client.query(`SELECT s.id FROM public.user_sessions s WHERE ${binding}${proof?" AND s.token_digest=$6":""} FOR UPDATE`,
+    proof?[...parameters(access),proof.digest]:parameters(access));
   if(session.rowCount!==1)throw new TenantAccessDenied();
   return Object.freeze({organizationId:access.organizationId,membershipId:access.membershipId,
     userId:access.identity.userId,employeeId:member.employee_id,role:member.role});
@@ -57,12 +61,15 @@ async function verifyTime(client,access,touch) {
  * Read callbacks run under SELECT-only operational grants; trusted callbacks
  * must not reset roles or transaction control. This is not an arbitrary SQL sandbox.
  * Role-change rotation, MFA/step-up and route classification remain gates. */
-async function withOpaqueTenantTransaction(pool,access,{allowedRoles,touch,effect}={},work) {
+async function withOpaqueTenantTransaction(pool,access,{allowedRoles,touch,effect,businessError}={},work) {
+  const candidate=candidateEnabled();
   if(process.env.TENANT_ONLY_MODE!=="true" || !validGrant(access) ||
     !Array.isArray(allowedRoles) || !allowedRoles.length || !allowedRoles.every(role=>roles.has(role)) ||
-    !allowedRoles.includes(access.role) || typeof touch!=="boolean" || typeof work!=="function" ||
-    !consumeOpaqueTransactionGrant(access,pool,effect))throw new TenantAccessDenied();
-  let client,begun=false,destroy=false,committing=false;
+    !allowedRoles.includes(access.role) || typeof touch!=="boolean" || typeof work!=="function")throw new TenantAccessDenied();
+  const grant=consumeOpaqueTransactionGrant(access,pool,effect,candidate);
+  if(!grant)throw new TenantAccessDenied();
+  const proof=candidate?grant:null;
+  let client,begun=false,destroy=false,committing=false,rejection,rolledBack=false;
   try {
     client=await pool.connect();
     await client.query("BEGIN");begun=true;
@@ -72,11 +79,18 @@ async function withOpaqueTenantTransaction(pool,access,{allowedRoles,touch,effec
     await assertTenantRuntime(client);
     const initial=await scope(client);
     if(!initial||initial.organization_id||initial.membership_id){destroy=true;throw Error("Contaminated tenant context");}
-    const context=await lockAuthority(client,access);
+    const context=await lockAuthority(client,access,proof);
     await verifyTime(client,access,false);
     await client.query("SELECT set_config('fmr.organization_id',$1,true),set_config('fmr.membership_id',$2,true)",[context.organizationId,context.membershipId]);
     await enterRestrictedOperationalRole(client,effect);
-    const result=await work(client,context);
+    let result;
+    try{result=await work(client,context);}catch(error){
+      // Only a service-declared domain rejection may retain its public code.
+      // Do not expose driver/SQL errors or uncertain transaction outcomes.
+      if(typeof businessError!=="function" || !(error instanceof businessError) ||
+        !/^(NOT_FOUND|INVALID_[A-Z_]+|[A-Z_]+_CONFLICT)$/.test(error.code))throw error;
+      rejection=error;
+    }
     // Verify the callback did not alter effective role or transaction scope.
     const {rows:[effective]}=await client.query("SELECT current_user AS name");
     if(effective?.name!==(effect==="read"?"fleet_master_operations_read":"fleet_master_operations")){destroy=true;throw Error("Operational role changed");}
@@ -87,14 +101,21 @@ async function withOpaqueTenantTransaction(pool,access,{allowedRoles,touch,effec
       destroy=true;throw Error("Tenant scope changed");
     }
     // Authority locks are retained; recheck current fields and time at commit.
-    const current=await lockAuthority(client,access);
+    const current=await lockAuthority(client,access,proof);
     if(current.employeeId!==context.employeeId)throw new TenantAccessDenied();
-    await verifyTime(client,access,touch);
+    await verifyTime(client,access,rejection?false:touch);
+    if(rejection){
+      const rollback=await client.query("ROLLBACK");begun=false;
+      if(rollback.command!=="ROLLBACK"){destroy=true;throw Error("Rollback not confirmed");}
+      rolledBack=true;
+      throw rejection;
+    }
     committing=true;
     const committed=await client.query("COMMIT");begun=false;
     if(committed.command!=="COMMIT"){destroy=true;throw Error("Commit not confirmed");}
     return result;
   }catch(error){
+    if(rolledBack && error===rejection)throw error;
     if(begun){try{await client.query("ROLLBACK");}catch{destroy=true;}}
     if(committing||!begun)destroy=true;
     if(error instanceof TenantAccessDenied)throw error;
