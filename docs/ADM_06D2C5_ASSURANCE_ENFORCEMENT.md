@@ -717,3 +717,28 @@ role features are not deemed complete, nor are the restricted lifecycle,
 history and invitation management consumers enabled. Preserve 53 mandatory
 negative controls, tenant isolation, runtime grants, B5 NO-GO/AUTH14, and
 existing branch hygiene.
+
+
+## C7/C8 — Browser recovery admission scheduling (25 December 2026)
+Diagnostic-only C7 head `0a70d4bcffdc9bc636a75a47c3222cd1cb819d5a`:
+Frontend CI 51550970826 passed 298/298 and mounted Chromium; Backend CI
+51550970833 passed all 672/672 regression tests (45 suites), private/locked
+assurance and mounted recovery revocation/onboarding. The actual App recovery
+confirmation was throttled (diagnostics: throttled=true, rejected=false,
+unconfirmed=false). Static tracing indicates the shared loopback IP budget
+was consumed by the preceding HTTP and browser scenarios; the original
+failed bucket was not independently observed. Phase 1 remains unaccepted.
+
+C8 inserts a read-only, bounded admission-window boundary between the
+mounted HTTP scenario and browser launch. Observe aggregate lease count,
+active bucket count, IP attempts and remaining lifetime using PostgreSQL
+clock time. Require zero leases throughout and no unexpired buckets before
+starting Chromium. Expiry is natural: do not clear or rewrite budgets,
+rotate the HMAC key, spoof source IP, loosen thresholds, skip assertions or
+change runtime grants. The browser's existing 270-second timeout starts only
+after the boundary; the 121-second rotation fence remains unchanged.
+Require the new ADM06D2C5_ADMISSION_WINDOW_EXPIRED_VERIFIED marker along
+with every existing C4/C5 marker and all regression/negative controls.
+This scheduling correction may add up to five minutes to disposable CI;
+activation and acceptance still require exact-head CI and review.
+B5 NO-GO/AUTH14 and all release constraints remain unchanged.

@@ -702,6 +702,31 @@ async function verifyCandidateBrowser(){
   }
   console.log("ADM06D2C5_EXCLUDED_CONSUMERS_DENIED_VERIFIED");
 
+  // The mounted HTTP and Chromium witnesses share the real direct-loopback
+  // admission identity. Do not spend one scenario's budget on the other.
+  // Observe expiry using PostgreSQL time before launching the browser, outside
+  // its existing 270-second timeout. Never delete buckets, modify the policy,
+  // change the admission HMAC key, or simulate another source IP here.
+  const admissionSnapshot=()=>one(admission,`WITH tick AS MATERIALIZED(SELECT clock_timestamp() AS t)
+    SELECT (SELECT count(*)::int FROM fmr_auth_admission.leases) AS leases,
+      count(b.expires_at)::int AS active_buckets,
+      coalesce(max(b.attempts) FILTER(WHERE b.kind='ip'),0)::int AS ip_attempts,
+      coalesce(ceil(extract(epoch FROM (max(b.expires_at)-tick.t))*1000),0)::int AS remaining_ms
+    FROM tick LEFT JOIN fmr_auth_admission.buckets b ON b.expires_at>tick.t
+    GROUP BY tick.t`);
+  const deadline=performance.now()+310000;
+  let budget=await admissionSnapshot();
+  console.log("ADM06D2C5_MOUNTED_ADMISSION_SNAPSHOT",JSON.stringify(budget));
+  for(;;){
+   assert.equal(budget.leases,0,"Outstanding admission lease at scenario boundary");
+   assert.ok(Number.isInteger(budget.remaining_ms)&&budget.remaining_ms>=0&&budget.remaining_ms<=300000,
+     "Unexpected admission expiration window");
+   if(budget.active_buckets===0){assert.equal(budget.remaining_ms,0);break;}
+   assert.ok(budget.remaining_ms>0&&performance.now()<deadline,"Admission window did not expire naturally");
+   await new Promise(resolve=>setTimeout(resolve,Math.min(5000,budget.remaining_ms+50)));
+   budget=await admissionSnapshot();
+  }
+  console.log("ADM06D2C5_ADMISSION_WINDOW_EXPIRED_VERIFIED");
 
   const fixture={origin,pin,options:enroll.options,candidate:{admin:{email:admin.email,password,organizationId:admin.org},
     driver:{email:driver.email,password:driverPassword,organizationId:driver.org},member:admin.member,foreignMember:driver.member,
