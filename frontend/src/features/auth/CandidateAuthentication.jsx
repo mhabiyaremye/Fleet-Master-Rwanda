@@ -59,7 +59,7 @@ export function CandidateAuthentication({kind="login"}){
    else if(kind==="verification")result=await session.verifyEmail(values);
    else if(kind==="recovery")result=await session.requestRecovery(values);
    else result=await session.resetPassword(values);
-   if(!result.ok){setError(kind==="login"||rotation?resolveLoginErrorMessage(result.status):result.status===429?"Too many attempts. Please wait before trying again.":"The request could not be confirmed. Check the information and try again.");}
+   if(!result.ok){setError(kind==="login"||rotation?resolveLoginErrorMessage(result.status, result.retryAfter):result.status===429?"Too many attempts. Please wait before trying again.":"The request could not be confirmed. Check the information and try again.");}
    else if(rotation&&result.confirmed===true){const destination=candidateRoleRoute(session.getSnapshot().profile?.role);if(destination)navigate(destination,{replace:true});}
    else if(kind==="registration"&&result.pendingApproval===true)setMessage("Registration received. Verify your account and wait for membership approval.");
    else if(kind==="verification"&&result.emailVerified===true)setMessage("Email verified. Membership approval is still required before you can sign in.");

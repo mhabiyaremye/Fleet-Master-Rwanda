@@ -7,8 +7,12 @@ export function resolveLoginDestination(data) {
   if (data.role === "Finance Manager") return "/finance-manager";
   return null;
 }
-export function resolveLoginErrorMessage(status) {
+export function resolveLoginErrorMessage(status,retryAfter) {
   if (status === 429) {
+    if(Number.isInteger(retryAfter) && retryAfter >=1 && retryAfter <= 300){
+      const unit = retryAfter == 1 ? "second" : "seconds";
+      return `Too many sign-in attempts. Please wait ${retryAfter} ${unit} before trying again.`;
+    }
     return "Too many sign-in attempts. Please wait before trying again.";
   }
   if (status === 401) {

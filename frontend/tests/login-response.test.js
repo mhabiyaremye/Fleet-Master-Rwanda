@@ -42,3 +42,26 @@ test("Other statuses return generic login feedback.", () =>{
     );
   }
 });
+
+test("HTTP 429 displays the server retry time",() => {
+  const result = resolveLoginErrorMessage(429,20);
+  assert.equal(
+    result,
+    "Too many sign-in attempts. Please wait 20 seconds before trying again."
+
+  );
+});
+test("HTTP 429 uses singular second when retry time is one",() =>{
+  assert.equal(
+    resolveLoginErrorMessage(429,1),
+    "Too many sign-in attempts. Please wait 1 second before trying again."
+  );
+})
+test("HTTP 429 ignores invalid retry times", () =>{
+  for (const value of [0,-1,301,2.5,"20",null]){
+    assert.equal(
+      resolveLoginErrorMessage(429,value),
+      "Too many sign-in attempts. Please wait before trying again."
+    );
+  }
+});
